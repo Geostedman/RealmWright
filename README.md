@@ -7,6 +7,7 @@ A world map maker for tabletop games.
 Or download `Realmwright.html` and open it in any modern browser. There is nothing to install and it works offline.
 
 - **Shape world**: mood, shape of the land, sliders, your own town names, and a seed
+- **Moods**: dark fantasy, high fantasy, steampunk, magitech, pirate, Nordic and desert. Each has its own names, shops, monsters and map icons. Some also set the sliders to suit, unless you have moved them
 - **Scroll to zoom** from the whole world down to single shops. Click any marker for details
 - **Clocks** under a dungeon's pin show roughly how long it takes to play, from 1 (about an hour) to 5 (three evenings or more). Edit the place to set your own
 - **New layout**, inside an encounter map, redraws it with the number of floors, length and size you choose
@@ -16,6 +17,8 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Right-click a room** on an encounter map to add a monster, trap or treasure
 - **Encounters** list each trap's rolls and a simple stat block for every creature, scaled to the party level you set
 - **Right-click a building** when zoomed in on a town to open a shop there, picked from a list, name the building, or make up who lives there
+- **Other realms**: under Shape world, add a Shadowfell, a Feywild or a mirror in any other mood. It has the same coasts, mountains and roads, with a counterpart for every town. Switch between them at the bottom of the map
+- **Doorways**: right-click the map to open a matching portal in two realms, then click it to step through
 - **Map colors**, the palette button at the bottom right, switches between line art and full color palettes such as Storybook, Grim moor and Arcane night. Shared copies open in the colors you chose
 - **Add place**: put new towns, dungeons or landmarks on the map at any time
 - **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser
@@ -35,9 +38,11 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | --- | --- |
 | `02-terrain.js` | plates, sea level, climate, rivers |
 | `03-themes.js` | every name, shop, monster and phrase, by mood. Add a mood here |
+| `08-icons.js` | the map icons for each mood |
 | `04-names.js` | name, shop and description writers |
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
 | `06-city.js`, `07-dungeon.js`, `07-road.js` | street plans, encounter maps and road encounters |
+| `09-realms.js` | mirror realms and the doorways between them |
 | `08-art.js`, `09-map.js` | ink drawings, and the zoomable map |
 | `10-app.js` | panels, editing, saving, sharing |
 

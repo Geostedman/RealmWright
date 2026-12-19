@@ -17,10 +17,10 @@ const FIELD_SIGHTS = L('The grass is pressed flat in a wide circle.|Birds go qui
 const FIELD_TRAPS = L('Snare loop under the leaves|Covered pit with sharpened stakes|Tripwire tied to a string of tin cups|Deadfall log on a frayed rope|Net hidden in the branches|Bear trap under loose earth');
 // who belongs where, matched against monster names
 const FOLK = {
-  crypt: /skelet|corpse|ghoul|wight|dead|draugr|vampire|lich|banshee|ghost|bone|drowned|barrow|robber|crew|leech|rat/i,
+  crypt: /skelet|corpse|ghoul|wight|dead|draugr|vampire|lich|banshee|ghost|bone|drowned|barrow|robber|crew|leech|rat|mummy|scarab/i,
   camp: /bandit|cultist|raider|pirate|thug|scavenger|goblin|orc|hobgoblin|cutthroat|marine|berserker|robber|gunner|engineer|hunter|knight|deckhand|rogue|witch|jarl|chieftain|captain|admiral/i,
   battlefield: /skelet|corpse|ghoul|dead|draugr|ghost|crow|golem|automaton|construct|knight|rider|wolf|valkyrie|crew|drowned/i,
-  lair: /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|kraken|linnorm|hound|rat|eater|stalker|beast|thing|crocodile|constrictor|leech|jotun/i
+  lair: /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|kraken|linnorm|hound|rat|eater|stalker|beast|thing|crocodile|constrictor|leech|jotun|scorpion/i
 };
 const TRAPS = L('Pit under a false floor, 10 ft deep|Darts from the wall when the third tile is pressed|Swinging blade at neck height|Net drop that rings a bell|Sleeping gas from the keyhole|Door that locks behind the last person in|Tripwire tied to a stack of shields|Floor that tips towards a spiked trench|Glyph that shouts for the guards|Ceiling that lowers, slowly');
 // what each trap asks for, and what happens to whoever fails. {d} is damage for the party's level

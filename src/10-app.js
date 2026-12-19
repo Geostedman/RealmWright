@@ -31,6 +31,7 @@ function build() {
     <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Realm names']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
     <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
     <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
+  <div id="realms" role="group" aria-label="Realm" hidden></div>
   <div id="hint" role="status" hidden></div><div id="toast" role="status" aria-live="polite"></div>
   <div id="busy" hidden><div><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.globe}"/></svg><p>Raising mountains</p></div></div>
   <div id="menu" class="pop" role="menu" aria-label="Add encounter" hidden></div><dialog id="dlg"></dialog><section id="dun" hidden aria-label="Encounter map"></section><input type="file" id="file" accept=".realm,.json,.html" hidden>`;
@@ -48,10 +49,10 @@ function start() {
   let doc = EMBED && EMBED.doc, fresh = false;
   if (!doc && MODE === 'app') { try { doc = JSON.parse(localStorage.getItem(KEY)); } catch { /* storage blocked */ } }
   if (doc) setInk(doc.ink || 'white'); else fresh = true;
-  busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); show(); if (fresh || MODE === 'app') toggleForge(innerWidth > 900); map.home(); });
+  busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh || MODE === 'app') toggleForge(innerWidth > 900); map.home(); });
 }
 function show(keepView) {
-  map.setWorld(world, keepView); syncTitle(); if (!PLAYER) drawForge(); closeInfo();
+  useIcons(world.doc.params.theme); map.setWorld(world, keepView); syncTitle(); drawRealms(); if (!PLAYER) drawForge(); closeInfo();
 }
 function syncTitle() { const t = $('.title'); if (PLAYER) t.textContent = world.doc.title; else t.value = world.doc.title; document.title = world.doc.title + (PLAYER ? '' : ' · Realmwright'); }
 function busy(fn, msg) {
@@ -63,39 +64,49 @@ function busy(fn, msg) {
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
 
 // ---------- changes, undo, autosave ----------
-const edited = () => { const d = world.doc; return !!(d.touched || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.extras || p.extraShops)); };
+const edited = () => { const d = world.doc; return !!(d.touched || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.extras || p.extraShops)); };
+function snap() { undoStack.push({ s: JSON.stringify(root), at: hereId() }); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false; }
 function change(fn, opt = {}) {
-  undoStack.push(JSON.stringify(world.doc)); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false;
+  snap();
   fn(world.doc); if (!opt.soft) world.doc.touched = true; refreshWorld(world); if (!opt.light) map.invalidate(); map.dirty = true; stash();
 }
 function undo() {
-  const s = undoStack.pop(); if (!s) return; $('#b-undo').disabled = !undoStack.length; const doc = JSON.parse(s), same = JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel;
-  if (same) { world.doc = doc; world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
-  else busy(() => { world = openDoc(doc); show(true); stash(); toast('Undone'); });
+  const u = undoStack.pop(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), land = JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel; root = next;
+  if (same) { world.doc = doc; if (!$('#forge').hidden) drawForge(); drawRealms(); world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
+  else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
 }
-function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(world.doc)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
+function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(root)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
 function setInk(k) {
   INK = INKS[k] || INKS.white; const b = document.body.style; b.setProperty('--ink', INK.ink); ['--paper', '--shade', '--mute'].forEach((v, i) => b.setProperty(v, INK.ui[i])); b.colorScheme = INK.dark ? 'dark' : 'light'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
 
 // ---------- world shaping panel ----------
 function drawForge() {
+  if (world.doc.realm) return drawRealmPanel();
   const p = world.doc.params, sl = (id, label, a, b, lo = 0, hi = 100) => `<div class="sl"><label for="s-${id}">${label}</label><input type="range" id="s-${id}" data-p="${id}" min="${lo}" max="${hi}" value="${p[id]}" aria-describedby="e-${id}"><div class="ends" id="e-${id}"><span>${a}</span><span>${b}</span></div></div>`;
   $('#forge').innerHTML = `<div class="head"><h2>Shape world</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll">
-  <h3>Mood</h3><div class="moods" role="radiogroup" aria-label="Mood">${Object.values(THEMES).map(t => `<button role="radio" aria-checked="${t.id === p.theme}" data-theme="${t.id}"><canvas width="112" height="64" data-art="${t.id}"></canvas><b>${t.name}</b></button>`).join('')}</div><p class="note">${esc(THEMES[p.theme].tag)}.</p>
+  <h3>Mood</h3><div class="moods" role="radiogroup" aria-label="Mood">${Object.values(THEMES).filter(t => !t.mirror).map(t => `<button role="radio" aria-checked="${t.id === p.theme}" data-theme="${t.id}"><canvas width="112" height="64" data-art="${t.id}"></canvas><b>${t.name}</b></button>`).join('')}</div><p class="note" id="mood-tag">${esc(THEMES[p.theme].tag)}.</p><button class="btn small" id="b-suit" hidden>Match the land to this mood</button>
   <h3>Land</h3><div class="sl"><label for="s-shape">Shape of the land</label><select id="s-shape">${SHAPES.map(s => `<option value="${s[0]}" ${s[0] === p.landmass ? 'selected' : ''}>${s[1]}</option>`).join('')}</select></div>${SLIDERS.map(s => sl(...s)).join('')}
   <h3>People and peril</h3>${PEOPLE.map(s => sl(...s)).join('')}
   <h3>Town names</h3><label for="s-names" class="note">One per line, biggest places first. Any left over are made up for you.</label><textarea id="s-names" rows="5" placeholder="Greywater&#10;Saint Orla&#10;Low Harrow">${esc((p.names || []).join('\n'))}</textarea>
-  <h3>Seed</h3><div class="row"><input id="s-seed" value="${esc(p.seed)}" aria-label="World seed" maxlength="60" spellcheck="false"><button class="btn icon" id="b-dice" title="Roll a new seed" aria-label="Roll a new seed">${svg('dice')}</button></div><p class="note">The same seed and sliders always make the same world.</p></div>
+  <h3>Seed</h3><div class="row"><input id="s-seed" value="${esc(p.seed)}" aria-label="World seed" maxlength="60" spellcheck="false"><button class="btn icon" id="b-dice" title="Roll a new seed" aria-label="Roll a new seed">${svg('dice')}</button></div><p class="note">The same seed and sliders always make the same world.</p>${realmListHtml()}</div>
   <div class="foot"><p class="note warn" id="stale" hidden>You have edited this world. Rebuilding keeps the places you added and redoes everything else. Undo brings it back.</p><button class="btn solid wide" id="b-build">New random world</button></div>`;
   $$('[data-art]').forEach(moodArt);
   forgeState();
 }
 function moodArt(c) {
-  const g = c.getContext('2d'), id = c.dataset.art, old = INK; INK = { ...INKS.white }; const set = { dark: ['peak', 'dead', 'skull', 'dead'], high: ['leafy', 'shroom', 'peak', 'leafy'], steam: ['stack', 'hill', 'stack', 'rock'], magi: ['shard', 'peak', 'shard', 'rock'], pirate: ['palm', 'wave', 'ship', 'wave'], norse: ['conifer', 'peak', 'ice', 'conifer'] }[id];
+  const g = c.getContext('2d'), id = c.dataset.art, old = INK; INK = { ...INKS.white }; const set = { dark: ['peak', 'dead', 'skull', 'dead'], high: ['leafy', 'shroom', 'peak', 'leafy'], steam: ['stack', 'hill', 'stack', 'rock'], magi: ['shard', 'peak', 'shard', 'rock'], pirate: ['palm', 'wave', 'ship', 'wave'], norse: ['conifer', 'peak', 'ice', 'conifer'], desert: ['dune', 'palm', 'cactus', 'dune'] }[id];
   set.forEach((k, i) => { const sz = { peak: 50, ship: 46, hill: 40, wave: 22 }[k] || 36; g.save(); g.translate(18 + i * 26, 56 - (i % 2) * 4); GLYPHS[k](pen(g, sz, 1.7), makeRng(i * 7 + id.length), false); g.restore(); }); INK = old;
 }
 let pend = null;
-function forgeState() { const st = !!pend, ed = edited(); $('#stale').hidden = !(st && ed); $('#b-build').innerHTML = st ? 'Rebuild world' : `${svg('dice')} New random world`; }
+// each mood has land settings that suit it. They are applied along with the mood as long as nobody has moved the sliders
+const LAND = ['landmass', ...SLIDERS.map(s => s[0])], moodLand = theme => Object.fromEntries(LAND.map(k => [k, { ...DEFAULT_PARAMS, ...THEMES[theme].land }[k]])), sameLand = (p, q) => LAND.every(k => p[k] === q[k]);
+function setMood(theme) {
+  const now = { ...world.doc.params, ...pend }, free = sameLand(now, DEFAULT_PARAMS) || sameLand(now, moodLand(now.theme));
+  if (free && !edited()) pend = { ...now, ...moodLand(theme) }; setParam('theme', theme); $('#mood-tag').textContent = THEMES[theme].tag + '.'; syncLand();
+}
+function suitLand() { const now = { ...world.doc.params, ...pend }; pend = { ...now, ...moodLand(now.theme) }; setParam('theme', now.theme); syncLand(); }
+function syncLand() { for (const s of SLIDERS) $('#s-' + s[0]).value = pend[s[0]]; $('#s-shape').value = pend.landmass; }
+function forgeState() { const st = !!pend, ed = edited(), now = { ...world.doc.params, ...pend }; $('#b-suit').hidden = !THEMES[now.theme].land || sameLand(now, moodLand(now.theme)); $('#stale').hidden = !(st && ed); $('#b-build').innerHTML = st ? 'Rebuild world' : `${svg('dice')} New random world`; }
 function setParam(k, v) {
   pend = { ...(pend || world.doc.params), [k]: v }; forgeState();
   clearTimeout(setParam.t); if (!edited()) setParam.t = setTimeout(rebuild, k === 'names' || k === 'seed' ? 700 : 260);
@@ -104,8 +115,8 @@ function rebuild() {
   if (!pend) return; if (building) { setParam.t = setTimeout(rebuild, 200); return; } const params = pend, geo = k => ['seed', 'landmass', ...SLIDERS.map(s => s[0])].includes(k), moved = Object.keys(params).some(k => geo(k) && params[k] !== world.doc.params[k]);
   const focus = document.activeElement && document.activeElement.id, top = $('#forge .scroll').scrollTop;
   busy(() => {
-    pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })); undoStack.push(JSON.stringify(prev)); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false;
-    world = newDoc(params, keep); world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; }
+    pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })), was = keep.map(p => p.id); snap();
+    world = newDoc(params, keep); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id])));
     show(!moved); if (moved) map.home(); stash(); $('#forge .scroll').scrollTop = top; const f = focus && document.getElementById(focus); if (f && $('#forge').contains(f)) f.focus();
   }, moved ? 'Raising mountains' : 'Founding towns');
 }
@@ -125,7 +136,7 @@ function openTown(poi, shopId, still, markId) {
   const f = townFacts(world, poi), nat = nationAt(world, poi.x, poi.y), city = getCity(world, poi), shops = city.shops, marks = city.marks, homes = city.homes, coin = THEMES[world.doc.params.theme].coin; select(poi);
   const e = panel(`${headHtml(poi, `${TOWN_KINDS[poi.kind].label}${nat ? ' in ' + esc(nat.name) : ''}`)}<div class="scroll">${tags(poi)}<p>${esc(poi.desc || f.desc)}</p>
   <dl><div><dt>People</dt><dd>${poi.ruined ? 'Few, if any' : f.pop.toLocaleString('en')}</dd></div><div><dt>Ruled by</dt><dd>${esc(cap1(f.ruler))}</dd></div><div><dt>Speaks for the town</dt><dd>${esc(f.speaker)}, ${esc(f.speakerFolk)}</dd></div></dl>
-  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button></div>${notesHtml(poi)}
+  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button></div>${crossHtml(poi)}${notesHtml(poi)}
   ${PLAYER ? '' : `<h3>What is going on</h3><ul class="hooks">${f.hooks.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`}
   ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}<div class="acts"><button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
   ${homesHtml(homes, markId)}
@@ -146,15 +157,15 @@ const clocksHtml = poi => { const n = placeClocks(world.doc, poi); return n ? `<
 function openPlace(poi) {
   const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && !(PLAYER && world.doc.noDungeons); select(poi);
   const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
-  ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
+  ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${crossHtml(poi)}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
   if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false, ground: groundOf(poi) }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
   e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); };
 }
 function common(b, poi) {
-  if (b.hasAttribute('data-x')) { closeInfo(); return true; } const k = b.dataset.do;
+  if (b.hasAttribute('data-x')) { closeInfo(); return true; } if (b.dataset.cross != null) { goRealm(b.dataset.cross, b.dataset.at); return true; } const k = b.dataset.do;
   if (k === 'edit') { editPlace(poi); return true; }
   if (k === 'secret') { toggleSecret(poi); return true; }
-  if (k === 'del') { change(d => { d.pois = d.pois.filter(p => p.id !== poi.id); }); closeInfo(); toast(`${poi.name} removed. Undo brings it back.`); return true; }
+  if (k === 'del') { dropPoi(poi); closeInfo(); toast(`${poi.name} removed. Undo brings it back.`); return true; }
   if (k === 'move') { pickSpot(`Click where ${poi.name} should go`, (x, y) => { if (!okSpot(x, y)) return false; change(() => { poi.x = x; poi.y = y; poi.port = isTown(poi.kind) && nearWater(world.T, x, y, TOWN_KINDS[poi.kind].r * .9); }); openPoi(poi, true); }); return true; }
   return false;
 }
@@ -261,7 +272,7 @@ function wireDungeon() {
     if (k === 'png') dun.img.c.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
   });
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
-  el.addEventListener('change', e => { const k = e.target.dataset.d; if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); } if (k === 'gm') { dun.gm = e.target.checked; redo(dun.level); } if (k === 'plevel' || k === 'psize') { const v = clamp(parseInt(e.target.value) || 1, 1, k === 'plevel' ? 20 : 10), par = { level: 3, size: 4, ...(world.doc.party || {}) }; par[k === 'plevel' ? 'level' : 'size'] = v; change(d => d.party = par, { light: true, soft: true }); redo(dun.level); } });
+  el.addEventListener('change', e => { const k = e.target.dataset.d; if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); } if (k === 'gm') { dun.gm = e.target.checked; redo(dun.level); } if (k === 'plevel' || k === 'psize') { const v = clamp(parseInt(e.target.value) || 1, 1, k === 'plevel' ? 20 : 10), par = { level: 3, size: 4, ...(world.doc.party || {}) }; par[k === 'plevel' ? 'level' : 'size'] = v; change(() => allDocs().forEach(d => d.party = { ...par }), { light: true, soft: true }); redo(dun.level); } });
   el.addEventListener('wheel', e => { if (!e.target.closest('.stage')) return; e.preventDefault(); const r = $('.stage', el).getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = clamp(dun.s * Math.exp(-clamp(e.deltaY, -200, 200) * .002), .12, 4), k = s / dun.s; dun.x = x - (x - dun.x) * k; dun.y = y - (y - dun.y) * k; dun.s = s; dunDraw(); }, { passive: false });
   el.addEventListener('contextmenu', e => { if (e.target.tagName !== 'CANVAS' || !dun.gm) return; e.preventDefault(); drag = null; const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P; roomMenu(Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P), e.clientX, e.clientY); });
   el.addEventListener('pointerdown', e => { if (e.target.tagName === 'CANVAS' && !e.button) { drag = [e.clientX, e.clientY, 0]; e.target.setPointerCapture(e.pointerId); } });
@@ -272,30 +283,30 @@ function wireDungeon() {
 // ---------- files ----------
 const fileName = s => s.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'world';
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); }
-function save() { download(new Blob([JSON.stringify(world.doc)], { type: 'application/json' }), fileName(world.doc.title) + '.realm'); dirtyDoc = false; toast('Saved to your downloads folder'); }
+function save() { download(new Blob([JSON.stringify(root)], { type: 'application/json' }), fileName(root.title) + '.realm'); dirtyDoc = false; toast('Saved to your downloads folder'); }
 function openText(t) {
   let doc; try { if (/^\s*</.test(t)) { const h = new DOMParser().parseFromString(t, 'text/html').getElementById('realm-data'), d = h && JSON.parse(h.textContent); if (d && d.mode === 'player') return toast('That is a player copy, which leaves things out. Open a storyteller copy or a .realm file.'); doc = d && d.doc; } else doc = JSON.parse(t); } catch { doc = null; }
   if (!doc || doc.format !== 'realmwright' || !Array.isArray(doc.pois) || !doc.params || !THEMES[doc.params.theme]) return toast('That file is not a Realmwright world');
-  busy(() => { undoStack.push(JSON.stringify(world.doc)); $('#b-undo').disabled = false; pend = null; world = openDoc(doc); setInk(doc.ink || 'white'); show(); stash(); toast(`Opened ${doc.title}`); }, 'Unrolling the map');
+  busy(() => { snap(); pend = null; if (doc.realms) doc.realms = doc.realms.filter(q => q && Array.isArray(q.pois) && q.params && THEMES[q.params.theme]); world = openDoc(root = doc); setInk(doc.ink || 'white'); show(); stash(); toast(`Opened ${doc.title}`); }, 'Unrolling the map');
 }
 // The player copy really lacks the hidden things: they are removed, not just not shown
 function playerDoc(doc, dungeons, dangers = true) {
-  const d = JSON.parse(JSON.stringify(doc)), bye = d.pois.filter(p => p.secret && isTown(p.kind)); d.pois = d.pois.filter(p => !p.secret && (dangers || !PLACE_KINDS[p.kind])); const strip = s => { delete s.secret; return s; };
+  const d = JSON.parse(JSON.stringify({ ...doc, realms: undefined })), bye = d.pois.filter(p => p.secret && isTown(p.kind)); d.pois = d.pois.filter(p => !p.secret && (dangers || !PLACE_KINDS[p.kind])); const strip = s => { delete s.secret; return s; };
   for (const p of d.pois) { delete p.notes; delete p.user; delete p.extras; if (p.homes) p.homes.forEach(h => { if (h.who) strip(h.who); }); if (p.extraShops) p.extraShops.forEach(strip); if (p.shopEdits) Object.values(p.shopEdits).forEach(strip); }
   // a road ending in empty wilderness would give a hidden town away
   d.roads = d.roads.filter(r => !bye.some(p => [r.pts[0], r.pts[r.pts.length - 1]].some(q => dist(q[0], q[1], p.x, p.y) < .01)));
-  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; if (!dungeons) d.noDungeons = true; return d;
+  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; const rs = playerRealms(doc, dungeons, dangers); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
 }
 function shareHtml(doc, mode) {
   const css = $('#app-css').textContent, js = APP_JS, data = JSON.stringify({ mode, doc }).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${esc(doc.title)}</title>\n<style id="app-css">${css}</style>\n</head>\n<body>\n<script type="application/json" id="realm-data">${data}</` + `script>\n<script id="app-js">${js}</` + `script>\n</body>\n</html>\n`;
 }
 function share() {
-  const hid = world.doc.pois.filter(p => p.secret).length;
+  const hid = allDocs().reduce((n, d) => n + d.pois.filter(p => p.secret).length, 0), dark = realmsOf(root).filter(d => d.secret);
   dialog(`<h2>Share this world</h2><p>You get one file. Send it to anyone: it opens in any web browser, with no install and no internet needed.</p>
-  <label class="card"><input type="radio" name="who" value="player" checked><span><b>For players</b>Look around only. Leaves out your notes, secrets, rumours and ${hid ? `the ${hid} hidden place${hid > 1 ? 's' : ''}` : 'any hidden places'}.</span></label><label class="check sub"><input type="checkbox" name="places" checked> Show dungeons and other dangers on the map</label><label class="check sub"><input type="checkbox" name="dun"> Let players open encounter maps, without monsters, traps or treasure marked</label>
+  <label class="card"><input type="radio" name="who" value="player" checked><span><b>For players</b>Look around only. Leaves out your notes, secrets, rumours and ${hid ? `the ${hid} hidden place${hid > 1 ? 's' : ''}` : 'any hidden places'}${dark.length ? `. Also leaves out ${esc(dark.map(d => d.title).join(' and '))}` : ''}.</span></label><label class="check sub"><input type="checkbox" name="places" checked> Show dungeons and other dangers on the map</label><label class="check sub"><input type="checkbox" name="dun"> Let players open encounter maps, without monsters, traps or treasure marked</label>
   <label class="card"><input type="radio" name="who" value="gm"><span><b>For another storyteller</b>Everything, with all the editing tools built in.</span></label>${dlgEnd('Create file')}`, v => {
-    const pl = v.who === 'player', doc = pl ? playerDoc(world.doc, !!v.dun, !!v.places) : world.doc; download(new Blob([shareHtml(doc, v.who)], { type: 'text/html' }), `${fileName(world.doc.title)} (${pl ? 'player map' : 'storyteller'}).html`); toast('Share file is in your downloads folder');
+    const pl = v.who === 'player', doc = pl ? playerDoc(root, !!v.dun, !!v.places) : root; download(new Blob([shareHtml(doc, v.who)], { type: 'text/html' }), `${fileName(root.title)} (${pl ? 'player map' : 'storyteller'}).html`); toast('Share file is in your downloads folder');
   });
 }
 
@@ -323,10 +334,10 @@ function wire() {
   on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
-  on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); }, { light: true, soft: true }));
-  const F = $('#forge'); F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.hasAttribute('data-x')) toggleForge(false); if (b.dataset.theme) { setParam('theme', b.dataset.theme); $$('[data-theme]', F).forEach(q => q.setAttribute('aria-checked', q === b)); } const roll = () => { const r = Math.random; return SEEDS[(r() * SEEDS.length) | 0] + ' ' + ((r() * 900 + 100) | 0); }; if (b.id === 'b-dice') { const s = roll(); $('#s-seed').value = s; setParam('seed', s); } if (b.id === 'b-build') { clearTimeout(setParam.t); if (!pend) { if (edited() && !b.dataset.sure) { b.dataset.sure = 1; $('#stale').hidden = false; b.textContent = 'Yes, make a new world'; return; } pend = { ...world.doc.params, seed: roll() }; } rebuild(); } });
+  on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));
+  const F = $('#forge'); F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (realmClick(b)) return; if (b.hasAttribute('data-x')) toggleForge(false); if (b.id === 'b-suit') suitLand(); if (b.dataset.theme) { setMood(b.dataset.theme); $$('[data-theme]', F).forEach(q => q.setAttribute('aria-checked', q === b)); } const roll = () => { const r = Math.random; return SEEDS[(r() * SEEDS.length) | 0] + ' ' + ((r() * 900 + 100) | 0); }; if (b.id === 'b-dice') { const s = roll(); $('#s-seed').value = s; setParam('seed', s); } if (b.id === 'b-build') { clearTimeout(setParam.t); if (!pend) { if (edited() && !b.dataset.sure) { b.dataset.sure = 1; $('#stale').hidden = false; b.textContent = 'Yes, make a new world'; return; } pend = { ...world.doc.params, seed: roll() }; } rebuild(); } });
   F.addEventListener('change', e => { const t = e.target; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
   if (MODE === 'gm') addEventListener('beforeunload', e => { if (dirtyDoc) e.preventDefault(); });
 }
-window.realmwright = { get world() { return world; }, get map() { return map; }, genDungeon, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, goRealm, genDungeon, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();

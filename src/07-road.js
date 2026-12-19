@@ -48,13 +48,13 @@ const ROAD = {
 const ROAD_SPOTS = L('Crow Bend|the Old Milestone|Split Oak|the Low Ford|Widow\'s Rise|Three Stones|the Long Straight|Cutter\'s Hollow|the Leaning Sign|Halfway Hill');
 const ROAD_AREAS = L('Tree line|Roadside ditch|High bank|Old milestone|The road ahead|Trampled verge');
 const ROAD_SIGHTS = L('Wheel ruts are cut deep into the road here.|Fresh hoofprints leave the road and do not come back.|A milestone leans here. Someone has scratched out the distance.|The grass is pressed flat where people have been lying down.|Birds go quiet as you come close.|A boot stands upright with nobody near it.|There is a clear view of anyone coming.|A cooking fire here is still warm.');
-const AMBUSHERS = { dark: 'Bandit', high: 'Bandit', steam: 'Highway Gang', magi: 'Scavenger', pirate: 'Cutthroat', norse: 'Raider' };
+const AMBUSHERS = { dark: 'Bandit', high: 'Bandit', steam: 'Highway Gang', magi: 'Scavenger', pirate: 'Cutthroat', norse: 'Raider', desert: 'Raider', shadow: 'Faceless', fey: 'Goblin' };
 const isRoad = k => k in ROAD;
 for (const [k, d] of Object.entries(ROAD)) {
   PLACE_KINDS[k] = { layout: 'field', icon: k }; FURNITURE[k] = L(d.set);
   for (const id of Object.keys(THEMES)) THEMES[id].places[k] = k === 'ambush' ? `${AMBUSHERS[id]} ${d.label}` : d.label;
 }
-FOLK.ambush = FOLK.toll = FOLK.camp; FOLK.beast = /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|hound|beast|crocodile|constrictor|boar|panther|stalker|\broc\b|manticore|mammoth|ogre|linnorm/i;
+FOLK.ambush = FOLK.toll = FOLK.camp; FOLK.beast = /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|hound|beast|crocodile|constrictor|boar|panther|stalker|\broc\b|manticore|mammoth|ogre|linnorm|scorpion|jackal/i;
 
 // where the road runs on the encounter map, as a height for each column
 const roadY = (D, x) => D.h / 2 + Math.sin(x / 8 + D.road) * 1.7 - Math.sin(D.w / 16 + D.road) * 1.7;

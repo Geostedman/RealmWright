@@ -168,7 +168,7 @@ function renderTile(world, z, tx, ty, dpr) {
     const wood = woodAt(T, x, y);
     if (wood > .53) {
       if (!isWood(b)) b = isWood(T.biome[c]) ? T.biome[c] : T.temp[c] < .44 ? B.TAIGA : B.FOREST; const trees = (TREE_GLYPHS[theme] || {})[b];
-      if (p < (b === B.JUNGLE ? .95 : .86) * (r ? .75 : 1)) k = b === B.TAIGA ? 'conifer' : b === B.JUNGLE ? (v % 5 < 2 ? 'palm' : 'leafy') : trees ? trees[v % trees.length] : v % 6 ? 'leafy' : 'conifer';
+      if (p < (b === B.JUNGLE ? .95 : .86) * (r ? .75 : 1)) k = trees ? trees[v % trees.length] : b === B.TAIGA ? 'conifer' : b === B.JUNGLE ? (v % 5 < 2 ? 'palm' : 'leafy') : v % 6 ? 'leafy' : 'conifer';
     } else if (r === 2 && s < 70) continue;
     else if (b === B.DESERT) { if (p < .09 * roomy) { k = 'dune'; sz *= 1.4; } else if (p < .42) { k = 'sand'; sz *= .8; } else if (p < .44) k = 'cactus'; }
     else if (b === B.SWAMP) { if (p < .2 * roomy) k = 'reed'; else if (p < .5) { k = 'marsh'; sz *= .9; } else if (p < .55) k = 'dead'; }

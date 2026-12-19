@@ -149,6 +149,10 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 #dun .stat[open] summary { border-bottom: 1.5px solid var(--ink); } #dun .stat p { margin: 4px 10px; font-size: 14.5px; } #dun .stat .kind { font-style: italic; color: var(--mute); } #dun .stat p:last-child { margin-bottom: 9px; }
 #dun .abil { display: grid; grid-template-columns: repeat(6, 1fr); margin: 7px 10px; border: solid var(--ink); border-width: 1px 0; padding: 5px 0; text-align: center; font-size: 14px; } #dun .abil b, #dun .abil span { display: block; }
 #menu { z-index: 12; } #menu b:not(:first-child) { padding-top: 2px; } #hint .trip { font-weight: 400; line-height: 1.45; } #dun [data-rm] { margin: 4px 0 2px; }
+#realms { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; gap: 3px; padding: 3px; max-width: calc(100vw - 150px); overflow-x: auto; background: var(--paper); border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; }
+#realms[hidden] { display: none; } #realms button { display: flex; gap: 6px; align-items: center; font: 600 14.5px/1.1 var(--serif); padding: 8px 12px; border: 0; border-radius: 7px; background: none; color: var(--ink); cursor: pointer; white-space: nowrap; } #realms button:hover { background: var(--shade); } #realms button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.has-realms #toast { bottom: 66px; } #forge .scroll > .btn.wide, #info .scroll > .btn.wide { margin: 4px 0; }
+@media (min-width: 1100px) { .forge-open #realms { left: calc(50% + 165px); } .info-open #realms { left: calc(50% - 185px); } .forge-open.info-open #realms { left: calc(50% - 20px); } } @media (max-width: 760px) { .info-open #realms { display: none; } #realms { left: 12px; transform: none; max-width: calc(100vw - 84px); bottom: 48px; } }
 </style>
 </head>
 <body>
@@ -638,6 +642,7 @@ const cellAt = (x, y) => clamp(Math.floor(y / CELL), 0, GH - 1) * GW + clamp(Mat
 // ---------- themes: every word that gives a world its mood ----------
 // Shop rows: [type, what it does, name patterns, wares "item=price", icon]
 // Name patterns: {S} owner surname, {F} owner given name, {A} theme adjective, {N} theme noun
+// land: the sliders that suit this mood; anything not listed uses the standard setting
 // Monster rows: "name,tier,habitat" tier 1-5; habitat u=built dungeon, c=cave, w=wilds
 
 const COMMON_SHOPS = [
@@ -725,6 +730,7 @@ const RAW_THEMES = {
   },
   pirate: {
     name: 'Swashbuckling Seas', tag: 'Hidden coves, cursed gold and a fair wind', coin: 'doubloons', special: 'Cursed Isles',
+    land: { landmass: 'islands', water: 66, temperature: 68 },
     world: 'The {a} Main|Tortu{b}|The {b2} Seas|Mar{b}', wb: 'ava|agua|ola|inique|adora|anza', strangeGeo: 'The Cursed {n}|The {a} Boneyard|Dead Man\'s Reach',
     town1: 'Port |Salt|Gull|Anchor|Coral|Skull|Parrot|Tide|Kraken|Rum|Barnacle|Storm|Pearl|Cutlass|Siren|Mango|Turtle|Powder|Plunder|Shark|Rope|Palm|Lantern|Sail|Brine|Conch|Galleon|Mutiny|Reef|Compass',
     town2: 'haven|bay|cove|point|rock|harbour|reef|quay|key|sound|landing|town|wharf|strand|head|cay|gate|beach|shoal|watch',
@@ -739,7 +745,8 @@ const RAW_THEMES = {
     mon: 'giant crab,1,cw|pirate deckhand,1,uw|cutthroat,1,uw|bilge rat swarm,1,uc|drowned sailor,1,ucw|jungle panther,2,w|reef shark in the shallows,2,c|skeleton crew,2,u|boarding marine,2,uw|poison dart hunter,2,w|sea hag,3,uc|giant constrictor,2,cw|cursed first mate,3,u|siren,3,cw|crocodile, enormous,3,cw|ghost captain,4,uw|coral golem,4,uc|sea serpent,4,cw|young kraken,5,c|the Drowned Admiral,5,u|storm dragon,5,w'
   },
   norse: {
-    name: 'Frostbound Sagas', tag: 'Longships, giants and a very long winter', coin: 'hacksilver', special: 'Rimewaste',
+    name: 'Nordic Sagas', tag: 'Longships, giants and a very long winter', coin: 'hacksilver', special: 'Rimewaste',
+    land: { temperature: 20, mountains: 60 },
     world: 'Jorn{b}|Hrim{b}|Skald{b}|The {a} North', wb: 'heim|gard|vik|mark|land|fjell', strangeGeo: 'The {a} Rimewaste|The Frozen {n}|Ymir\'s Scar',
     town1: 'Skar|Hrafn|Ulf|Frost|Bjorn|Stein|Thor|Iron|Snow|Jarl|Ice|Hald|Eld|Grim|Sver|Varg|Ask|Dverg|Hvit|Rune|Storm|Orm|Fjell|Sig|Brand|Kald|Mjol|Svart|Ragn|Tor',
     town2: 'vik|heim|gard|stad|fjord|holm|dal|nes|by|borg|havn|strand|lund|tun|fell|rud|mark|foss|berg|sund',
@@ -752,6 +759,53 @@ const RAW_THEMES = {
     shops: [['Mead hall', 'Mead, boasting and roasted boar', "The {A} Hall|{S}'s Mead|Horn & {N}", 'Horn of mead=1|Feast seat=3|Bench to sleep on=1|Your deeds sung=5'], ['Runecarver', 'Carves wards, names and prophecies', "{S}'s Runes|The {A} Chisel|Stone & {N}", 'Name rune=5|Ward against trolls=60|Weapon rune=120|Runestone raised=200'], ['Furrier', 'Pelts, boots and winter survival', "{S}'s Furs|The {A} Pelt|Hide & {N}", 'Bearskin cloak=30|Fur boots=8|Wolf pelt=12|Snowshoes=4'], ['Shipbuilder', 'Longships and carved prows', "{S}'s Boatyard|The {A} Prow|Oar & {N}", 'Faering boat=50|Dragon prow=45|Oar=1|Passage at first thaw=6'], ['Axe-smith', 'Axes for wood, ice and arguments', "{S}'s Axes|The {A} Edge|Iron & {N}", 'Bearded axe=10|Great axe=30|Round shield=10|Ring mail=30'], ['Seer', 'Casts bones and reads the ice', "{F} the Far-Seeing|The {A} Eye", 'Bones cast=5|Dream read=8|Doom foretold=1|Doom postponed=150'], ['Skald', 'Songs, sagas and settled arguments', "{F}'s Verses|The {A} Harp|Song & {N}", 'Saga, one evening=3|Insult, composed=5|Name remembered=25|News of the fjords=1'], ['Fishmonger', 'Dried, salted, smoked or still angry', "{S}'s Catch|The {A} Herring", 'Barrel of herring=5|Smoked eel=1|Whale oil=6|Ice-fishing kit=4']],
     places: 'dungeon:Dwarf Hold|crypt:Barrow|cave:Ice Cave|ruin:Burnt Hall|tower:Watchtower|temple:Old Gods\' Hall|mine:Frozen Mine|lair:Troll Den|camp:Raider Camp|stones:Rune Circle|wreck:Ice-locked Longship|battlefield:Field of Ravens|portal:Rainbow Bridge Shard',
     mon: 'winter wolf pup,1,cw|raider,1,uw|barrow rat swarm,1,uc|restless dead,1,ucw|ice goblin,1,cw|berserker,2,uw|draugr,2,uc|brown bear,2,cw|frost sprite,2,cw|ice spider,2,uc|winter wolf,3,cw|valkyrie, fallen,4,uw|snow troll,3,cw|dwarf-wrought guardian,3,u|rime witch,3,uw|frost giant,4,cw|mammoth, enraged,4,w|draugr king,4,u|linnorm,5,cw|jotun chieftain,5,cw|the Oathless Jarl,5,u'
+  },
+  desert: {
+    name: 'Desert Caravans', tag: 'Buried kings, bright bazaars and a hundred miles to the next well', coin: 'dinars', special: 'Glass Sea',
+    land: { landmass: 'pangaea', water: 46, temperature: 82, wetness: 14, rivers: 36 },
+    world: 'Zah{b}|Qas{b}|The {a} Sands|Amun{b}', wb: 'ara|arim|ir|esh|adir|uun', strangeGeo: 'The {a} Glass Sea|The Sea of {n}s|The Singing Glass',
+    town1: 'Qasr|Zar|Amber|Sand|Dune|Sun|Saffron|Tamar|Azra|Copper|Jasmin|Salt|Khar|Nadir|Palm|Scarab|Rahal|Dust|Cinnabar|Mirage|Sahr|Ochre|Falcon|Zafir|Lotus|Bazar|Myrrh|Hadar|Cobra|Naz',
+    town2: 'abad|well|gate|oasis|rest|mar|dun|spring|market|shade|kesh|hold|crossing|pur|rock|haven|dar|reach|garden|wells',
+    given: 'Samir|Layla|Farid|Zahra|Idris|Nadia|Tariq|Amira|Khalid|Yasmin|Omar|Safiya|Rashid|Leila|Hakim|Soraya|Jamil|Dalia|Nasir|Farah|Cyrus|Roxana|Darius|Parisa|Aziz|Salma|Kamal|Zaynab|Bahram|Inara',
+    sur1: 'al-Zah|al-Qam|al-Har|Sand|Star|al-Nur|Copper|al-Rash|Well|al-Sab|Dune|al-Bar|Falcon|al-Mir|Salt', sur2: 'an|ari|ir|een|awi|adi|im|oun|ez|ani|ab|us',
+    folk: 'human|human|human|human|dwarf|half-elf|jackal-folk|fire-touched|halfling', adj: 'Veiled|Golden|Burning|Thirsty|Painted|Moonlit|Wandering|Gilded|Sleeping|Crimson|Patient|Jewelled', noun: 'Camel|Scarab|Falcon|Lamp|Cobra|Palm|Star|Djinn|Jackal|Date|Scimitar|Lotus',
+    geo: 'Burning|Singing|Golden|Endless|Scorpion\'s|Bleached|Buried|Red|King\'s|Shimmering|Thirsting|Silent', nation: 'The Sultanate of {T}|The {T} Caliphs|The Nine Wells of {T}|The Sun Throne of {T}|The {T} Caravan League|The Emirate of {T}',
+    gov: 'a sultan who plays chess with everyone|the keepers of the well|a council of caravan masters|a twelve-year-old pharaoh and a tired vizier|a retired thief with a royal pardon|the water judge|a queen who is said to be four hundred years old', trade: 'salt|dates|silk|incense|copper|glass|spices|camels|carpets|lapis and turquoise',
+    mood: 'Coloured awnings shade every street.|Water is measured out by the cup.|The call of the bazaar starts before sunrise.|Sand gathers in every doorway.|The rooftops fill with people once the sun goes down.|Incense and grilled lamb hang in the air.',
+    shops: [['Carpet seller', 'Carpets, most of which stay on the ground', "{S}'s Carpets|The {A} Weave|Knot & {N}", 'Small rug=8|Wool carpet=40|Prayer mat=3|Carpet that twitches=900'], ['Spice merchant', 'Saffron, pepper and powders with no name', "{S}'s Spices|The {A} Pepper|Clove & {N}", 'Pouch of pepper=2|Saffron, a pinch=15|Fire dust=30|Tea blend=1'], ['Camel trader', 'Camels, tack and frank opinions', "{S}'s Camels|The {A} Hump|Saddle & {N}", 'Riding camel=50|Racing camel=180|Water skins, four=2|Desert saddle=12'], ['Water seller', 'Clean water at an honest price, mostly', "{S}'s Well|The {A} Cup|The Deep Cistern", 'Skin of water=1|Barrel=8|Blessed water=25|Map of known wells=20'], ['Lamp seller', 'Oil lamps. Rubbing costs extra', "{S}'s Lamps|The {A} Wick|Brass & {N}", 'Brass lamp=5|Coloured glass lamp=14|Lamp, sealed=300|Oil=1'], ['Tomb broker', 'Buys grave goods, sells maps to more', "{S}'s Antiquities|The {A} Sarcophagus|Dust & {N}", 'Scarab charm=12|Map of a tomb=35|Canopic jar=20|Curse appraisal=10'], ['Perfumer', 'Rose, myrrh and something for snakes', "{S}'s Perfumes|The {A} Blossom|Myrrh & {N}", 'Rose water=3|Vial of myrrh=18|Snake repellent=10|Scent of command=140'], ['Coffee house', 'Coffee, stories and slow board games', "{F}'s Coffee House|The {A} Cushion", 'Cup of coffee=1|Honey pastries=1|A tale, well told=2|Curtained alcove=4']],
+    places: 'dungeon:Buried Palace|crypt:Pyramid|cave:Scorpion Cave|ruin:Half-buried City|tower:Obelisk|temple:Temple of the Sun|mine:Salt Mine|lair:Sandworm Burrow|camp:Raider Tents|stones:Sphinx|wreck:Stranded Sand Ship|battlefield:Field of Chariots|portal:Mirage Gate',
+    mon: 'scarab swarm,1,uc|tomb robber,1,uw|jackal pack,1,w|desert raider,1,uw|dust mephit,1,uc|giant scorpion,2,ucw|bandaged corpse,2,uc|dune hunter,2,w|cobra cultist,2,uw|mummy guard,3,u|brass guardian,3,u|giant sand serpent,3,cw|mirage witch,3,uw|dead charioteer,3,w|sandstorm elemental,4,w|sand giant,4,cw|sphinx,4,u|mummy king,5,u|elder sandworm,5,cw|unbound djinn,5,uw|sun-scorched dragon,5,cw'
+  },
+  // the two otherworlds. `mirror` keeps them out of the mood list: they are added as realms
+  shadow: {
+    name: 'Shadowfell', mirror: true, tag: 'A cold, dim echo of the world', coin: 'memories', special: 'Nothing',
+    world: 'The {a} Echo|Umbr{b}', wb: 'a|al|is', strangeGeo: 'The {a} Nothing|The Place Where {n}s Go|The Unremembered',
+    town1: 'Dusk|Shade|Gloom|Hollow|Pale|Murk|Ash|Dim|Mourn|Still|Echo|Wane|Cold|Husk|Veil|Umber|Last|Sallow|Grave|Fade|Raven|Moth|Bleak|Lorn|Night',
+    town2: 'fall|mere|rest|gate|watch|fell|hollow|moor|ford|stead|wake|reach|barrow|light|well|end',
+    given: 'Morrow|Vesna|Lucan|Ashen|Nerull|Isolde|Corvus|Maren|Silence|Osric|Wend|Lenore|Dusk|Sorrel|Malva|Grey|Edda|Vane|Thorne|Ilse|Umber|Cassia|Mourne|Hale',
+    sur1: 'Grey|Fade|Shade|Still|Gloam|Wan|Moth|Ash|Hollow|Loss|Crow|Veil', sur2: 'mere|walker|wood|en|ward|less|lock|ow|song|heart|well|ley',
+    folk: 'shade|shade|faded human|faded human|lost human|revenant|shadow elf|someone who used to be a dwarf', adj: 'Faded|Silent|Hollow|Forgotten|Sunless|Weeping|Nameless|Cold|Patient|Last|Broken|Colorless', noun: 'Moth|Raven|Candle|Shroud|Mirror|Echo|Tear|Crow|Lantern|Bell|Shadow|Name',
+    geo: 'Sunless|Forgotten|Silent|Hollow|Weeping|Colorless|Nameless|Fading|Cold|Lightless|Sleeping|Lost', nation: 'The Domain of {T}|The Dread Court of {T}|The Forgotten Crown of {T}|What Remains of {T}|The Silence of {T}|The Vigil of {T}',
+    gov: 'a lord who cannot leave|the same council as above, but dead|whoever remembers the old laws|a queen who speaks only through ravens|nobody, though taxes are still collected|a mirror in the throne room|a child who has been nine for two centuries', trade: 'memories|candles|grey silk|bottled sighs|bone|mirrors|names, gently used|cold iron|dust|black glass',
+    mood: 'Every window shows a candle and no people.|Colors look washed out, and so do the faces.|Sounds arrive a moment late.|The streets match the living town, except for the doors that are missing.|Nobody here asks your name, and it is kinder not to offer it.|It is always an hour after sunset.',
+    shops: [['Memory pawnshop', 'Buys memories and does not give them back', "The {A} Recollection|{S}'s Pledges|Ticket & {N}", 'Happy afternoon, used=20|Childhood pet=8|Someone\'s wedding=35|Sell a memory=0'], ['Candlemaker', 'Light that keeps things at a distance', "The {A} Wick|{S}'s Candles|Wax & {N}", 'Hour candle=1|Candle that shades avoid=25|Black candle=40|Box of matches=3'], ['Mourner for hire', 'Weeping by the hour, sincere on request', "{S} & Sorrow|The {A} Veil", 'Quiet weeping=2|Full lament=10|Procession of six=25|Forgetting, arranged=60'], ['Mirror seller', 'Mirrors, some still occupied', "The {A} Glass|{S}'s Mirrors", 'Hand mirror=5|Mirror showing the living side=90|Covered mirror, do not lift=15|Silver cloth=2'], ['Ferryman', 'Passage across and occasionally back', "{S}'s Crossing|The {A} Oar", 'Passage, one way=2|Passage back=200|Lantern hire=1|Message to the living=30'], ['Name dealer', 'Trades in names nobody is using', "The {A} Register|{S}'s Names", 'Plain name=10|Noble name=75|Your own name back=150|Nameless for a day=20']],
+    places: 'dungeon:Dread Vault|crypt:Open Grave|cave:Lightless Cave|ruin:Echo of a Keep|tower:Vigil Tower|temple:Silent Chapel|mine:Hollow Mine|lair:Night Den|camp:Lost Souls\' Camp|stones:Gallows Stones|wreck:Ghost Ship|battlefield:Endless Battle|portal:Thin Place',
+    mon: 'grave moth swarm,1,uc|restless dead,1,ucw|whispering shade,1,ucw|gloom goblin,1,uw|shadow hound,2,cw|dusk stalker,2,cw|ghoul,2,uc|faceless cultist,2,uw|headless rider,3,w|wight,3,uc|raven witch,3,uw|mirror double,3,u|banshee,4,uw|shadow giant,4,cw|bone guardian,4,u|vampire lord,5,u|elder thing in the dark,5,uc|shadow dragon,5,cw'
+  },
+  fey: {
+    name: 'Feywild', mirror: true, tag: 'A bright, overgrown echo of the world', coin: 'favors', special: 'Dreaming',
+    world: 'The {a} Wild|Titan{b}', wb: 'ia|elle|is', strangeGeo: 'The {a} Dreaming|The Laughing {n}|The Ever-Afternoon',
+    town1: 'Bramble|Honey|Thistle|Moon|Dew|Clover|Petal|Bell|Moss|Firefly|Nectar|Fern|Sun|Willow|Toadstool|Glimmer|Berry|Cobweb|Acorn|Dapple|Lark|Marigold|Tansy|Riddle|Twilight',
+    town2: 'glade|dell|ring|bower|brook|nook|hollow|mere|thicket|garden|rise|bank|knoll|song|revel|wood',
+    given: 'Pip|Titania|Robin|Cobweb|Foxglove|Puck|Marigold|Oberic|Thistle|Juniper|Bramble|Lark|Sorrel|Mothwing|Tansy|Hob|Peaseblossom|Rill|Nettle|Dapple|Wisp|Clover|Fen|Aster',
+    sur1: 'Dew|Moon|Honey|Moss|Quick|Star|Thorn|Nettle|Merry|Green|Feather|Puddle', sur2: 'foot|drop|whistle|wing|bottom|bell|shade|leaf|dance|cap|thimble|song',
+    folk: 'elf|elf|satyr|pixie|gnome|talking fox|dryad|human who ate the food', adj: 'Dancing|Honeyed|Moonlit|Giggling|Thorny|Barefoot|Enchanted|Velvet|Upside-Down|Blooming|Mischievous|Golden', noun: 'Toadstool|Fox|Moth|Thistle|Hare|Acorn|Firefly|Teacup|Unicorn|Snail|Crown|Riddle',
+    geo: 'Laughing|Honeyed|Blooming|Moonlit|Giggling|Singing|Emerald|Dreaming|Twice-Lost|Enchanted|Tangled|Midsummer', nation: 'The Summer Court of {T}|The Winter Court of {T}|The Twilight Court of {T}|The Revel of {T}|The Thorn Throne of {T}|The Merry Parliament of {T}',
+    gov: 'a fey queen who is easily bored|whoever wore the crown to breakfast|a parliament of owls|a hare with excellent manners|the winner of the last riddle contest|two courts, by season|a very old tree', trade: 'favors|moonlight by the jar|dream-silk|honey|secrets|laughter|toadstools|lost socks|songs|starlight thread',
+    mood: 'Flowers turn to look at you as you pass.|The sun has been setting for about a week.|Music comes from under the hill.|Doors are knee-high, or forty feet tall.|Everyone is delighted to meet you, and a little too interested in your name.|The trees have moved since yesterday.',
+    shops: [['Favor broker', 'Trades in promises. Read the wording', "{F}'s Bargains|The {A} Promise|Oath & {N}", 'Small favor=5|Large favor=80|Loophole found=45|Promise undone=200'], ['Dream seller', 'Dreams by the bottle, sweet or strange', "The {A} Pillow|{S}'s Dreams|Yawn & {N}", 'Sweet dream=4|Flying dream=12|Someone else\'s dream=20|Nightmare, sealed=30'], ['Goblin market stall', 'Fruit you should not eat, at prices you should not pay', "{F}'s Fruits|The {A} Barrow", 'Glowing plum=3|Apple of truth=40|Lock of your hair=0|Pomegranate, six seeds=66'], ['Hat maker', 'Hats with opinions', "{S}'s Hats|The {A} Brim|Feather & {N}", 'Sensible hat=2|Invisible hat=90|Hat that compliments you=15|Crown, paper=1'], ['Music box shop', 'Tunes that make feet move on their own', "The {A} Tune|{F}'s Melodies", 'Lullaby box=10|Dancing tune=25|Song stuck in a jar=6|Silence=50'], ['Potion garden', 'Picks your potion fresh from the stem', "The {A} Petal|{S}'s Garden", 'Healing nectar=50|Shrinking drop=35|Growing cake=35|Love-in-idleness=100']],
+    places: 'dungeon:Hedge Maze|crypt:Sleepers\' Barrow|cave:Glowworm Grotto|ruin:Overgrown Palace|tower:Beanstalk Tower|temple:Moon Shrine|mine:Gnome Diggings|lair:Beast Bower|camp:Revelers\' Camp|stones:Dancing Stones|wreck:Leaf Ship|battlefield:Tourney Field|portal:Toadstool Ring',
+    mon: 'stinging pixie swarm,1,ucw|mischief sprite,1,ucw|hedge goblin,1,ucw|satyr raider,1,uw|briar wolf,1,cw|wild hunter,2,uw|moss spider,2,uc|mirror double,2,u|blink hound,2,cw|summer knight,3,uw|topiary guardian,3,u|green hag,3,uc|owlish bear,3,cw|bramble troll,4,cw|riddling sphinx,4,uw|winter witch,4,u|walking oak giant,5,w|fairy dragon, full grown,5,cw|sleepless archfey,5,uw'
   }
 };
 
@@ -887,16 +941,16 @@ function randomShop(doc, type, r) {
 // ----- big buildings in town -----
 // {S} family name, {F} given name, {A} adjective, {N} noun
 const LANDMARKS = {
-  castle: { label: 'Castle', role: 'Steward', what: 'Seat of the ruler, with the garrison and the treasury', dark: '{S} Keep|The {A} Castle', high: '{S} Castle|The {A} Citadel', steam: '{S} Palace|The Governor\'s Palace', magi: '{S} Spire|The {A} Citadel', pirate: 'Fort {S}|The Governor\'s Fort', norse: '{S} Stronghold|The High Hall' },
-  temple: { label: 'Temple', role: 'Head priest', what: 'Worship, healing, burials and discreet advice', dark: 'Cathedral of the {A} {N}|Our Lady of the {N}', high: 'Temple of the {A} {N}|Sanctuary of the {N}', steam: 'Church of the {A} {N}|{S} Memorial Church', magi: 'Temple of the {A} {N}|The {A} Sanctum', pirate: 'Church of the {A} {N}|Chapel of the Drowned', norse: 'Temple of the {A} {N}|Hall of the Old Gods' },
-  chapel: { label: 'Meeting house', role: 'Keeper', what: 'Village meetings, weddings, prayers and arguments', dark: 'Chapel of the {N}|The Mourning House', high: 'Chapel of the {N}|The Village Hall', steam: '{S} Chapel|The Workers\' Hall', magi: 'Shrine of the {N}|The Commons Dome', pirate: 'Sailors\' Chapel|The Long House', norse: 'The Longhouse|Shrine of the {N}' },
-  civic: { label: 'Town hall', role: 'Clerk', what: 'Law, taxes, permits and the town records', dark: 'The Magistrate\'s Hall|The Black Court', high: 'The Town Hall|{S} Hall', steam: 'The City Exchange|{S} Hall', magi: 'The Concord Hall|The Council Dome', pirate: 'The Customs House|The Harbor Office', norse: 'The Thing Hall|The Lawspeaker\'s Hall' },
-  market: { label: 'Market hall', role: 'Market warden', what: 'Covered stalls, weights and measures, and pickpockets', dark: 'The Shambles|{S} Market', high: 'The Cloth Hall|{S} Market', steam: 'The Iron Arcade|{S} Arcade', magi: 'The Prism Market|{S} Bazaar', pirate: 'The Salt Market|The Plunder Market', norse: 'The Fur Market|{S} Market' },
-  barracks: { label: 'Barracks', role: 'Captain', what: 'The town guard, its armory and a few holding cells', dark: 'The Watch House|{S} Barracks', high: 'The Guard Barracks|{S} Barracks', steam: 'The Constabulary|{S} Barracks', magi: 'The Warden Post|{S} Barracks', pirate: 'The Marine Barracks|{S} Barracks', norse: 'The Shield Hall|{S} Barracks' },
-  guild: { label: 'Guildhall', role: 'Guildmaster', what: 'Craft guilds, contracts and work for strangers', dark: 'The Undertakers\' Guild|The Guild of the {N}', high: 'The Adventurers\' Guild|The Guild of the {N}', steam: 'The Engineers\' Guild|The Clockmakers\' Guild', magi: 'The Artificers\' Guild|The Guild of the {N}', pirate: 'The Captains\' Guild|The Navigators\' Guild', norse: 'The Smiths\' Guild|The Hunters\' Guild' },
-  academy: { label: 'Academy', role: 'Dean', what: 'Books, scholars and things that should stay locked away', dark: 'The Forbidden Archive|{S} Asylum', high: '{S} Academy|The Wizards\' College', steam: '{S} Polytechnic|The Royal Institute', magi: '{S} Arcanum|The {A} Academy', pirate: 'The Chart House|{S} Nautical College', norse: 'The Skalds\' Hall|The Rune School' },
-  arena: { label: 'Arena', role: 'Master of games', what: 'Duels, games, plays and public announcements', dark: 'The Blood Pit|The {A} Theater', high: 'The Grand Arena|The {A} Theater', steam: 'The Velodrome|The {S} Opera', magi: 'The Dueling Dome|The Illusion Theater', pirate: 'The Fighting Pit|The {S} Playhouse', norse: 'The Proving Ring|The Wrestling Pit' },
-  prison: { label: 'Prison', role: 'Warden', what: 'Thieves, debtors and at least one innocent', dark: 'The Weeping Gaol|{S} Gaol', high: 'The Stone Cells|{S} Prison', steam: '{S} Penitentiary|The Ironworks Prison', magi: 'The Null Vault|{S} Containment', pirate: 'The Brig|{S} Gaol', norse: 'The Oathbreakers\' Pit|The Cold Cells' }
+  castle: { label: 'Castle', role: 'Steward', what: 'Seat of the ruler, with the garrison and the treasury', dark: '{S} Keep|The {A} Castle', high: '{S} Castle|The {A} Citadel', steam: '{S} Palace|The Governor\'s Palace', magi: '{S} Spire|The {A} Citadel', pirate: 'Fort {S}|The Governor\'s Fort', norse: '{S} Stronghold|The High Hall', desert: 'The Palace of {S}|The {A} Palace', shadow: 'The Empty Throne|{S} Keep', fey: 'The Bower of {F}|The {A} Palace' },
+  temple: { label: 'Temple', role: 'Head priest', what: 'Worship, healing, burials and discreet advice', dark: 'Cathedral of the {A} {N}|Our Lady of the {N}', high: 'Temple of the {A} {N}|Sanctuary of the {N}', steam: 'Church of the {A} {N}|{S} Memorial Church', magi: 'Temple of the {A} {N}|The {A} Sanctum', pirate: 'Church of the {A} {N}|Chapel of the Drowned', norse: 'Temple of the {A} {N}|Hall of the Old Gods', desert: 'Temple of the {A} {N}|House of the Sun', shadow: 'The Silent Cathedral|Shrine of the Last {N}', fey: 'The Moon Temple|Grove of the {N}' },
+  chapel: { label: 'Meeting house', role: 'Keeper', what: 'Village meetings, weddings, prayers and arguments', dark: 'Chapel of the {N}|The Mourning House', high: 'Chapel of the {N}|The Village Hall', steam: '{S} Chapel|The Workers\' Hall', magi: 'Shrine of the {N}|The Commons Dome', pirate: 'Sailors\' Chapel|The Long House', norse: 'The Longhouse|Shrine of the {N}', desert: 'The Shaded Court|Shrine of the {N}', shadow: 'The Mourning House|The {A} Chapel', fey: 'The Hollow Tree|The Story Circle' },
+  civic: { label: 'Town hall', role: 'Clerk', what: 'Law, taxes, permits and the town records', dark: 'The Magistrate\'s Hall|The Black Court', high: 'The Town Hall|{S} Hall', steam: 'The City Exchange|{S} Hall', magi: 'The Concord Hall|The Council Dome', pirate: 'The Customs House|The Harbor Office', norse: 'The Thing Hall|The Lawspeaker\'s Hall', desert: 'The Water Court|The Vizier\'s Hall', shadow: 'The Hall of Names|The Grey Court', fey: 'The Riddle Court|The Toadstool Hall' },
+  market: { label: 'Market hall', role: 'Market warden', what: 'Covered stalls, weights and measures, and pickpockets', dark: 'The Shambles|{S} Market', high: 'The Cloth Hall|{S} Market', steam: 'The Iron Arcade|{S} Arcade', magi: 'The Prism Market|{S} Bazaar', pirate: 'The Salt Market|The Plunder Market', norse: 'The Fur Market|{S} Market', desert: 'The Grand Bazaar|The {S} Bazaar', shadow: 'The Whisper Market|The Dusk Market', fey: 'The Goblin Market|The Midnight Market' },
+  barracks: { label: 'Barracks', role: 'Captain', what: 'The town guard, its armory and a few holding cells', dark: 'The Watch House|{S} Barracks', high: 'The Guard Barracks|{S} Barracks', steam: 'The Constabulary|{S} Barracks', magi: 'The Warden Post|{S} Barracks', pirate: 'The Marine Barracks|{S} Barracks', norse: 'The Shield Hall|{S} Barracks', desert: 'The Scimitar Guard|{S} Barracks', shadow: 'The Last Watch|The Hollow Guard', fey: 'The Thorn Guard|The Wasp Barracks' },
+  guild: { label: 'Guildhall', role: 'Guildmaster', what: 'Craft guilds, contracts and work for strangers', dark: 'The Undertakers\' Guild|The Guild of the {N}', high: 'The Adventurers\' Guild|The Guild of the {N}', steam: 'The Engineers\' Guild|The Clockmakers\' Guild', magi: 'The Artificers\' Guild|The Guild of the {N}', pirate: 'The Captains\' Guild|The Navigators\' Guild', norse: 'The Smiths\' Guild|The Hunters\' Guild', desert: 'The Caravan Masters\' Guild|The Guild of the {N}', shadow: 'The Ferrymen\'s Guild|The Candle Guild', fey: 'The Tricksters\' Guild|The Guild of the {N}' },
+  academy: { label: 'Academy', role: 'Dean', what: 'Books, scholars and things that should stay locked away', dark: 'The Forbidden Archive|{S} Asylum', high: '{S} Academy|The Wizards\' College', steam: '{S} Polytechnic|The Royal Institute', magi: '{S} Arcanum|The {A} Academy', pirate: 'The Chart House|{S} Nautical College', norse: 'The Skalds\' Hall|The Rune School', desert: 'The House of Stars|{S} Library', shadow: 'The Library of Lost Books|The {A} Archive', fey: 'The School of Mischief|The {A} Library' },
+  arena: { label: 'Arena', role: 'Master of games', what: 'Duels, games, plays and public announcements', dark: 'The Blood Pit|The {A} Theater', high: 'The Grand Arena|The {A} Theater', steam: 'The Velodrome|The {S} Opera', magi: 'The Dueling Dome|The Illusion Theater', pirate: 'The Fighting Pit|The {S} Playhouse', norse: 'The Proving Ring|The Wrestling Pit', desert: 'The Chariot Ring|The {A} Theater', shadow: 'The Phantom Theater|The {A} Stage', fey: 'The Dancing Green|The Tourney Ring' },
+  prison: { label: 'Prison', role: 'Warden', what: 'Thieves, debtors and at least one innocent', dark: 'The Weeping Gaol|{S} Gaol', high: 'The Stone Cells|{S} Prison', steam: '{S} Penitentiary|The Ironworks Prison', magi: 'The Null Vault|{S} Containment', pirate: 'The Brig|{S} Gaol', norse: 'The Oathbreakers\' Pit|The Cold Cells', desert: 'The Dry Well|{S} Prison', shadow: 'The Forgetting Cells|The Cage of Echoes', fey: 'The Dance Without End|The Thorn Cage' }
 };
 
 // ----- flavour for the side panel -----
@@ -1582,10 +1636,10 @@ const FIELD_SIGHTS = L('The grass is pressed flat in a wide circle.|Birds go qui
 const FIELD_TRAPS = L('Snare loop under the leaves|Covered pit with sharpened stakes|Tripwire tied to a string of tin cups|Deadfall log on a frayed rope|Net hidden in the branches|Bear trap under loose earth');
 // who belongs where, matched against monster names
 const FOLK = {
-  crypt: /skelet|corpse|ghoul|wight|dead|draugr|vampire|lich|banshee|ghost|bone|drowned|barrow|robber|crew|leech|rat/i,
+  crypt: /skelet|corpse|ghoul|wight|dead|draugr|vampire|lich|banshee|ghost|bone|drowned|barrow|robber|crew|leech|rat|mummy|scarab/i,
   camp: /bandit|cultist|raider|pirate|thug|scavenger|goblin|orc|hobgoblin|cutthroat|marine|berserker|robber|gunner|engineer|hunter|knight|deckhand|rogue|witch|jarl|chieftain|captain|admiral/i,
   battlefield: /skelet|corpse|ghoul|dead|draugr|ghost|crow|golem|automaton|construct|knight|rider|wolf|valkyrie|crew|drowned/i,
-  lair: /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|kraken|linnorm|hound|rat|eater|stalker|beast|thing|crocodile|constrictor|leech|jotun/i
+  lair: /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|kraken|linnorm|hound|rat|eater|stalker|beast|thing|crocodile|constrictor|leech|jotun|scorpion/i
 };
 const TRAPS = L('Pit under a false floor, 10 ft deep|Darts from the wall when the third tile is pressed|Swinging blade at neck height|Net drop that rings a bell|Sleeping gas from the keyhole|Door that locks behind the last person in|Tripwire tied to a stack of shields|Floor that tips towards a spiked trench|Glyph that shouts for the guards|Ceiling that lowers, slowly');
 // what each trap asks for, and what happens to whoever fails. {d} is damage for the party's level
@@ -1860,6 +1914,9 @@ const BODIES = [
   [/swarm$|pack$|flock$/i, 'Medium swarm of beasts', '30 ft.', [8, 14, 11, 2, 12, 4], 1, 0, [['Bites', 'melee', 5, 4, 'piercing']], ['Swarm', 'Can share a space with other creatures and fit through tiny gaps. Takes half damage from weapons, and deals half damage once below half its hit points.']],
   [/dragon|linnorm/i, 'Huge dragon', '40 ft., fly 80 ft.', [20, 10, 20, 15, 13, 18], 0, 2, [['Bite', 'melee', 10, 10, 'piercing'], ['Claw', 'melee', 5, 6, 'slashing']], ['Breath (recharge 5-6)', 'Everyone in a 60-ft. cone makes a DC {dc} Dexterity save, taking {big} {el} damage, or half on a success.']],
   [/wyvern|manticore|\broc\b/i, 'Large monstrosity', '20 ft., fly 80 ft.', [18, 12, 16, 5, 12, 7], 0, 0, [['Bite', 'melee', 10, 8, 'piercing'], ['Talons', 'melee', 5, 6, 'slashing']], ['Dive', 'If it flies at least 30 ft. straight at a target and hits, the target makes a DC {dc} Strength save or is knocked prone.']],
+  [/scorpion/i, 'Large beast', '40 ft.', [16, 13, 15, 1, 9, 3], 0, 2, [['Claw', 'melee', 5, 8, 'bludgeoning'], ['Sting', 'melee', 5, 6, 'piercing']], ['Venom', 'A creature hit by the sting makes a DC {dc} Constitution save or takes {small} poison damage and is poisoned until the end of its next turn.']],
+  [/sphinx/i, 'Large monstrosity', '40 ft., fly 60 ft.', [18, 12, 17, 17, 18, 18], 0, 2, [['Claw', 'melee', 5, 8, 'slashing']], ['Riddle (recharge 5-6)', 'One creature that can hear it makes a DC {dc} Intelligence save or takes {big} psychic damage and is stunned until the end of its next turn. Anyone who answers the riddle aloud ends the effect for everyone.']],
+  [/djinn/i, 'Large elemental', '30 ft., fly 90 ft.', [20, 15, 20, 15, 16, 20], 0, 1, [['Scimitar', 'melee', 5, 10, 'slashing'], ['Gust', 'ranged', 90, 8, 'thunder']], ['Whirlwind (recharge 5-6)', 'Each creature within 15 ft. makes a DC {dc} Strength save, or takes {big} bludgeoning damage and is thrown 20 ft.']],
   [/kraken|serpent|constrictor|hydra|worm/i, 'Huge monstrosity', '30 ft., swim 40 ft.', [20, 10, 18, 4, 11, 6], 0, 0, [['Bite', 'melee', 10, 10, 'piercing']], ['Crush', 'A creature it bites makes a DC {dc} Strength save or is grappled. It takes {small} bludgeoning damage at the start of each of its turns until it breaks free with the same save.']],
   [/shark|crocodile/i, 'Large beast', '20 ft., swim 50 ft.', [18, 12, 15, 2, 10, 5], 0, 0, [['Bite', 'melee', 5, 10, 'piercing']], ['Drag under', 'A creature it bites makes a DC {dc} Strength save or is grappled and pulled 10 ft.']],
   [/crab/i, 'Medium beast', '30 ft., swim 30 ft.', [14, 12, 13, 1, 9, 3], 0, 2, [['Claw', 'melee', 5, 6, 'bludgeoning']], ['Grab', 'A creature hit by the claw is grappled (DC {dc} Strength or Dexterity check to escape). It can hold two at once.']],
@@ -1877,12 +1934,12 @@ const BODIES = [
   [/intelligence|Governor/i, 'Large construct', '0 ft., hover 30 ft.', [12, 12, 18, 22, 16, 16], 3, 1, [['Arc of current', 'ranged', 90, 8, 'lightning']], ['Override (recharge 5-6)', 'One creature it can see makes a DC {dc} Wisdom save or uses its next action as the machine chooses. A construct has disadvantage on the save.']],
   [/drone/i, 'Small construct', '0 ft., fly 40 ft.', [8, 15, 12, 6, 10, 3], 1, 0, [['Spark bolt', 'ranged', 60, 6, 'lightning']], ['Glitch', 'If it rolls a 1 to hit, it attacks the nearest creature instead, friend or foe.']],
   [/golem|automaton|construct|armour|engine$|walker|sentinel|guardian|gargoyle/i, 'Large construct', '30 ft.', [19, 9, 17, 4, 10, 2], 0, 2, [['Slam', 'melee', 5, 8, 'bludgeoning']], ['Made, not born', 'Immune to poison, charm, fear and exhaustion. It needs no air, food or sleep, and never tires of a chase.']],
-  [/ghost|banshee/i, 'Medium undead', '0 ft., fly 40 ft.', [7, 14, 12, 11, 12, 18], 5, -1, [['Cold touch', 'melee', 5, 8, 'necrotic']], ['Wail (once a day)', 'Each living creature within 30 ft. makes a DC {dc} Wisdom save or takes {big} psychic damage. The spirit can also pass through walls and takes half damage from ordinary weapons.']],
+  [/ghost|banshee|shade$/i, 'Medium undead', '0 ft., fly 40 ft.', [7, 14, 12, 11, 12, 18], 5, -1, [['Cold touch', 'melee', 5, 8, 'necrotic']], ['Wail (once a day)', 'Each living creature within 30 ft. makes a DC {dc} Wisdom save or takes {big} psychic damage. The spirit can also pass through walls and takes half damage from ordinary weapons.']],
   [/vampire|lich/i, 'Medium undead', '30 ft., climb 30 ft.', [16, 16, 17, 18, 15, 18], 5, 0, [['Draining touch', 'melee', 5, 8, 'necrotic'], ['Dark bolt', 'ranged', 90, 8, 'necrotic']], ['Command the weak (recharge 5-6)', 'One creature within 30 ft. that can see it makes a DC {dc} Wisdom save or is charmed for 1 minute. It repeats the save each time it takes damage.']],
   [/ghoul|corpse|dead$|drowned sailor/i, 'Medium undead', '30 ft.', [15, 9, 15, 5, 8, 5], 0, -1, [['Claws', 'melee', 5, 6, 'slashing']], ['Will not stay down', 'The first time it would drop to 0 hit points it makes a DC 12 Constitution save, and has 1 hit point instead on a success. Fire or radiant damage prevents this.']],
   [/skeleton/i, 'Medium undead', '30 ft.', [11, 14, 14, 6, 8, 5], 1, 0, [['Old sword', 'melee', 5, 6, 'slashing'], ['Shortbow', 'ranged', 80, 6, 'piercing']], ['Bones', 'Takes double damage from bludgeoning weapons. Immune to poison and exhaustion.']],
-  [/wight|draugr|headless|drowned admiral|cursed/i, 'Medium undead', '30 ft.', [17, 12, 16, 10, 13, 15], 0, 1, [['Grave-cold blade', 'melee', 5, 8, 'slashing']], ['Life drain', 'A creature it hits makes a DC {dc} Constitution save, or cannot regain hit points until the end of its next turn.']],
-  [/archmage|witch|hag|siren/i, 'Medium humanoid', '30 ft.', [10, 14, 13, 17, 14, 17], 3, -1, [['Hex bolt', 'ranged', 90, 8, 'force'], ['Dagger', 'melee', 5, 4, 'piercing']], ['Beguile (recharge 5-6)', 'One creature within 60 ft. makes a DC {dc} Wisdom save or cannot attack until the end of its next turn.']],
+  [/wight|draugr|headless|drowned admiral|mummy|dead charioteer|cursed/i, 'Medium undead', '30 ft.', [17, 12, 16, 10, 13, 15], 0, 1, [['Grave-cold blade', 'melee', 5, 8, 'slashing']], ['Life drain', 'A creature it hits makes a DC {dc} Constitution save, or cannot regain hit points until the end of its next turn.']],
+  [/archmage|archfey|witch|hag|siren/i, 'Medium humanoid', '30 ft.', [10, 14, 13, 17, 14, 17], 3, -1, [['Hex bolt', 'ranged', 90, 8, 'force'], ['Dagger', 'melee', 5, 4, 'piercing']], ['Beguile (recharge 5-6)', 'One creature within 60 ft. makes a DC {dc} Wisdom save or cannot attack until the end of its next turn.']],
   [/inventor|engineer/i, 'Medium humanoid', '30 ft.', [10, 14, 13, 17, 12, 10], 3, 0, [['Rivet gun', 'ranged', 60, 8, 'piercing'], ['Heavy wrench', 'melee', 5, 6, 'bludgeoning']], ['Thrown device (recharge 5-6)', 'Each creature within 10 ft. of a point within 40 ft. makes a DC {dc} Dexterity save or takes {big} fire damage, or half on a success.']],
   [/mirror double/i, 'Medium aberration', '30 ft.', [12, 15, 13, 12, 12, 14], 1, 0, [['Borrowed blade', 'melee', 5, 8, 'slashing']], ['Stolen face', 'It looks like one of the party. Telling the two apart takes a DC {dc} Insight check.']],
   [/\bgoblin|kobold/i, 'Small humanoid', '30 ft.', [8, 15, 11, 10, 9, 8], 1, 0, [['Crooked blade', 'melee', 5, 6, 'slashing'], ['Shortbow', 'ranged', 80, 6, 'piercing']], ['Slip away', 'Can move out of reach without being attacked, and can hide after it attacks if there is cover.']],
@@ -1892,7 +1949,7 @@ const BODIES = [
   [/cultist/i, 'Medium humanoid', '30 ft.', [11, 13, 11, 10, 11, 12], 1, 0, [['Ritual knife', 'melee', 5, 6, 'slashing']], ['Devotion', 'Has advantage on saves against being charmed or frightened.']],
   [/./, 'Medium humanoid', '30 ft.', [12, 14, 12, 10, 10, 10], 1, 0, [['Short blade', 'melee', 5, 6, 'piercing'], ['Light crossbow', 'ranged', 80, 8, 'piercing']], ['Gang up', 'Deals an extra {tiny} damage once a turn if an ally is within 5 ft. of the target.']]
 ];
-const FOE_ELEMENTS = [[/storm|spark/i, 'lightning'], [/leyline|reactor/i, 'force'], [/bone/i, 'necrotic'], [/linnorm|frost|rime|ice/i, 'cold'], [/smog/i, 'poison'], [/./, 'fire']];
+const FOE_ELEMENTS = [[/shadow/i, 'necrotic'], [/mischief|fairy/i, 'psychic'], [/sandstorm|dust/i, 'bludgeoning'], [/storm|spark/i, 'lightning'], [/leyline|reactor/i, 'force'], [/bone/i, 'necrotic'], [/linnorm|frost|rime|ice/i, 'cold'], [/smog/i, 'poison'], [/./, 'fire']];
 const ABILITIES = ['Str', 'Dex', 'Con', 'Int', 'Wis', 'Cha'], modOf = v => Math.floor((v - 10) / 2), signed = v => (v < 0 ? '−' + -v : '+' + v), crText = c => ({ .25: '1/4', .5: '1/2' }[c] || String(c));
 
 // how dangerous one creature should be. Ordinary ones go by their tier, since stronger parties
@@ -1980,13 +2037,13 @@ const ROAD = {
 const ROAD_SPOTS = L('Crow Bend|the Old Milestone|Split Oak|the Low Ford|Widow\'s Rise|Three Stones|the Long Straight|Cutter\'s Hollow|the Leaning Sign|Halfway Hill');
 const ROAD_AREAS = L('Tree line|Roadside ditch|High bank|Old milestone|The road ahead|Trampled verge');
 const ROAD_SIGHTS = L('Wheel ruts are cut deep into the road here.|Fresh hoofprints leave the road and do not come back.|A milestone leans here. Someone has scratched out the distance.|The grass is pressed flat where people have been lying down.|Birds go quiet as you come close.|A boot stands upright with nobody near it.|There is a clear view of anyone coming.|A cooking fire here is still warm.');
-const AMBUSHERS = { dark: 'Bandit', high: 'Bandit', steam: 'Highway Gang', magi: 'Scavenger', pirate: 'Cutthroat', norse: 'Raider' };
+const AMBUSHERS = { dark: 'Bandit', high: 'Bandit', steam: 'Highway Gang', magi: 'Scavenger', pirate: 'Cutthroat', norse: 'Raider', desert: 'Raider', shadow: 'Faceless', fey: 'Goblin' };
 const isRoad = k => k in ROAD;
 for (const [k, d] of Object.entries(ROAD)) {
   PLACE_KINDS[k] = { layout: 'field', icon: k }; FURNITURE[k] = L(d.set);
   for (const id of Object.keys(THEMES)) THEMES[id].places[k] = k === 'ambush' ? `${AMBUSHERS[id]} ${d.label}` : d.label;
 }
-FOLK.ambush = FOLK.toll = FOLK.camp; FOLK.beast = /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|hound|beast|crocodile|constrictor|boar|panther|stalker|\broc\b|manticore|mammoth|ogre|linnorm/i;
+FOLK.ambush = FOLK.toll = FOLK.camp; FOLK.beast = /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|hound|beast|crocodile|constrictor|boar|panther|stalker|\broc\b|manticore|mammoth|ogre|linnorm|scorpion|jackal/i;
 
 // where the road runs on the encounter map, as a height for each column
 const roadY = (D, x) => D.h / 2 + Math.sin(x / 8 + D.road) * 1.7 - Math.sin(D.w / 16 + D.road) * 1.7;
@@ -2024,7 +2081,9 @@ const INKS = {
   brass: { name: 'Brass and soot', ink: '#2a211b', paper: '#f3e7d0', sea: '#8fa39b', shallow: '#b8bfae', river: '#8fa39b', ground: L('#ece6d8|#cfc6ae|#a9ad8c|#cdc196|#b7b183|#a5aa7a|#d9bf8c|#e2c99a|#a8a284|#c9a27e'), rock: L('#bfa684|#a8998a'), leaf: L('#8c9460|#73815f|#98994f'), street: '#d8c8ab', farm: L('#d8b45f|#b9ac6b|#c99a58'), roofs: L('#8a5a3a|#6f6a66|#a8703e|#5d6b69'), shop: '#e0a83a', mark: '#7a3b14', woods: '#979d6c', ui: ['#f3e7d0', '#e2d2b4', '#64513d'] },
   grim: { name: 'Grim moor', ink: '#17161a', paper: '#e4e0da', sea: '#7d8790', shallow: '#a0a6a8', river: '#7d8790', ground: L('#dfdfe0|#b9b7ae|#8f9a8c|#b1b09a|#98a08a|#8b9a80|#b8ad90|#c6b99c|#8f947f|#a78f9c'), rock: L('#a59e94|#8f8c90'), leaf: L('#748068|#5f7067|#7b8460'), street: '#c5beb3', farm: L('#b5a878|#a3a582|#a8956e'), roofs: L('#5c4a4a|#4b4f58|#6d4340|#57524a'), shop: '#c9a24a', mark: '#7c1c1c', woods: '#7f8a74', ui: ['#e4e0da', '#d1cbc2', '#4f4a4a'] },
   arcane: { name: 'Arcane night', ink: '#f0eaff', paper: '#241b3d', sea: '#121638', shallow: '#1f2b5c', river: '#1f3f78', ground: L('#4d5a86|#3a4468|#24505a|#34506a|#2b5660|#235a58|#4a4468|#574a6c|#30455a|#6a2f7a'), rock: L('#4b3f74|#5a4a8c'), leaf: L('#2f7f80|#2a6a86|#3a8a74'), street: '#33274f', farm: L('#4a4a7a|#3a5a72|#5a4378'), roofs: L('#7a3f9c|#4c4fa8|#9a3f86|#2f6f9c'), shop: '#b8872a', mark: '#ff9df0', woods: '#22545f', ui: ['#241b3d', '#382b5c', '#bdb2da'], dark: true },
-  ember: { name: 'Ember waste', ink: '#fbe6d2', paper: '#2b1a17', sea: '#160f12', shallow: '#3d1d1a', river: '#8a2f17', ground: L('#6a5a56|#4f4340|#3d4038|#524436|#46442f|#3f4630|#66482f|#744d30|#3c3a30|#7a2a1c'), rock: L('#5a3a30|#6e3a2a'), leaf: L('#5e5a34|#4c5440|#6a5a2e'), street: '#402a24', farm: L('#6e4a26|#5c4a2c|#7a4426'), roofs: L('#9a3a22|#7a2f24|#b0552a|#5e3a3a'), shop: '#b8791f', mark: '#ffb454', woods: '#3a3a26', ui: ['#2b1a17', '#45291f', '#d2b29c'], dark: true }
+  ember: { name: 'Ember waste', ink: '#fbe6d2', paper: '#2b1a17', sea: '#160f12', shallow: '#3d1d1a', river: '#8a2f17', ground: L('#6a5a56|#4f4340|#3d4038|#524436|#46442f|#3f4630|#66482f|#744d30|#3c3a30|#7a2a1c'), rock: L('#5a3a30|#6e3a2a'), leaf: L('#5e5a34|#4c5440|#6a5a2e'), street: '#402a24', farm: L('#6e4a26|#5c4a2c|#7a4426'), roofs: L('#9a3a22|#7a2f24|#b0552a|#5e3a3a'), shop: '#b8791f', mark: '#ffb454', woods: '#3a3a26', ui: ['#2b1a17', '#45291f', '#d2b29c'], dark: true },
+  gloom: { name: 'Gloom', ink: '#e4e3ea', paper: '#2a2a33', sea: '#15161d', shallow: '#22242e', river: '#171a24', ground: L('#6a6c76|#565964|#3b434a|#4a4d52|#41484a|#3d4745|#55524f|#5d5751|#3a403f|#4b3d52'), rock: L('#4a4a56|#5b5b68'), leaf: L('#4b5556|#3f4a52|#555a4c'), street: '#383843', farm: L('#50504f|#474c4b|#585049'), roofs: L('#5c5a6c|#6b5560|#4a5868|#655f58'), shop: '#8d7a4a', mark: '#b9b4dc', woods: '#343c41', ui: ['#2a2a33', '#3d3d49', '#b3b2bf'], dark: true },
+  wilds: { name: 'Wild bloom', ink: '#33204a', paper: '#fffaff', sea: '#7fb8ea', shallow: '#b4e3f2', river: '#7fb8ea', ground: L('#fdf4ff|#dff1ee|#9fdcc2|#bdeb9f|#92dd9c|#7ad9a4|#f3e48f|#fbd3b0|#8fd0b4|#f0a8e0'), rock: L('#d9c2ee|#bda4e0'), leaf: L('#ff9ecb|#4fbf9a|#ffc766'), street: '#fde9f4', farm: L('#ffe08a|#d8f09a|#ffc4d8'), roofs: L('#e8629c|#8f6be0|#f59245|#37b3a4'), shop: '#ffe14d', mark: '#c2267f', woods: '#74cf95', ui: ['#fffaff', '#f3e3fa', '#6d5489'] }
 };
 const FILL_OF = { hill: ['rock', 0], rock: ['rock', 1], peak: ['rock', 1], leafy: ['leaf', 0], conifer: ['leaf', 1], palm: ['leaf', 2], cactus: ['leaf', 1] };
 const inkFill = name => { const f = FILL_OF[name], a = f && INK[f[0]]; return a ? a[f[1]] : INK.paper; };
@@ -2073,8 +2132,8 @@ const GLYPHS = {
   whirl(P, r) { P.thin(.8); P.path([[-.4, -.2], [-.3, -.5, .05, -.45], [.4, -.4, .3, -.2], [.2, 0, -.05, -.05], [-.25, -.1, -.15, -.25], [0, -.35, .1, -.25]]); },
   wave(P, r) { P.thin(.8); P.path([[-.4, 0], [-.25, -.2, -.1, 0], [.05, -.2, .2, 0], [.3, -.12, .4, 0]]); }
 };
-const SPECIAL_GLYPHS = { dark: ['dead', 'dead', 'dead', 'skull'], high: ['shroom', 'shroom', 'leafy'], steam: ['stack', 'rock', 'stack'], magi: ['shard', 'shard', 'rock'], pirate: ['ribs', 'skull', 'palm'], norse: ['ice', 'ice', 'rock'] };
-const TREE_GLYPHS = { dark: { [B.FOREST]: ['leafy', 'dead', 'conifer'] }, norse: { [B.FOREST]: ['conifer', 'leafy'] }, pirate: { [B.FOREST]: ['leafy', 'palm'] } };
+const SPECIAL_GLYPHS = { dark: ['dead', 'dead', 'dead', 'skull'], high: ['shroom', 'shroom', 'leafy'], steam: ['stack', 'rock', 'stack'], magi: ['shard', 'shard', 'rock'], pirate: ['ribs', 'skull', 'palm'], norse: ['ice', 'ice', 'rock'], desert: ['shard', 'shard', 'rock', 'ribs'], shadow: ['dead', 'rock', 'dead', 'skull'], fey: ['shroom', 'shroom', 'shard'] };
+const TREE_GLYPHS = { dark: { [B.FOREST]: ['leafy', 'dead', 'conifer'] }, norse: { [B.FOREST]: ['conifer', 'leafy'] }, pirate: { [B.FOREST]: ['leafy', 'palm'] }, desert: { [B.FOREST]: ['palm', 'leafy'], [B.JUNGLE]: ['palm'] }, shadow: { [B.FOREST]: ['dead', 'dead', 'conifer'], [B.JUNGLE]: ['dead'], [B.TAIGA]: ['conifer', 'dead'] }, fey: { [B.FOREST]: ['leafy', 'shroom', 'leafy'], [B.JUNGLE]: ['shroom', 'palm', 'leafy'], [B.TAIGA]: ['conifer', 'conifer', 'shroom'] } };
 
 const spriteCache = new Map();
 function glyph(name, variant, size, dpr, old) {
@@ -2104,8 +2163,10 @@ ICONS.person = 'M12 3a4 4 0 1 0 .1 0z M4 21c0-6 3-8 8-8s8 2 8 8';
 ICONS.crate = 'M3 10h18v10H3z M3 10c0-4 2-6 5-6h8c3 0 5 2 5 6 M10 10v5h4v-5';
 ICONS.clock = 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 6v6l4 3';
 for (const k in ROAD) ICONS[k] = ROAD[k].icon;
-const iconPath = {}; const icon2d = k => iconPath[k] || (iconPath[k] = new Path2D(ICONS[k] || ICONS.custom));
-const svg = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[k] || ICONS.custom}"/></svg>`;
+// the mood chooses the set for places and towns (see 08-icons.js); everything else is shared
+let iconSet = {}, iconPath = {}; const icon2d = k => iconPath[k] || (iconPath[k] = new Path2D(iconOf(k)));
+const iconOf = k => iconSet[k] || ICONS[k] || ICONS.custom, useIcons = theme => { iconSet = ICON_SETS[theme] || {}; iconPath = {}; };
+const svg = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${iconOf(k)}"/></svg>`;
 
 // a row of n small clocks centred on x
 function drawClocks(c, n, x, y, d = 11) {
@@ -2257,6 +2318,68 @@ const PROPS = {
   trap(g, P) { g.strokeStyle = INK.mark || INK.ink; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(-P * .4, -P * .4, P * .8, P * .8); g.setLineDash([]); g.beginPath(); g.moveTo(-P * .22, -P * .22); g.lineTo(P * .22, P * .22); g.moveTo(P * .22, -P * .22); g.lineTo(-P * .22, P * .22); g.stroke(); },
   stairs(g, P, i) { g.lineWidth = 2; box(g, -P * .5, -P * .5, P, P); for (let k = 0; k < 6; k++) { const y = -P * .42 + k * P * .17, w = P * (i.dir === 'down' ? .45 - k * .065 : .12 + k * .065); g.beginPath(); g.moveTo(-w, y); g.lineTo(w, y); g.stroke(); } if (i.dir === 'in') { g.font = `italic 700 ${P * .5}px ${SERIF}`; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = INK.paper; g.strokeText('Way in', 0, i.above ? -P * .62 : P * 1.02); g.fillStyle = INK.ink; g.fillText('Way in', 0, i.above ? -P * .62 : P * 1.02); } }
 };
+
+// ---------- map icons for each mood ----------
+// Same 24x24 grid as ICONS. "(x y r)" is a circle. Anything a mood leaves out uses the shared icon.
+const SEA_LINE = y => `M2 ${y}c3-3 4 2 7 0s4 2 7 0 4-1 6 0`;
+const LIGHTHOUSE = 'M8 21l1-12h6l1 12z M9 9V5h6v4 M9 5l3-3 3 3 M2 4l4 2 M22 4l-4 2 M8.500 15h7';
+const ICON_SETS = {
+  dark: {
+    capital: 'M3 21V10l2-5 2 5v3h2V7l3-6 3 6v6h2v-3l2-5 2 5v11h-7v-4a2 2.500 0 0 0-4 0v4z', city: 'M4 21V9l2.500-6L9 9v3h6V9l2.500-6L20 9v12h-6v-4a2 2.500 0 0 0-4 0v4z', town: 'M2 21v-7l4-8 4 6 4-2 4-7 4 9v9z M6 21v-4h2v4 M16 21v-4h2v4', village: 'M5 21v-8H3l8-10 9 10h-2v8z M10 21v-5h4v5',
+    dungeon: '(12 12 9) M8 4.500v15 M12 3v18 M16 4.500v15', crypt: 'M5 21V10a7 7 0 0 1 14 0v11z M12 7v9 M9 10h6', cave: 'M2 8c5-5 15-5 20 0-2 8-6 12-10 12S4 16 2 8z M6 6l2 5 2-6 M14 5l2 6 2-5', ruin: 'M5 21V6h3v3l3-2 2 4 3-1v11z M2 21h20 M9 21v-5h3v5',
+    tower: 'M5 17c3-2 2-5 2.500-8a4.500 4.500 0 0 1 9 0c.5 3-.5 6 2.500 8z M12 17v4 M12 2v3', temple: '(12 12 10) M12 5v14 M8 15h8', mine: 'M4 21V7l16-2v16 M2 7l20-3 M9 21v-8h6v8', lair: 'M2 7l8 4c-1 5-7 5-8-4z M22 7l-8 4c1 5 7 5 8-4z M6 20l3-2 3 2 3-2 3 2',
+    camp: 'M9 21V11h6v10z M12 11V9 M12 2c3 3 2 6 0 6s-3-3 0-6z M5 21h14', stones: 'M6 21V3h11v5 M6 9l6-6 (17 11 3) M2 21h9', wreck: 'M2 14h20l-3 7H5z M13 14V3 M13 4c4 1 6 4 6 7h-6 M4 4l5 6 M9 4l-5 6', battlefield: 'M7 17v-3C3 12 3 3 12 3s9 9 5 11v3z (9 10 1.300) (15 10 1.300) M10 17v4 M14 17v4',
+    portal: 'M6 16V7a6 5 0 0 1 12 0v9z M9 16v4 M12 16v2 M15 16v6 M14.500 11h.01', custom: 'M8 8h8l1 12H7z M10 8a2 4 0 0 1 4 0 M12 12v4'
+  },
+  high: {
+    ruin: 'M3 21h18 M6 21V10a6 6 0 0 1 10-4.500 M18 21v-9 M6 13h4', tower: 'M8 21l1-11h6l1 11z M6 10l6-8 6 8z M12 14v2', lair: 'M3 16c1-8 6-12 12-11l5-3-1 6 3 5-5 2-6-1-2 8 M15.500 9h.01', portal: 'M3 12a9 8 0 0 1 18 0z M10 12v8h4v-8 M9 8h.01 M14 7.500h.01'
+  },
+  steam: {
+    capital: 'M3 21V11h3V5h3v6h1V6l2-3 2 3v5h1V5h3v6h3v10h-7v-4h-4v4z', city: 'M2 21V11l5 3v-3l5 3v-3l4 3V3h4v18z M6 18h2 M11 18h2', town: 'M2 21v-8l5-4 5 4V4h3v9h7v8z M6 21v-4h2v4 M16 17h3', village: 'M4 21v-8l8-7 2 2V3h4v8l2 2v8z M10 21v-5h4v5',
+    dungeon: '(12 12 6) (12 12 1.500) M12 2v4 M12 18v4 M2 12h4 M18 12h4 M5 5l2.700 2.700 M16.300 16.300L19 19 M19 5l-2.700 2.700 M7.700 16.300L5 19', crypt: '(12 8 5.500) M3 17l18 4 M21 17L3 21 M10 8h.01 M14 8h.01', cave: 'M3 21c1-8 4-12 9-12s8 4 9 12z M8 6c-2-2 2-2 0-4 M12 6c-2-2 2-2 0-4 M16 6c-2-2 2-2 0-4', ruin: 'M3 21V12l5 3v-3l5 3V4l2 2 3-2v17z',
+    tower: 'M12 22V9 M8 22h8 M12 9l8-6v6z M12 9L4 15V9z', temple: '(12 8 5) (12 8 1) M12 1v2 M12 13v9 M5 8H3 M21 8h-2 M8 17h8', mine: 'M5 21L10 7h4l5 14 M7 15h10 (12 5 3) M3 21h18', lair: '(5 11 2) (9.500 6 2) (14.500 6 2) (19 11 2) M12 12c5 0 6 8 2 8-2-1-2-1-4 0-4 0-3-8 2-8z',
+    camp: 'M2 9c3-7 17-7 20 0-3 7-17 7-20 0z M8 14l1 5h6l1-5 M12 4v10', stones: 'M12 3l2 6 6-3-3 6 5 3-6 1 1 5-5-4-5 4 1-5-6-1 5-3-3-6 6 3z', wreck: 'M1 14h22l-4 7H5z M7 14v-4h9v4 M10 10V4h3v6 M16 12h5', battlefield: 'M2 20h5v-5h5v5h5v-5h5 M5 4l4 6 M9 4l-4 6 M15 4l4 6 M19 4l-4 6 M2 7h20',
+    portal: '(12 12 10) M13 4l-5 9h7l-4 7', custom: 'M7 16V4h10v12 M3 16h18v3H3z M7 12h10'
+  },
+  magi: {
+    capital: 'M4 21V9l2-4 2 4v4h2V6l2-5 2 5v7h2V9l2-4 2 4v12z M9 17h6', city: 'M3 21v-7a4 4 0 0 1 7-2V7l2-4 2 4v5a4 4 0 0 1 7 2v7z M3 17h18', town: 'M2 21v-5a5 5 0 0 1 10-1V8l3-4 3 4v6l4 2v5z M5 21v-3h3v3', village: 'M3 21v-3a9 10 0 0 1 18 0v3z M10 21v-5h4v5 M12 8V4',
+    dungeon: 'M12 2l9 5v10l-9 5-9-5V7z (12 12 3.500)', crypt: 'M6 6h12v12H6z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4', cave: 'M9 21L6 11l4-9 4 9-2 10z M14 21l3-10 4 4-2 6z M3 21h18', ruin: 'M2 21h20 M5 21l6-14 5 2-4 12 M13 5l3-4 4 3-2 4z',
+    tower: 'M8 21l4-12 4 12 M10 16h4 (12 7 1.300) M7 2a7 7 0 0 0 0 10 M17 2a7 7 0 0 1 0 10', temple: 'M12 2l10 18H2z (12 14 3)', mine: 'M4 21L14 10 M6 6c5-3 10 0 12 7 M18 15l3.500 3.500L18 22l-3.500-3.500z', lair: '(12 9 6) (12 9 1.500) M7 13c-1 4-3 5-5 5 M12 15v7 M17 13c1 4 3 5 5 5',
+    camp: 'M5 4h14v11H5z M5 9h14 M10 4v5 M14 4v5 M5 19h4 M10 22h4 M15 19h4', stones: '(12 5 2.500) (5 18 2.500) (19 18 2.500) M11 7.500l-5 8 M13 7.500l5 8 M7.500 18h9', wreck: 'M2 9l19 5-5 6-9-3z M9 11l4-9 4 10 M2 21h5', battlefield: 'M5 4h14v12H5z M9 9h.01 M15 9h.01 M9 12.500h6 M8 16v5 M16 16v5',
+    portal: 'M12 1l8 11-8 11-8-11z M12 7l4 5-4 5-4-5z', custom: 'M12 2l7 7-7 13L5 9z M5 9h14 M12 9v13'
+  },
+  pirate: {
+    capital: 'M3 21V10h3v2h2v-2h3V3l6 2.500-6 2.500v2h2v2h3v-2h5v11h-7v-4a2 2 0 0 0-4 0v4z', city: 'M2 21v-9l4-3 4 3V7l3-4 3 4v5h6v9z M6 21v-4h2v4 M13 11h.01 M17 16h2', town: 'M2 18v-6l5-5 5 5 5-5 5 5v6z M4 18v4 M12 12v10 M20 18v4', village: 'M5 21v-8H2l10-9 10 9h-3v8z M10 21v-5h4v5',
+    dungeon: `M5 16V5h3v2h3V5h2v2h3V5h3v11 ${SEA_LINE(20)}`, crypt: 'M5 21V10a7 7 0 0 1 14 0v11z M12 7v10 M8 13c1 5 7 5 8 0', cave: `M2 17C3 9 6 4 12 4s9 5 10 13 M9 16v-4h6v4 ${SEA_LINE(21)}`, ruin: 'M2 21h20v-4h-3v-4h-3V9H8v4H5v4H2z M10 21v-5h4v5',
+    tower: LIGHTHOUSE, temple: 'M12 22V3 M5 4v5a7 6 0 0 0 14 0V4 M9 18h6', mine: 'M3 10h18l-3 7H6z (8 20 1.500) (16 20 1.500) M7 10l2-5 4 2 3-3 2 6', lair: 'M7 11c0-5 2-9 5-9s5 4 5 9z M7 11c0 5-2 5-4 8 M10 11v10 M14 11v10 M17 11c0 5 2 5 4 8',
+    camp: 'M5 22V3 M5 4h16v11H5 (13 8 2) M11 12h4', stones: 'M3 11h18v10H3z M3 11c0-9 18-9 18 0 M12 11v4', battlefield: 'M3 12l15-6 2 5-15 6z (9 18 3) M19 3l2-1 M21 6h2', portal: 'M12 12c2-1 3 2 1 3-4 1-6-4-3-7 5-3 10 1 9 6-1 7-11 8-15 3C0 10 5 2 13 3', custom: '(12 12 10) M16 8l-2.500 5.500L8 16l2.500-5.500z'
+  },
+  norse: {
+    capital: 'M1 21l2-7 9-9 9 9 2 7z M9 2l3 3 3-3 M9 21v-6h6v6 M3 14h18', city: 'M1 21v-6l6-8 5 6 5-9 6 10v7z M6 21v-4h3v4 M15 21v-5h3v5 M15 1l2 3 2-3', town: 'M2 21v-6l4-7h12l4 7v6z M2 15h20 M10 21v-3h4v3 M4 5l2 3 2-3 M16 5l2 3 2-3', village: 'M3 21L12 5l9 16z M10 21v-5h4v5 M10 2l2 3 2-3',
+    dungeon: 'M1 21L9 5l4 6 3-4 7 14z M9 21v-6h6v6', crypt: 'M2 20c2-15 18-15 20 0z M9 20v-6h6v6 M7 14h10', cave: 'M3 21V7c3-5 15-5 18 0v14 M6 5l1.500 8L10 4l2 11 2-11 2.500 9L18 5', ruin: 'M3 21L9 6 M21 21L15 6 M12 21c-5-1-4-6-1-8 0 3 2 2 2-2 4 4 5 9-1 10z',
+    tower: 'M6 21l2-10 M18 21l-2-10 M5 11h14V6H5z M7 18l9-6 M17 18l-9-6 M5 6l7-4 7 4', temple: 'M4 4h16v7H4z M12 11v10 M9 21h6', mine: 'M4 21L14 9 M6 5c5-2 10 1 12 8 M18 16v6 M15.400 17.500l5.200 3 M20.600 17.500l-5.200 3', lair: 'M5 13C4 5 8 3 12 3s8 2 7 10l-3 7H8z M5 10L2 7 M19 10l3-3 M9.500 10h.01 M14.500 10h.01 M9 17l1-3 M15 17l-1-3',
+    camp: '(12 12 9.500) (12 12 2.500) M12 2.500v7 M12 14.500v7 M2.500 12h7 M14.500 12h7', stones: 'M6 21V8l6-5 6 5v13z M10 18V9l4 3-4 3', wreck: 'M1 8c2 11 5 12 11 12s9-1 11-12 M12 20V2 M6 4h12v9H6z', battlefield: 'M2 8l5-2c4 0 5 4 8 5l7 1-5 3c-5 4-10 2-11-3z M9 17v4 M13 17v4',
+    portal: 'M2 19a10 12 0 0 1 20 0 M6 19a6 8 0 0 1 12 0 M10 19a2 4 0 0 1 4 0', custom: 'M6 22L15 5 M12 4c3-3 8-1 9 3l-4 5-7-4z'
+  },
+  desert: {
+    capital: 'M2 21V11h2V8h2v3h2c0-4 2-5 4-9 2 4 4 5 4 9h2V8h2v3h2v10h-8v-4a2 2.500 0 0 0-4 0v4z', city: 'M3 21v-8c0-4 3-5 5-8 2 3 5 4 5 8h2V6l2-3 2 3v7h2v8z M7 21v-4h2v4', town: 'M2 21v-8h6V7h8v6h6v8z M11 21v-4h3v4 M5 16h.01 M19 16h.01 M12 11h.01', village: 'M2 21l3-9 7-6 7 6 3 9z M12 6V3 M10 21l2-7 2 7',
+    dungeon: `M5 15v-3c0-4 4-6 7-10 3 4 7 6 7 10v3 ${SEA_LINE(19)}`, crypt: 'M1 20L12 3l11 17z M12 3l4 17 M6 13h8', cave: '(11 14 3.500) M11 10.500C10 3 20 2 19 8 M8 12L4 9V5 M8 16l-5 3 M14 16l5 3 M14.500 13l5 1', ruin: `M5 17V6h4v11 M3 6h8 M14 17l3-8 4 1.500-2 6.500 ${SEA_LINE(21)}`,
+    tower: 'M9 21l1-15 2-4 2 4 1 15z M5 21h14 M12 10v5', temple: '(12 12 4) M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M19 5l-2 2 M7 17l-2 2', mine: 'M4 20L14 9 M6 5c5-2 10 1 12 8 M15 16h6v6h-6z', lair: 'M5 21V11a7 8 0 0 1 14 0v10 (12 11 3.500) M12 7.500V10 M12 14.500V12 M2 21h20',
+    camp: 'M1 20l7-12 5 8 3-5 7 9z M8 8V2l5 2-5 2', stones: 'M4 20C5 10 6 3 12 3s7 7 8 17l-5-2v-4c1-6-7-6-6 0v4z M10.700 12h.01 M13.300 12h.01', wreck: `M4 12h15l-3 5H7z M11 12V2l7 7h-7 ${SEA_LINE(21)}`, battlefield: '(12 12 9.500) (12 12 1.500) M12 2.500V10 M12 14v7.500 M5.300 5.300l5 5 M13.700 13.700l5 5 M18.700 5.300l-5 5 M10.300 13.700l-5 5',
+    portal: 'M5 21V11c0-4 4-5 7-9 3 4 7 5 7 9v10 M8.500 12c2-2 3 2 7 0 M8.500 17c2-2 3 2 7 0', custom: 'M12 22V3 M12 16H6V9 M12 13h6V6'
+  }
+};
+ICON_SETS.shadow = {
+  ...ICON_SETS.dark, town: 'M2 21v-7l4-8 4 6 4-2 4-7 4 9v9z M6 21v-4h2v4 M16 13l3 3 M19 13l-3 3', village: 'M5 21v-8H3l8-10 9 10h-2v8z M10 12l4 4 M14 12l-4 4', dungeon: 'M3 21V9a9 7 0 0 1 18 0v12z (12 12 2) M12 14v4', cave: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M12 8v8',
+  tower: 'M9 21V8h6v13z M6 21h12 M12 8V6 M12 1c2 2 1.500 4 0 4s-2-2 0-4z', temple: 'M4 21V9l8-7 8 7v12z M9 21v-7h6v7 M9 10h6', lair: 'M14 2a10 10 0 1 0 8 13A8 8 0 0 1 14 2z M8 12h.01 M12 15h.01', camp: 'M5 21V9a7 7 0 0 1 14 0v12l-3.500-3-3.500 3-3.500-3z M9.500 10h.01 M14.500 10h.01', wreck: 'M2 13h20l-3 8-3-2-3 2-3-2-3 2z M12 13V3 M12 4c5 1 6 4 6 6h-6', portal: 'M12 2a7 10 0 1 0 0 20z M14 3c7 3 7 15 0 18', custom: '(12 9 6) M9 8h.01 M15 8h.01 M10 15l-1 6 M14 15l1 6'
+};
+ICON_SETS.fey = {
+  ...ICON_SETS.high, capital: 'M2 12a10 10 0 0 1 20 0z M7 12v9h10v-9 M10 21v-4h4v4 M12 2V0 M8 7h.01 M15 6h.01', city: 'M1 11a6 7 0 0 1 12 0z M4 11v10h6V11 M12 15a5 6 0 0 1 10 0z M14.500 15v6h5v-6', town: 'M2 13a10 9 0 0 1 20 0z M7 13v8h10v-8 M10.500 21v-4h3v4', village: 'M5 21c-3-8 2-13 7-18 5 5 10 10 7 18z M10 21v-5h4v5',
+  dungeon: 'M3 3h18v18H3z M7 21V7h10v10h-6v-6h2', crypt: 'M2 20c2-15 18-15 20 0z M8 15c1 2 3 2 4 0 M14 15c1 2 3 2 4 0', cave: 'M2 21c1-9 4-17 10-17s9 8 10 17z M8 21c0-5 1-8 4-8s4 3 4 8 M7 12h.01 M17 12h.01 M12 8h.01', ruin: 'M4 21V7h4v14 M16 21V7h4v14 M2 7h20 M8 12c4 0 2 6 8 4 M2 21h20',
+  tower: 'M12 22c-6-5 6-8 0-13 M4 8a3 3 0 0 1 4-4 4 4 0 0 1 8 0 3 3 0 0 1 4 4z M12 16l6-3', temple: 'M16 3a9.500 9.500 0 1 0 5 13A8 8 0 0 1 16 3z', lair: 'M6 10L4 2l6 5h4l6-5-2 8c1 6-2 11-6 11s-7-5-6-11z M9.500 12h.01 M14.500 12h.01 M12 16v1', camp: 'M9 18V5l11-3v13 (6.500 18 2.500) (17.500 15 2.500)',
+  stones: '(12 12 9) M12 6v12 M7 9v6 M17 9v6', wreck: 'M2 13c6 9 14 9 20 0z M12 13C6 9 9 4 13 2c4 4 3 8-1 11z', battlefield: 'M5 22V2h14l-4 5 4 5H5', portal: 'M3 12a9 8 0 0 1 18 0z M10 12v8h4v-8 M9 8h.01 M14 7.500h.01', custom: 'M12 12c-8 2-11-9-4-9 3 0 4 4 4 9zM12 12c8 2 11-9 4-9-3 0-4 4-4 9z M12 12c-6 1-8 7-4 8 3 0 4-4 4-8z M12 12c6 1 8 7 4 8-3 0-4-4-4-8z'
+};
+for (const set of Object.values(ICON_SETS)) for (const k in set) set[k] = set[k].replace(/\((\S+) (\S+) (\S+)\)/g, (_, x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0 ${r} ${r} 0 1 0 ${-2 * r} 0z`);
 
 // ---------- map: tiles drawn on demand, labels and markers on top ----------
 const TILE = 384, S0 = .22, ZMAX = 15, SMAX = 5200;
@@ -2428,7 +2551,7 @@ function renderTile(world, z, tx, ty, dpr) {
     const wood = woodAt(T, x, y);
     if (wood > .53) {
       if (!isWood(b)) b = isWood(T.biome[c]) ? T.biome[c] : T.temp[c] < .44 ? B.TAIGA : B.FOREST; const trees = (TREE_GLYPHS[theme] || {})[b];
-      if (p < (b === B.JUNGLE ? .95 : .86) * (r ? .75 : 1)) k = b === B.TAIGA ? 'conifer' : b === B.JUNGLE ? (v % 5 < 2 ? 'palm' : 'leafy') : trees ? trees[v % trees.length] : v % 6 ? 'leafy' : 'conifer';
+      if (p < (b === B.JUNGLE ? .95 : .86) * (r ? .75 : 1)) k = trees ? trees[v % trees.length] : b === B.TAIGA ? 'conifer' : b === B.JUNGLE ? (v % 5 < 2 ? 'palm' : 'leafy') : v % 6 ? 'leafy' : 'conifer';
     } else if (r === 2 && s < 70) continue;
     else if (b === B.DESERT) { if (p < .09 * roomy) { k = 'dune'; sz *= 1.4; } else if (p < .42) { k = 'sand'; sz *= .8; } else if (p < .44) k = 'cactus'; }
     else if (b === B.SWAMP) { if (p < .2 * roomy) k = 'reed'; else if (p < .5) { k = 'marsh'; sz *= .9; } else if (p < .55) k = 'dead'; }
@@ -2671,6 +2794,110 @@ class MapView {
   scaleBar(g) { const want = 110 / this.s, p = 10 ** Math.floor(Math.log10(want)), m = [1, 2, 5, 10].map(k => k * p).filter(v => v <= want).pop(), w = m * this.s, x = this.inset[0] + 18, y = this.h - 18, t = m >= 1 ? `${m} mile${m > 1 ? 's' : ''}` : `${Math.round(m * 5280 / 10) * 10} feet`; for (const q of [[INK.paper, 6], [INK.ink, 2]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w, y - 6); g.stroke(); } this.text(g, t, x + w / 2, y - 12, { size: 13, weight: 600 }); }
 }
 
+// ---------- mirror realms: other worlds laid over this one ----------
+// The main world is `root`. Each mirror is a whole doc of its own in root.realms, with the same land,
+// the same roads and a counterpart (same id, other name) for every town and place.
+// Everything else about a mirror is ordinary, so it can be edited, searched and measured like the main world.
+
+const REALM_KINDS = {
+  shadow: { title: 'The Shadowfell', ink: 'gloom', what: 'A cold, dim echo. Many towns stand in ruins and the dead are restless', names: L('Pale {n}|Hollow {n}|Dim {n}|Lost {n}|Cold {n}|Last {n}|{n} Below|{n}-in-Shade|{n} Unlit|Silent {n}') },
+  fey: { title: 'The Feywild', ink: 'wilds', what: 'A bright, overgrown echo. Towns are smaller, stranger and better at parties', names: L('Merry {n}|Wild {n}|Sweet {n}|Little {n}|Silver {n}|{n}-in-Bloom|{n}-under-Leaf|{n}-by-Moonlight|{n} Twice|Barefoot {n}') }
+};
+let root = null;
+const realmsOf = doc => doc.realms || [], allDocs = () => [root, ...realmsOf(root)], docOf = (doc, id) => realmsOf(doc).find(q => q.realm === id) || doc, hereId = () => world.doc.realm || '', otherDocs = () => allDocs().filter(q => q !== world.doc);
+
+function makeMirror(base, o) {
+  const theme = o.theme, K = REALM_KINDS[theme], r = makeRng(`mirror:${base.params.seed}:${theme}:${o.realm}:${o.roll || 0}`), used = new Set(), copy = v => JSON.parse(JSON.stringify(v));
+  const d = { format: base.format, version: base.version, params: { ...base.params, theme, names: [] }, title: o.title, realm: o.realm, secret: !!o.secret, roll: o.roll || 0, ink: o.ink || (K ? K.ink : base.ink), party: copy(base.party || { level: 3, size: 4 }), nextId: o.realm.slice(1) * 100000, pois: [], roads: copy(base.roads), labels: [] };
+  const smaller = { city: 'town', town: 'village' };
+  for (const p of base.pois) {
+    if (p.gate || isRoad(p.kind)) continue; const town = isTown(p.kind), q = { id: p.id, kind: p.kind, x: p.x, y: p.y, seed: p.seed }, roll = r(), word = K && r.pick(K.names); if (p.port) q.port = true;
+    if (town) { q.streets = streetPlan(p, base.params.theme); if (p.ruined || theme === 'shadow' && p.kind !== 'capital' && roll < .35) q.ruined = true; if (theme === 'fey' && roll < .5 && smaller[p.kind]) q.kind = smaller[p.kind]; }
+    q.name = town || p.kind === 'custom' ? (K ? word.replace('{n}', () => p.name) : town ? townName(theme, r, used) : `${p.name} (${o.title})`) : placeName(theme, p.kind, r, used); used.add(q.name); d.pois.push(q);
+  }
+  d.nations = base.nations.map(n => ({ ...n, name: nationName(theme, r, used) }));
+  d.labels = base.labels.map(l => { const n = l.kind === 'nation' ? base.nations.findIndex(q => q.name === l.name) : -1; return { ...l, name: n >= 0 ? d.nations[n].name : l.kind === 'nation' ? nationName(theme, r, used) : geoName(theme, l.kind, r, used) }; });
+  return d;
+}
+// make a mirror afresh, keeping what the storyteller added to it
+function remakeMirror(base, old, more) {
+  const d = makeMirror(base, { ...old, theme: old.params.theme, ...more }); d.pois.push(...old.pois.filter(p => p.user)); if (old.memos) d.memos = old.memos; d.nextId = Math.max(d.nextId, old.nextId); return d;
+}
+// after the main world is rebuilt: new mirrors, and doorways that still lead to each other. `ids` maps old place ids to new
+function carryRealms(prev, next, ids) {
+  if (!realmsOf(prev).length) return; next.realms = prev.realms.map(q => remakeMirror(next, q));
+  for (const d of next.realms) for (const p of d.pois) if (p.gate && !p.gate.to && ids.has(p.gate.id)) p.gate = { ...p.gate, id: ids.get(p.gate.id) };
+}
+
+// ----- moving between them. The view stays exactly where it is -----
+function goRealm(id, at) {
+  if (building) return; clearTimeout(setParam.t); pend = null; endPick(); if (!$('#dun').hidden) closeDungeon(); const doc = docOf(root, id);
+  busy(() => { world = finishWorld({ doc, T: world.T }); setInk(doc.ink || 'white'); show(true); const p = at && world.byId.get(at); if (p) openPoi(p, true); }, `Crossing into ${doc.title}`);
+}
+function drawRealms() {
+  const e = $('#realms'), l = allDocs(); e.hidden = l.length < 2; document.body.classList.toggle('has-realms', l.length > 1); if (e.hidden) return;
+  e.innerHTML = l.map(d => `<button aria-pressed="${d === world.doc}" data-realm="${d.realm || ''}">${d.secret && !PLAYER ? svg('hide', 15) : ''}<span>${esc(d.title)}</span></button>`).join('');
+  e.onclick = ev => { const b = ev.target.closest('button'); if (b && b.dataset.realm !== hereId()) goRealm(b.dataset.realm); };
+}
+// in the details panel: the way through a doorway, and this place's counterparts
+function crossHtml(poi) {
+  const g = poi.gate, there = g && otherDocs().find(d => (d.realm || '') === g.to), out = there && there.pois.some(p => p.id === g.id) ? `<button class="btn solid wide" data-cross="${g.to}" data-at="${g.id}">${svg('portal', 18)}Step through to ${esc(there.title)}</button>` : '';
+  const twins = poi.gate || poi.user && world.doc.realm ? [] : otherDocs().map(d => [d, d.pois.find(p => p.id === poi.id && !(d.realm && p.user))]).filter(q => q[1]);
+  return out + (twins.length ? `<h3>In other realms</h3><div class="acts">${twins.map(([d, p]) => `<button class="btn small" data-cross="${d.realm || ''}" data-at="${p.id}">${svg('portal', 15)}${esc(p.name)}, ${esc(d.title)}</button>`).join('')}</div>` : '');
+}
+
+// ----- adding, hiding and removing realms -----
+function addRealm(then) {
+  const kinds = [...Object.keys(REALM_KINDS).map(k => [k, REALM_KINDS[k].title, REALM_KINDS[k].what]), ...Object.values(THEMES).filter(t => !t.mirror).map(t => [t.id, t.name, t.tag])], taken = new Set(allDocs().map(d => d.title)), nameFor = k => { const K = REALM_KINDS[k], n = K ? K.title : `The ${THEMES[k].name} Mirror`; return taken.has(n) ? n + ' Beyond' : n; };
+  const first = ['shadow', 'fey'].find(k => !allDocs().some(d => d.params.theme === k)) || 'shadow';
+  const d = dialog(`<h2>Add a realm</h2><p>Another world laid over this one. It keeps the same coasts, mountains and roads, and every town has a counterpart there.</p>
+  <label>What kind of place is it?<select name="theme"><optgroup label="Otherworlds">${kinds.slice(0, 2).map(k => `<option value="${k[0]}" ${k[0] === first ? 'selected' : ''}>${k[1].replace('The ', '')}</option>`).join('')}</optgroup><optgroup label="This world in another mood">${kinds.slice(2).map(k => `<option value="${k[0]}">${k[1]}</option>`).join('')}</optgroup></select></label><p class="note" data-what></p>
+  <label>Name<input name="title" required maxlength="60"></label><label class="check"><input type="checkbox" name="secret" checked> Keep it out of player copies for now</label>${dlgEnd('Add realm')}`, v => {
+    if (!v.title.trim()) return false; let id = '';
+    change(() => { id = 'r' + (1 + Math.max(0, ...realmsOf(root).map(q => +q.realm.slice(1)))); root.realms = [...realmsOf(root), makeMirror(root, { realm: id, theme: v.theme, title: v.title.trim(), secret: !!v.secret })]; }, { light: true, soft: true });
+    then ? then(id) : goRealm(id);
+  });
+  const pick = () => { const k = $('[name=theme]', d).value; $('[data-what]', d).textContent = kinds.find(q => q[0] === k)[2] + '.'; $('[name=title]', d).value = nameFor(k); }; $('[name=theme]', d).onchange = pick; pick();
+}
+const realmListHtml = () => `<h3>Other realms</h3><p class="note">A Shadowfell, a Feywild or any other mirror of this world, on the same land.</p>${realmsOf(root).map(d => `<button class="btn wide" data-realm="${d.realm}">${svg('portal', 18)}Go to ${esc(d.title)}</button>`).join('')}<button class="btn wide" data-realm-do="add">${svg('plus', 18)}Add a realm</button>`;
+function drawRealmPanel() {
+  const d = world.doc, t = THEMES[d.params.theme];
+  $('#forge').innerHTML = `<div class="head"><h2>${esc(d.title)}</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll"><p>${esc((REALM_KINDS[t.id] || {}).what || t.tag)}.</p><p class="note">This is a mirror of ${esc(root.title)}. To change the shape of the land, go back there.</p>
+  <button class="btn solid wide" data-realm="">${svg('globe', 18)}Back to ${esc(root.title)}</button>
+  <h3>Players</h3><p class="note">${d.secret ? 'Player copies leave this realm out.' : 'Player copies include this realm.'}</p><button class="btn wide" data-realm-do="secret">${svg(d.secret ? 'eye' : 'hide', 18)}${d.secret ? 'Reveal to players' : 'Hide from players'}</button>
+  <h3>This realm</h3><p class="note">Making it again gives every place a new name and picks up towns added to ${esc(root.title)}. It keeps places and notes you added here, but not your edits to the rest.</p><button class="btn wide" data-realm-do="again">${svg('dice', 18)}Make it again</button><button class="btn wide" data-realm-do="del">${svg('trash', 18)}Remove this realm</button></div>`;
+}
+function realmClick(b) {
+  const k = b.dataset.realmDo, id = hereId(), here = world.doc; if (b.dataset.realm != null) { goRealm(b.dataset.realm); return true; } if (!k) return false;
+  if (k === 'add') addRealm();
+  if (k === 'secret') { change(() => { here.secret = !here.secret; }, { light: true, soft: true }); drawRealmPanel(); drawRealms(); toast(here.secret ? 'Hidden: player copies will leave it out' : 'Revealed to players'); }
+  if (k === 'again') { change(() => { root.realms = root.realms.map(q => q === here ? remakeMirror(root, here, { roll: here.roll + 1 }) : q); }, { light: true, soft: true }); goRealm(id); }
+  if (k === 'del') { change(() => { root.realms = root.realms.filter(q => q !== here); for (const d of allDocs()) d.pois = d.pois.filter(p => !(p.gate && p.gate.to === id)); }, { light: true, soft: true }); goRealm(''); toast(`${here.title} removed. Undo brings it back.`); }
+  return true;
+}
+
+// ----- doorways: a matching portal at the same spot in two realms -----
+function addGate(x, y) {
+  const make = to => {
+    const there = docOf(root, to), here = world.doc, seed = (Math.random() * 2e9) | 0;
+    dialog(`<h2>Open a doorway</h2><p>This puts a matching doorway at the same spot in ${esc(here.title)} and ${esc(there.title)}.</p><label>Name here<input name="a" required maxlength="80" value="${esc('Doorway to ' + there.title)}"></label><label>Name on the other side<input name="b" required maxlength="80" value="${esc('Doorway to ' + here.title)}"></label><label class="check"><input type="checkbox" name="secret" checked> Hidden from players</label>${dlgEnd('Open doorway')}`, v => {
+      if (!v.a.trim() || !v.b.trim()) return false; let p;
+      change(() => { const a = 'p' + here.nextId++, b = 'p' + there.nextId++, q = { kind: 'portal', x, y, seed, user: true }; if (v.secret) q.secret = true; here.pois.push(p = { ...q, id: a, name: v.a.trim(), gate: { to, id: b } }); there.pois.push({ ...q, id: b, name: v.b.trim(), gate: { to: hereId(), id: a } }); }, { light: true });
+      openPlace(p); toast('The doorway is open on both sides');
+    });
+  };
+  const l = otherDocs(); if (!l.length) return addRealm(id => { drawForge(); drawRealms(); make(id); }); if (l.length === 1) return make(l[0].realm || '');
+  dialog(`<h2>Open a doorway</h2><label>Where does it lead?<select name="to">${l.map(d => `<option value="${d.realm || ''}">${esc(d.title)}</option>`).join('')}</select></label>${dlgEnd('Next')}`, v => { setTimeout(() => make(v.to)); });
+}
+const gateTwin = p => { const d = p.gate && allDocs().find(q => (q.realm || '') === p.gate.to); return d && d.pois.find(q => q.id === p.gate.id); };
+function dropPoi(poi) { change(d => { const t = gateTwin(poi); for (const q of allDocs()) if (q === d || t) q.pois = q.pois.filter(p => q === d ? p.id !== poi.id : p !== t); }); }
+
+// what players get: only revealed realms, and nothing there that would give away a place hidden in the main world
+function playerRealms(doc, dungeons, dangers) {
+  const bye = new Set(doc.pois.filter(p => p.secret).map(p => p.id));
+  return realmsOf(doc).filter(q => !q.secret).map(q => playerDoc({ ...q, pois: q.pois.map(p => !p.user && bye.has(p.id) ? { ...p, secret: true } : p) }, dungeons, dangers));
+}
+
 // ---------- right-click tools: travel, notes, residents, additions to encounter rooms ----------
 
 // ----- how far is it? -----
@@ -2816,9 +3043,9 @@ function showMenu(sx, sy, label, html, pick) {
 function mapMenu(x, y, sx, sy) {
   if (map.mode || !okSpot(x, y)) return; const th = world.doc.params.theme, item = (k, icon, text) => `<button role="menuitem" data-a="${k}">${svg(icon, 18)}${text}</button>`;
   const r = map.c.getBoundingClientRect(), top = map.hitAt([sx - r.left, sy - r.top]), under = (top && !top.label ? top : map.houseAt([x, y])) || {}, p = under.poi;
-  const spot = item('note', 'memo', 'Add note here') + item('measure', 'measure', 'Measure distance from here');
+  const spot = item('note', 'memo', 'Add note here') + item('measure', 'measure', 'Measure distance from here') + item('gate', 'portal', 'Open a doorway to another realm') + otherDocs().map(d => `<button role="menuitem" data-realm="${d.realm || ''}">${svg('portal', 18)}See this spot in ${esc(d.title)}</button>`).join('');
   // show a menu; `acts` holds what each choice does, and notes and measuring work everywhere
-  const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (acts[a]) acts[a](); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
+  const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (b.dataset.realm != null) goRealm(b.dataset.realm, p && p.id); else if (acts[a]) acts[a](); else if (a === 'gate') addGate(x, y); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
   if (under.memo) return menu('Note', 'Your note', item('edit', 'edit', 'Read or edit note') + item('del', 'trash', 'Remove note') + item('measure', 'measure', 'Measure distance from here'), { edit: () => editMemo(under.memo), del: () => dropMemo(under.memo) });
   if (under.shop) return menu('Shop', under.shop.name, `${item('open', 'shop', 'Show details')}${item('edit', 'edit', 'Edit shop')}<hr>${spot}`, { open: () => openTown(p, under.shop.id, true), edit: () => editShop(p, under.shop) });
   if (under.mark) return menu('Building', under.mark.name, `${item('open', 'city', 'Show details')}${item('name', 'edit', 'Rename')}<hr>${spot}`, { open: () => openTown(p, null, true, under.mark.id), name: () => renameMark(p, under.mark) });
@@ -2831,7 +3058,7 @@ function mapMenu(x, y, sx, sy) {
 function renameMark(poi, k) {
   dialog(`<h2>Rename</h2><label>Name of the ${esc(k.label.toLowerCase())}<input name="name" value="${esc(k.name)}" maxlength="80"></label><p class="note">Leave it empty to go back to the made-up name.</p>${dlgEnd('Save')}`, v => { change(() => { const n = { ...(poi.markNames || {}) }; if (v.name.trim()) n[k.kind] = v.name.trim(); else delete n[k.kind]; poi.markNames = n; }); openTown(poi, null, true, k.id); });
 }
-function toggleSecret(poi) { change(() => poi.secret = !poi.secret); openPoi(poi, true); toast(poi.secret ? 'Hidden: player copies will leave it out' : 'Revealed to players'); }
+function toggleSecret(poi) { change(() => { poi.secret = !poi.secret; const t = gateTwin(poi); if (t) t.secret = poi.secret; }); openPoi(poi, true); toast(poi.secret ? 'Hidden: player copies will leave it out' : 'Revealed to players'); }
 
 // ---------- app: panels, editing, saving, sharing ----------
 const $ = (q, el = document) => el.querySelector(q);
@@ -2866,6 +3093,7 @@ function build() {
     <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Realm names']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
     <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
     <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
+  <div id="realms" role="group" aria-label="Realm" hidden></div>
   <div id="hint" role="status" hidden></div><div id="toast" role="status" aria-live="polite"></div>
   <div id="busy" hidden><div><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.globe}"/></svg><p>Raising mountains</p></div></div>
   <div id="menu" class="pop" role="menu" aria-label="Add encounter" hidden></div><dialog id="dlg"></dialog><section id="dun" hidden aria-label="Encounter map"></section><input type="file" id="file" accept=".realm,.json,.html" hidden>`;
@@ -2883,10 +3111,10 @@ function start() {
   let doc = EMBED && EMBED.doc, fresh = false;
   if (!doc && MODE === 'app') { try { doc = JSON.parse(localStorage.getItem(KEY)); } catch { /* storage blocked */ } }
   if (doc) setInk(doc.ink || 'white'); else fresh = true;
-  busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); show(); if (fresh || MODE === 'app') toggleForge(innerWidth > 900); map.home(); });
+  busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh || MODE === 'app') toggleForge(innerWidth > 900); map.home(); });
 }
 function show(keepView) {
-  map.setWorld(world, keepView); syncTitle(); if (!PLAYER) drawForge(); closeInfo();
+  useIcons(world.doc.params.theme); map.setWorld(world, keepView); syncTitle(); drawRealms(); if (!PLAYER) drawForge(); closeInfo();
 }
 function syncTitle() { const t = $('.title'); if (PLAYER) t.textContent = world.doc.title; else t.value = world.doc.title; document.title = world.doc.title + (PLAYER ? '' : ' · Realmwright'); }
 function busy(fn, msg) {
@@ -2898,39 +3126,49 @@ function busy(fn, msg) {
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
 
 // ---------- changes, undo, autosave ----------
-const edited = () => { const d = world.doc; return !!(d.touched || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.extras || p.extraShops)); };
+const edited = () => { const d = world.doc; return !!(d.touched || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.extras || p.extraShops)); };
+function snap() { undoStack.push({ s: JSON.stringify(root), at: hereId() }); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false; }
 function change(fn, opt = {}) {
-  undoStack.push(JSON.stringify(world.doc)); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false;
+  snap();
   fn(world.doc); if (!opt.soft) world.doc.touched = true; refreshWorld(world); if (!opt.light) map.invalidate(); map.dirty = true; stash();
 }
 function undo() {
-  const s = undoStack.pop(); if (!s) return; $('#b-undo').disabled = !undoStack.length; const doc = JSON.parse(s), same = JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel;
-  if (same) { world.doc = doc; world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
-  else busy(() => { world = openDoc(doc); show(true); stash(); toast('Undone'); });
+  const u = undoStack.pop(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), land = JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel; root = next;
+  if (same) { world.doc = doc; if (!$('#forge').hidden) drawForge(); drawRealms(); world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
+  else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
 }
-function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(world.doc)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
+function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(root)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
 function setInk(k) {
   INK = INKS[k] || INKS.white; const b = document.body.style; b.setProperty('--ink', INK.ink); ['--paper', '--shade', '--mute'].forEach((v, i) => b.setProperty(v, INK.ui[i])); b.colorScheme = INK.dark ? 'dark' : 'light'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
 
 // ---------- world shaping panel ----------
 function drawForge() {
+  if (world.doc.realm) return drawRealmPanel();
   const p = world.doc.params, sl = (id, label, a, b, lo = 0, hi = 100) => `<div class="sl"><label for="s-${id}">${label}</label><input type="range" id="s-${id}" data-p="${id}" min="${lo}" max="${hi}" value="${p[id]}" aria-describedby="e-${id}"><div class="ends" id="e-${id}"><span>${a}</span><span>${b}</span></div></div>`;
   $('#forge').innerHTML = `<div class="head"><h2>Shape world</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll">
-  <h3>Mood</h3><div class="moods" role="radiogroup" aria-label="Mood">${Object.values(THEMES).map(t => `<button role="radio" aria-checked="${t.id === p.theme}" data-theme="${t.id}"><canvas width="112" height="64" data-art="${t.id}"></canvas><b>${t.name}</b></button>`).join('')}</div><p class="note">${esc(THEMES[p.theme].tag)}.</p>
+  <h3>Mood</h3><div class="moods" role="radiogroup" aria-label="Mood">${Object.values(THEMES).filter(t => !t.mirror).map(t => `<button role="radio" aria-checked="${t.id === p.theme}" data-theme="${t.id}"><canvas width="112" height="64" data-art="${t.id}"></canvas><b>${t.name}</b></button>`).join('')}</div><p class="note" id="mood-tag">${esc(THEMES[p.theme].tag)}.</p><button class="btn small" id="b-suit" hidden>Match the land to this mood</button>
   <h3>Land</h3><div class="sl"><label for="s-shape">Shape of the land</label><select id="s-shape">${SHAPES.map(s => `<option value="${s[0]}" ${s[0] === p.landmass ? 'selected' : ''}>${s[1]}</option>`).join('')}</select></div>${SLIDERS.map(s => sl(...s)).join('')}
   <h3>People and peril</h3>${PEOPLE.map(s => sl(...s)).join('')}
   <h3>Town names</h3><label for="s-names" class="note">One per line, biggest places first. Any left over are made up for you.</label><textarea id="s-names" rows="5" placeholder="Greywater&#10;Saint Orla&#10;Low Harrow">${esc((p.names || []).join('\n'))}</textarea>
-  <h3>Seed</h3><div class="row"><input id="s-seed" value="${esc(p.seed)}" aria-label="World seed" maxlength="60" spellcheck="false"><button class="btn icon" id="b-dice" title="Roll a new seed" aria-label="Roll a new seed">${svg('dice')}</button></div><p class="note">The same seed and sliders always make the same world.</p></div>
+  <h3>Seed</h3><div class="row"><input id="s-seed" value="${esc(p.seed)}" aria-label="World seed" maxlength="60" spellcheck="false"><button class="btn icon" id="b-dice" title="Roll a new seed" aria-label="Roll a new seed">${svg('dice')}</button></div><p class="note">The same seed and sliders always make the same world.</p>${realmListHtml()}</div>
   <div class="foot"><p class="note warn" id="stale" hidden>You have edited this world. Rebuilding keeps the places you added and redoes everything else. Undo brings it back.</p><button class="btn solid wide" id="b-build">New random world</button></div>`;
   $$('[data-art]').forEach(moodArt);
   forgeState();
 }
 function moodArt(c) {
-  const g = c.getContext('2d'), id = c.dataset.art, old = INK; INK = { ...INKS.white }; const set = { dark: ['peak', 'dead', 'skull', 'dead'], high: ['leafy', 'shroom', 'peak', 'leafy'], steam: ['stack', 'hill', 'stack', 'rock'], magi: ['shard', 'peak', 'shard', 'rock'], pirate: ['palm', 'wave', 'ship', 'wave'], norse: ['conifer', 'peak', 'ice', 'conifer'] }[id];
+  const g = c.getContext('2d'), id = c.dataset.art, old = INK; INK = { ...INKS.white }; const set = { dark: ['peak', 'dead', 'skull', 'dead'], high: ['leafy', 'shroom', 'peak', 'leafy'], steam: ['stack', 'hill', 'stack', 'rock'], magi: ['shard', 'peak', 'shard', 'rock'], pirate: ['palm', 'wave', 'ship', 'wave'], norse: ['conifer', 'peak', 'ice', 'conifer'], desert: ['dune', 'palm', 'cactus', 'dune'] }[id];
   set.forEach((k, i) => { const sz = { peak: 50, ship: 46, hill: 40, wave: 22 }[k] || 36; g.save(); g.translate(18 + i * 26, 56 - (i % 2) * 4); GLYPHS[k](pen(g, sz, 1.7), makeRng(i * 7 + id.length), false); g.restore(); }); INK = old;
 }
 let pend = null;
-function forgeState() { const st = !!pend, ed = edited(); $('#stale').hidden = !(st && ed); $('#b-build').innerHTML = st ? 'Rebuild world' : `${svg('dice')} New random world`; }
+// each mood has land settings that suit it. They are applied along with the mood as long as nobody has moved the sliders
+const LAND = ['landmass', ...SLIDERS.map(s => s[0])], moodLand = theme => Object.fromEntries(LAND.map(k => [k, { ...DEFAULT_PARAMS, ...THEMES[theme].land }[k]])), sameLand = (p, q) => LAND.every(k => p[k] === q[k]);
+function setMood(theme) {
+  const now = { ...world.doc.params, ...pend }, free = sameLand(now, DEFAULT_PARAMS) || sameLand(now, moodLand(now.theme));
+  if (free && !edited()) pend = { ...now, ...moodLand(theme) }; setParam('theme', theme); $('#mood-tag').textContent = THEMES[theme].tag + '.'; syncLand();
+}
+function suitLand() { const now = { ...world.doc.params, ...pend }; pend = { ...now, ...moodLand(now.theme) }; setParam('theme', now.theme); syncLand(); }
+function syncLand() { for (const s of SLIDERS) $('#s-' + s[0]).value = pend[s[0]]; $('#s-shape').value = pend.landmass; }
+function forgeState() { const st = !!pend, ed = edited(), now = { ...world.doc.params, ...pend }; $('#b-suit').hidden = !THEMES[now.theme].land || sameLand(now, moodLand(now.theme)); $('#stale').hidden = !(st && ed); $('#b-build').innerHTML = st ? 'Rebuild world' : `${svg('dice')} New random world`; }
 function setParam(k, v) {
   pend = { ...(pend || world.doc.params), [k]: v }; forgeState();
   clearTimeout(setParam.t); if (!edited()) setParam.t = setTimeout(rebuild, k === 'names' || k === 'seed' ? 700 : 260);
@@ -2939,8 +3177,8 @@ function rebuild() {
   if (!pend) return; if (building) { setParam.t = setTimeout(rebuild, 200); return; } const params = pend, geo = k => ['seed', 'landmass', ...SLIDERS.map(s => s[0])].includes(k), moved = Object.keys(params).some(k => geo(k) && params[k] !== world.doc.params[k]);
   const focus = document.activeElement && document.activeElement.id, top = $('#forge .scroll').scrollTop;
   busy(() => {
-    pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })); undoStack.push(JSON.stringify(prev)); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false;
-    world = newDoc(params, keep); world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; }
+    pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })), was = keep.map(p => p.id); snap();
+    world = newDoc(params, keep); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id])));
     show(!moved); if (moved) map.home(); stash(); $('#forge .scroll').scrollTop = top; const f = focus && document.getElementById(focus); if (f && $('#forge').contains(f)) f.focus();
   }, moved ? 'Raising mountains' : 'Founding towns');
 }
@@ -2960,7 +3198,7 @@ function openTown(poi, shopId, still, markId) {
   const f = townFacts(world, poi), nat = nationAt(world, poi.x, poi.y), city = getCity(world, poi), shops = city.shops, marks = city.marks, homes = city.homes, coin = THEMES[world.doc.params.theme].coin; select(poi);
   const e = panel(`${headHtml(poi, `${TOWN_KINDS[poi.kind].label}${nat ? ' in ' + esc(nat.name) : ''}`)}<div class="scroll">${tags(poi)}<p>${esc(poi.desc || f.desc)}</p>
   <dl><div><dt>People</dt><dd>${poi.ruined ? 'Few, if any' : f.pop.toLocaleString('en')}</dd></div><div><dt>Ruled by</dt><dd>${esc(cap1(f.ruler))}</dd></div><div><dt>Speaks for the town</dt><dd>${esc(f.speaker)}, ${esc(f.speakerFolk)}</dd></div></dl>
-  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button></div>${notesHtml(poi)}
+  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button></div>${crossHtml(poi)}${notesHtml(poi)}
   ${PLAYER ? '' : `<h3>What is going on</h3><ul class="hooks">${f.hooks.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`}
   ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}<div class="acts"><button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
   ${homesHtml(homes, markId)}
@@ -2981,15 +3219,15 @@ const clocksHtml = poi => { const n = placeClocks(world.doc, poi); return n ? `<
 function openPlace(poi) {
   const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && !(PLAYER && world.doc.noDungeons); select(poi);
   const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
-  ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
+  ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${crossHtml(poi)}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
   if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false, ground: groundOf(poi) }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
   e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); };
 }
 function common(b, poi) {
-  if (b.hasAttribute('data-x')) { closeInfo(); return true; } const k = b.dataset.do;
+  if (b.hasAttribute('data-x')) { closeInfo(); return true; } if (b.dataset.cross != null) { goRealm(b.dataset.cross, b.dataset.at); return true; } const k = b.dataset.do;
   if (k === 'edit') { editPlace(poi); return true; }
   if (k === 'secret') { toggleSecret(poi); return true; }
-  if (k === 'del') { change(d => { d.pois = d.pois.filter(p => p.id !== poi.id); }); closeInfo(); toast(`${poi.name} removed. Undo brings it back.`); return true; }
+  if (k === 'del') { dropPoi(poi); closeInfo(); toast(`${poi.name} removed. Undo brings it back.`); return true; }
   if (k === 'move') { pickSpot(`Click where ${poi.name} should go`, (x, y) => { if (!okSpot(x, y)) return false; change(() => { poi.x = x; poi.y = y; poi.port = isTown(poi.kind) && nearWater(world.T, x, y, TOWN_KINDS[poi.kind].r * .9); }); openPoi(poi, true); }); return true; }
   return false;
 }
@@ -3096,7 +3334,7 @@ function wireDungeon() {
     if (k === 'png') dun.img.c.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
   });
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
-  el.addEventListener('change', e => { const k = e.target.dataset.d; if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); } if (k === 'gm') { dun.gm = e.target.checked; redo(dun.level); } if (k === 'plevel' || k === 'psize') { const v = clamp(parseInt(e.target.value) || 1, 1, k === 'plevel' ? 20 : 10), par = { level: 3, size: 4, ...(world.doc.party || {}) }; par[k === 'plevel' ? 'level' : 'size'] = v; change(d => d.party = par, { light: true, soft: true }); redo(dun.level); } });
+  el.addEventListener('change', e => { const k = e.target.dataset.d; if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); } if (k === 'gm') { dun.gm = e.target.checked; redo(dun.level); } if (k === 'plevel' || k === 'psize') { const v = clamp(parseInt(e.target.value) || 1, 1, k === 'plevel' ? 20 : 10), par = { level: 3, size: 4, ...(world.doc.party || {}) }; par[k === 'plevel' ? 'level' : 'size'] = v; change(() => allDocs().forEach(d => d.party = { ...par }), { light: true, soft: true }); redo(dun.level); } });
   el.addEventListener('wheel', e => { if (!e.target.closest('.stage')) return; e.preventDefault(); const r = $('.stage', el).getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = clamp(dun.s * Math.exp(-clamp(e.deltaY, -200, 200) * .002), .12, 4), k = s / dun.s; dun.x = x - (x - dun.x) * k; dun.y = y - (y - dun.y) * k; dun.s = s; dunDraw(); }, { passive: false });
   el.addEventListener('contextmenu', e => { if (e.target.tagName !== 'CANVAS' || !dun.gm) return; e.preventDefault(); drag = null; const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P; roomMenu(Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P), e.clientX, e.clientY); });
   el.addEventListener('pointerdown', e => { if (e.target.tagName === 'CANVAS' && !e.button) { drag = [e.clientX, e.clientY, 0]; e.target.setPointerCapture(e.pointerId); } });
@@ -3107,30 +3345,30 @@ function wireDungeon() {
 // ---------- files ----------
 const fileName = s => s.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'world';
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); }
-function save() { download(new Blob([JSON.stringify(world.doc)], { type: 'application/json' }), fileName(world.doc.title) + '.realm'); dirtyDoc = false; toast('Saved to your downloads folder'); }
+function save() { download(new Blob([JSON.stringify(root)], { type: 'application/json' }), fileName(root.title) + '.realm'); dirtyDoc = false; toast('Saved to your downloads folder'); }
 function openText(t) {
   let doc; try { if (/^\s*</.test(t)) { const h = new DOMParser().parseFromString(t, 'text/html').getElementById('realm-data'), d = h && JSON.parse(h.textContent); if (d && d.mode === 'player') return toast('That is a player copy, which leaves things out. Open a storyteller copy or a .realm file.'); doc = d && d.doc; } else doc = JSON.parse(t); } catch { doc = null; }
   if (!doc || doc.format !== 'realmwright' || !Array.isArray(doc.pois) || !doc.params || !THEMES[doc.params.theme]) return toast('That file is not a Realmwright world');
-  busy(() => { undoStack.push(JSON.stringify(world.doc)); $('#b-undo').disabled = false; pend = null; world = openDoc(doc); setInk(doc.ink || 'white'); show(); stash(); toast(`Opened ${doc.title}`); }, 'Unrolling the map');
+  busy(() => { snap(); pend = null; if (doc.realms) doc.realms = doc.realms.filter(q => q && Array.isArray(q.pois) && q.params && THEMES[q.params.theme]); world = openDoc(root = doc); setInk(doc.ink || 'white'); show(); stash(); toast(`Opened ${doc.title}`); }, 'Unrolling the map');
 }
 // The player copy really lacks the hidden things: they are removed, not just not shown
 function playerDoc(doc, dungeons, dangers = true) {
-  const d = JSON.parse(JSON.stringify(doc)), bye = d.pois.filter(p => p.secret && isTown(p.kind)); d.pois = d.pois.filter(p => !p.secret && (dangers || !PLACE_KINDS[p.kind])); const strip = s => { delete s.secret; return s; };
+  const d = JSON.parse(JSON.stringify({ ...doc, realms: undefined })), bye = d.pois.filter(p => p.secret && isTown(p.kind)); d.pois = d.pois.filter(p => !p.secret && (dangers || !PLACE_KINDS[p.kind])); const strip = s => { delete s.secret; return s; };
   for (const p of d.pois) { delete p.notes; delete p.user; delete p.extras; if (p.homes) p.homes.forEach(h => { if (h.who) strip(h.who); }); if (p.extraShops) p.extraShops.forEach(strip); if (p.shopEdits) Object.values(p.shopEdits).forEach(strip); }
   // a road ending in empty wilderness would give a hidden town away
   d.roads = d.roads.filter(r => !bye.some(p => [r.pts[0], r.pts[r.pts.length - 1]].some(q => dist(q[0], q[1], p.x, p.y) < .01)));
-  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; if (!dungeons) d.noDungeons = true; return d;
+  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; const rs = playerRealms(doc, dungeons, dangers); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
 }
 function shareHtml(doc, mode) {
   const css = $('#app-css').textContent, js = APP_JS, data = JSON.stringify({ mode, doc }).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${esc(doc.title)}</title>\n<style id="app-css">${css}</style>\n</head>\n<body>\n<script type="application/json" id="realm-data">${data}</` + `script>\n<script id="app-js">${js}</` + `script>\n</body>\n</html>\n`;
 }
 function share() {
-  const hid = world.doc.pois.filter(p => p.secret).length;
+  const hid = allDocs().reduce((n, d) => n + d.pois.filter(p => p.secret).length, 0), dark = realmsOf(root).filter(d => d.secret);
   dialog(`<h2>Share this world</h2><p>You get one file. Send it to anyone: it opens in any web browser, with no install and no internet needed.</p>
-  <label class="card"><input type="radio" name="who" value="player" checked><span><b>For players</b>Look around only. Leaves out your notes, secrets, rumours and ${hid ? `the ${hid} hidden place${hid > 1 ? 's' : ''}` : 'any hidden places'}.</span></label><label class="check sub"><input type="checkbox" name="places" checked> Show dungeons and other dangers on the map</label><label class="check sub"><input type="checkbox" name="dun"> Let players open encounter maps, without monsters, traps or treasure marked</label>
+  <label class="card"><input type="radio" name="who" value="player" checked><span><b>For players</b>Look around only. Leaves out your notes, secrets, rumours and ${hid ? `the ${hid} hidden place${hid > 1 ? 's' : ''}` : 'any hidden places'}${dark.length ? `. Also leaves out ${esc(dark.map(d => d.title).join(' and '))}` : ''}.</span></label><label class="check sub"><input type="checkbox" name="places" checked> Show dungeons and other dangers on the map</label><label class="check sub"><input type="checkbox" name="dun"> Let players open encounter maps, without monsters, traps or treasure marked</label>
   <label class="card"><input type="radio" name="who" value="gm"><span><b>For another storyteller</b>Everything, with all the editing tools built in.</span></label>${dlgEnd('Create file')}`, v => {
-    const pl = v.who === 'player', doc = pl ? playerDoc(world.doc, !!v.dun, !!v.places) : world.doc; download(new Blob([shareHtml(doc, v.who)], { type: 'text/html' }), `${fileName(world.doc.title)} (${pl ? 'player map' : 'storyteller'}).html`); toast('Share file is in your downloads folder');
+    const pl = v.who === 'player', doc = pl ? playerDoc(root, !!v.dun, !!v.places) : root; download(new Blob([shareHtml(doc, v.who)], { type: 'text/html' }), `${fileName(root.title)} (${pl ? 'player map' : 'storyteller'}).html`); toast('Share file is in your downloads folder');
   });
 }
 
@@ -3158,12 +3396,12 @@ function wire() {
   on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
-  on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); }, { light: true, soft: true }));
-  const F = $('#forge'); F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.hasAttribute('data-x')) toggleForge(false); if (b.dataset.theme) { setParam('theme', b.dataset.theme); $$('[data-theme]', F).forEach(q => q.setAttribute('aria-checked', q === b)); } const roll = () => { const r = Math.random; return SEEDS[(r() * SEEDS.length) | 0] + ' ' + ((r() * 900 + 100) | 0); }; if (b.id === 'b-dice') { const s = roll(); $('#s-seed').value = s; setParam('seed', s); } if (b.id === 'b-build') { clearTimeout(setParam.t); if (!pend) { if (edited() && !b.dataset.sure) { b.dataset.sure = 1; $('#stale').hidden = false; b.textContent = 'Yes, make a new world'; return; } pend = { ...world.doc.params, seed: roll() }; } rebuild(); } });
+  on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));
+  const F = $('#forge'); F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (realmClick(b)) return; if (b.hasAttribute('data-x')) toggleForge(false); if (b.id === 'b-suit') suitLand(); if (b.dataset.theme) { setMood(b.dataset.theme); $$('[data-theme]', F).forEach(q => q.setAttribute('aria-checked', q === b)); } const roll = () => { const r = Math.random; return SEEDS[(r() * SEEDS.length) | 0] + ' ' + ((r() * 900 + 100) | 0); }; if (b.id === 'b-dice') { const s = roll(); $('#s-seed').value = s; setParam('seed', s); } if (b.id === 'b-build') { clearTimeout(setParam.t); if (!pend) { if (edited() && !b.dataset.sure) { b.dataset.sure = 1; $('#stale').hidden = false; b.textContent = 'Yes, make a new world'; return; } pend = { ...world.doc.params, seed: roll() }; } rebuild(); } });
   F.addEventListener('change', e => { const t = e.target; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
   if (MODE === 'gm') addEventListener('beforeunload', e => { if (dirtyDoc) e.preventDefault(); });
 }
-window.realmwright = { get world() { return world; }, get map() { return map; }, genDungeon, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, goRealm, genDungeon, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();
 
 })();

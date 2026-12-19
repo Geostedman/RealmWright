@@ -143,9 +143,9 @@ function showMenu(sx, sy, label, html, pick) {
 function mapMenu(x, y, sx, sy) {
   if (map.mode || !okSpot(x, y)) return; const th = world.doc.params.theme, item = (k, icon, text) => `<button role="menuitem" data-a="${k}">${svg(icon, 18)}${text}</button>`;
   const r = map.c.getBoundingClientRect(), top = map.hitAt([sx - r.left, sy - r.top]), under = (top && !top.label ? top : map.houseAt([x, y])) || {}, p = under.poi;
-  const spot = item('note', 'memo', 'Add note here') + item('measure', 'measure', 'Measure distance from here');
+  const spot = item('note', 'memo', 'Add note here') + item('measure', 'measure', 'Measure distance from here') + item('gate', 'portal', 'Open a doorway to another realm') + otherDocs().map(d => `<button role="menuitem" data-realm="${d.realm || ''}">${svg('portal', 18)}See this spot in ${esc(d.title)}</button>`).join('');
   // show a menu; `acts` holds what each choice does, and notes and measuring work everywhere
-  const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (acts[a]) acts[a](); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
+  const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (b.dataset.realm != null) goRealm(b.dataset.realm, p && p.id); else if (acts[a]) acts[a](); else if (a === 'gate') addGate(x, y); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
   if (under.memo) return menu('Note', 'Your note', item('edit', 'edit', 'Read or edit note') + item('del', 'trash', 'Remove note') + item('measure', 'measure', 'Measure distance from here'), { edit: () => editMemo(under.memo), del: () => dropMemo(under.memo) });
   if (under.shop) return menu('Shop', under.shop.name, `${item('open', 'shop', 'Show details')}${item('edit', 'edit', 'Edit shop')}<hr>${spot}`, { open: () => openTown(p, under.shop.id, true), edit: () => editShop(p, under.shop) });
   if (under.mark) return menu('Building', under.mark.name, `${item('open', 'city', 'Show details')}${item('name', 'edit', 'Rename')}<hr>${spot}`, { open: () => openTown(p, null, true, under.mark.id), name: () => renameMark(p, under.mark) });
@@ -158,4 +158,4 @@ function mapMenu(x, y, sx, sy) {
 function renameMark(poi, k) {
   dialog(`<h2>Rename</h2><label>Name of the ${esc(k.label.toLowerCase())}<input name="name" value="${esc(k.name)}" maxlength="80"></label><p class="note">Leave it empty to go back to the made-up name.</p>${dlgEnd('Save')}`, v => { change(() => { const n = { ...(poi.markNames || {}) }; if (v.name.trim()) n[k.kind] = v.name.trim(); else delete n[k.kind]; poi.markNames = n; }); openTown(poi, null, true, k.id); });
 }
-function toggleSecret(poi) { change(() => poi.secret = !poi.secret); openPoi(poi, true); toast(poi.secret ? 'Hidden: player copies will leave it out' : 'Revealed to players'); }
+function toggleSecret(poi) { change(() => { poi.secret = !poi.secret; const t = gateTwin(poi); if (t) t.secret = poi.secret; }); openPoi(poi, true); toast(poi.secret ? 'Hidden: player copies will leave it out' : 'Revealed to players'); }

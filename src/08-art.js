@@ -12,7 +12,9 @@ const INKS = {
   brass: { name: 'Brass and soot', ink: '#2a211b', paper: '#f3e7d0', sea: '#8fa39b', shallow: '#b8bfae', river: '#8fa39b', ground: L('#ece6d8|#cfc6ae|#a9ad8c|#cdc196|#b7b183|#a5aa7a|#d9bf8c|#e2c99a|#a8a284|#c9a27e'), rock: L('#bfa684|#a8998a'), leaf: L('#8c9460|#73815f|#98994f'), street: '#d8c8ab', farm: L('#d8b45f|#b9ac6b|#c99a58'), roofs: L('#8a5a3a|#6f6a66|#a8703e|#5d6b69'), shop: '#e0a83a', mark: '#7a3b14', woods: '#979d6c', ui: ['#f3e7d0', '#e2d2b4', '#64513d'] },
   grim: { name: 'Grim moor', ink: '#17161a', paper: '#e4e0da', sea: '#7d8790', shallow: '#a0a6a8', river: '#7d8790', ground: L('#dfdfe0|#b9b7ae|#8f9a8c|#b1b09a|#98a08a|#8b9a80|#b8ad90|#c6b99c|#8f947f|#a78f9c'), rock: L('#a59e94|#8f8c90'), leaf: L('#748068|#5f7067|#7b8460'), street: '#c5beb3', farm: L('#b5a878|#a3a582|#a8956e'), roofs: L('#5c4a4a|#4b4f58|#6d4340|#57524a'), shop: '#c9a24a', mark: '#7c1c1c', woods: '#7f8a74', ui: ['#e4e0da', '#d1cbc2', '#4f4a4a'] },
   arcane: { name: 'Arcane night', ink: '#f0eaff', paper: '#241b3d', sea: '#121638', shallow: '#1f2b5c', river: '#1f3f78', ground: L('#4d5a86|#3a4468|#24505a|#34506a|#2b5660|#235a58|#4a4468|#574a6c|#30455a|#6a2f7a'), rock: L('#4b3f74|#5a4a8c'), leaf: L('#2f7f80|#2a6a86|#3a8a74'), street: '#33274f', farm: L('#4a4a7a|#3a5a72|#5a4378'), roofs: L('#7a3f9c|#4c4fa8|#9a3f86|#2f6f9c'), shop: '#b8872a', mark: '#ff9df0', woods: '#22545f', ui: ['#241b3d', '#382b5c', '#bdb2da'], dark: true },
-  ember: { name: 'Ember waste', ink: '#fbe6d2', paper: '#2b1a17', sea: '#160f12', shallow: '#3d1d1a', river: '#8a2f17', ground: L('#6a5a56|#4f4340|#3d4038|#524436|#46442f|#3f4630|#66482f|#744d30|#3c3a30|#7a2a1c'), rock: L('#5a3a30|#6e3a2a'), leaf: L('#5e5a34|#4c5440|#6a5a2e'), street: '#402a24', farm: L('#6e4a26|#5c4a2c|#7a4426'), roofs: L('#9a3a22|#7a2f24|#b0552a|#5e3a3a'), shop: '#b8791f', mark: '#ffb454', woods: '#3a3a26', ui: ['#2b1a17', '#45291f', '#d2b29c'], dark: true }
+  ember: { name: 'Ember waste', ink: '#fbe6d2', paper: '#2b1a17', sea: '#160f12', shallow: '#3d1d1a', river: '#8a2f17', ground: L('#6a5a56|#4f4340|#3d4038|#524436|#46442f|#3f4630|#66482f|#744d30|#3c3a30|#7a2a1c'), rock: L('#5a3a30|#6e3a2a'), leaf: L('#5e5a34|#4c5440|#6a5a2e'), street: '#402a24', farm: L('#6e4a26|#5c4a2c|#7a4426'), roofs: L('#9a3a22|#7a2f24|#b0552a|#5e3a3a'), shop: '#b8791f', mark: '#ffb454', woods: '#3a3a26', ui: ['#2b1a17', '#45291f', '#d2b29c'], dark: true },
+  gloom: { name: 'Gloom', ink: '#e4e3ea', paper: '#2a2a33', sea: '#15161d', shallow: '#22242e', river: '#171a24', ground: L('#6a6c76|#565964|#3b434a|#4a4d52|#41484a|#3d4745|#55524f|#5d5751|#3a403f|#4b3d52'), rock: L('#4a4a56|#5b5b68'), leaf: L('#4b5556|#3f4a52|#555a4c'), street: '#383843', farm: L('#50504f|#474c4b|#585049'), roofs: L('#5c5a6c|#6b5560|#4a5868|#655f58'), shop: '#8d7a4a', mark: '#b9b4dc', woods: '#343c41', ui: ['#2a2a33', '#3d3d49', '#b3b2bf'], dark: true },
+  wilds: { name: 'Wild bloom', ink: '#33204a', paper: '#fffaff', sea: '#7fb8ea', shallow: '#b4e3f2', river: '#7fb8ea', ground: L('#fdf4ff|#dff1ee|#9fdcc2|#bdeb9f|#92dd9c|#7ad9a4|#f3e48f|#fbd3b0|#8fd0b4|#f0a8e0'), rock: L('#d9c2ee|#bda4e0'), leaf: L('#ff9ecb|#4fbf9a|#ffc766'), street: '#fde9f4', farm: L('#ffe08a|#d8f09a|#ffc4d8'), roofs: L('#e8629c|#8f6be0|#f59245|#37b3a4'), shop: '#ffe14d', mark: '#c2267f', woods: '#74cf95', ui: ['#fffaff', '#f3e3fa', '#6d5489'] }
 };
 const FILL_OF = { hill: ['rock', 0], rock: ['rock', 1], peak: ['rock', 1], leafy: ['leaf', 0], conifer: ['leaf', 1], palm: ['leaf', 2], cactus: ['leaf', 1] };
 const inkFill = name => { const f = FILL_OF[name], a = f && INK[f[0]]; return a ? a[f[1]] : INK.paper; };
@@ -61,8 +63,8 @@ const GLYPHS = {
   whirl(P, r) { P.thin(.8); P.path([[-.4, -.2], [-.3, -.5, .05, -.45], [.4, -.4, .3, -.2], [.2, 0, -.05, -.05], [-.25, -.1, -.15, -.25], [0, -.35, .1, -.25]]); },
   wave(P, r) { P.thin(.8); P.path([[-.4, 0], [-.25, -.2, -.1, 0], [.05, -.2, .2, 0], [.3, -.12, .4, 0]]); }
 };
-const SPECIAL_GLYPHS = { dark: ['dead', 'dead', 'dead', 'skull'], high: ['shroom', 'shroom', 'leafy'], steam: ['stack', 'rock', 'stack'], magi: ['shard', 'shard', 'rock'], pirate: ['ribs', 'skull', 'palm'], norse: ['ice', 'ice', 'rock'] };
-const TREE_GLYPHS = { dark: { [B.FOREST]: ['leafy', 'dead', 'conifer'] }, norse: { [B.FOREST]: ['conifer', 'leafy'] }, pirate: { [B.FOREST]: ['leafy', 'palm'] } };
+const SPECIAL_GLYPHS = { dark: ['dead', 'dead', 'dead', 'skull'], high: ['shroom', 'shroom', 'leafy'], steam: ['stack', 'rock', 'stack'], magi: ['shard', 'shard', 'rock'], pirate: ['ribs', 'skull', 'palm'], norse: ['ice', 'ice', 'rock'], desert: ['shard', 'shard', 'rock', 'ribs'], shadow: ['dead', 'rock', 'dead', 'skull'], fey: ['shroom', 'shroom', 'shard'] };
+const TREE_GLYPHS = { dark: { [B.FOREST]: ['leafy', 'dead', 'conifer'] }, norse: { [B.FOREST]: ['conifer', 'leafy'] }, pirate: { [B.FOREST]: ['leafy', 'palm'] }, desert: { [B.FOREST]: ['palm', 'leafy'], [B.JUNGLE]: ['palm'] }, shadow: { [B.FOREST]: ['dead', 'dead', 'conifer'], [B.JUNGLE]: ['dead'], [B.TAIGA]: ['conifer', 'dead'] }, fey: { [B.FOREST]: ['leafy', 'shroom', 'leafy'], [B.JUNGLE]: ['shroom', 'palm', 'leafy'], [B.TAIGA]: ['conifer', 'conifer', 'shroom'] } };
 
 const spriteCache = new Map();
 function glyph(name, variant, size, dpr, old) {
@@ -92,8 +94,10 @@ ICONS.person = 'M12 3a4 4 0 1 0 .1 0z M4 21c0-6 3-8 8-8s8 2 8 8';
 ICONS.crate = 'M3 10h18v10H3z M3 10c0-4 2-6 5-6h8c3 0 5 2 5 6 M10 10v5h4v-5';
 ICONS.clock = 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 6v6l4 3';
 for (const k in ROAD) ICONS[k] = ROAD[k].icon;
-const iconPath = {}; const icon2d = k => iconPath[k] || (iconPath[k] = new Path2D(ICONS[k] || ICONS.custom));
-const svg = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[k] || ICONS.custom}"/></svg>`;
+// the mood chooses the set for places and towns (see 08-icons.js); everything else is shared
+let iconSet = {}, iconPath = {}; const icon2d = k => iconPath[k] || (iconPath[k] = new Path2D(iconOf(k)));
+const iconOf = k => iconSet[k] || ICONS[k] || ICONS.custom, useIcons = theme => { iconSet = ICON_SETS[theme] || {}; iconPath = {}; };
+const svg = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${iconOf(k)}"/></svg>`;
 
 // a row of n small clocks centred on x
 function drawClocks(c, n, x, y, d = 11) {
