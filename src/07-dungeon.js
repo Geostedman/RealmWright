@@ -29,22 +29,23 @@ const FURNITURE = { dungeon: L('table|barrel|crate|brazier|bars|rubble'), crypt:
 
 function genDungeon(doc, poi, level) {
   const kind = PLACE_KINDS[poi.kind] ? poi.kind : 'stones', layout = PLACE_KINDS[kind].layout, base = hashStr(poi.seed + ':' + (poi.reroll || 0));
-  const meta = makeRng(base), depth = layout === 'field' ? 1 : layout === 'tower' ? meta.int(3, 5) : meta.int(1, 3);
+  const meta = makeRng(base), plan = poi.plan || {}, depth = layout === 'field' ? 1 : plan.floors || (layout === 'tower' ? meta.int(3, 5) : meta.int(1, 3));
   level = clamp(level || 0, 0, depth - 1);
   const r = makeRng(base + level * 7919 + 1);
-  const D = { kind, layout, depth, level, rooms: [], doors: [], items: [], shapes: [], stairs: [] };
+  const D = { kind, layout, depth, level, size: plan.size || 'medium', busy: plan.busy == null ? 1 : plan.busy, rooms: [], doors: [], items: [], shapes: [], stairs: [] };
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
   stock(D, doc, poi, r, kind);
   return D;
 }
+const bySize = (D, small, medium, large) => D.size === 'small' ? small : D.size === 'large' ? large : medium;
 const G = (D, x, y) => x < 0 || y < 0 || x >= D.w || y >= D.h ? 0 : D.cell[y * D.w + x];
 const S = (D, x, y, v) => { if (x >= 0 && y >= 0 && x < D.w && y < D.h) D.cell[y * D.w + x] = v; };
 
 function layRooms(D, r) {
-  D.w = 46; D.h = 34; D.cell = new Uint8Array(D.w * D.h); D.own = new Int16Array(D.w * D.h).fill(-1);
-  const want = r.int(9, 13);
-  for (let k = 0; k < 500 && D.rooms.length < want; k++) {
+  [D.w, D.h] = bySize(D, [32, 25], [46, 34], [64, 46]); D.cell = new Uint8Array(D.w * D.h); D.own = new Int16Array(D.w * D.h).fill(-1);
+  const want = r.int(...bySize(D, [5, 6], [9, 13], [17, 21]));
+  for (let k = 0; k < bySize(D, 500, 500, 1500) && D.rooms.length < want; k++) {
     const round = r.chance(.16); let w = r.int(4, 10), h = r.int(4, 8); if (round) w = h = r.pick([5, 7, 9]);
     const x = r.int(2, D.w - w - 3), y = r.int(2, D.h - h - 3);
     if (D.rooms.some(o => x < o.x + o.w + 2 && x + w + 2 > o.x && y < o.y + o.h + 2 && y + h + 2 > o.y)) continue;
@@ -106,25 +107,25 @@ function placeStairs(D, r) {
 const near = (D, x, y, d) => D.items.some(i => Math.abs(i.x - x) < d && Math.abs(i.y - y) < d) || D.doors.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2);
 
 function layCave(D, r) {
-  D.w = 46; D.h = 34; const W = D.w, H = D.h; let c;
+  [D.w, D.h] = bySize(D, [32, 25], [46, 34], [64, 46]); const W = D.w, H = D.h, area = W * H / 1564; let c;
   for (let tries = 0; tries < 30; tries++) {
     c = new Uint8Array(W * H);
     for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) c[y * W + x] = r.chance(.56) ? 1 : 0;
     for (let k = 0; k < 5; k++) { const n = new Uint8Array(W * H); for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) { let s = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += c[(y + dy) * W + x + dx]; n[y * W + x] = s >= 5 ? 1 : 0; } c = n; }
     const cs = components(W, H, i => c[i] === 1).list.sort((a, b) => b.size - a.size); if (!cs.length) continue;
-    const keep = cs.filter(q => q.size > 18).slice(0, 6); c = new Uint8Array(W * H); keep.forEach(q => q.cells.forEach(i => c[i] = 1));
+    const keep = cs.filter(q => q.size > 18).slice(0, bySize(D, 4, 6, 11)); c = new Uint8Array(W * H); keep.forEach(q => q.cells.forEach(i => c[i] = 1));
     // join the separate caverns with winding tunnels
     for (let k = 1; k < keep.length; k++) {
       let best = [1e9]; for (const i of keep[k].cells) for (let m = 0; m < k; m++) for (let q = 0; q < keep[m].cells.length; q += 2) { const j = keep[m].cells[q], d = dist(i % W, (i / W) | 0, j % W, (j / W) | 0); if (d < best[0]) best = [d, i, j]; }
       let x = best[1] % W, y = (best[1] / W) | 0; const X = best[2] % W, Y = (best[2] / W) | 0;
       while (x !== X || y !== Y) { if (y === Y || (x !== X && r.chance(.5))) x += Math.sign(X - x); else y += Math.sign(Y - y); c[y * W + x] = 1; if (r.chance(.6) && x > 2) c[y * W + x - 1] = 1; if (r.chance(.4) && y > 2) c[(y - 1) * W + x] = 1; }
     }
-    const tot = c.reduce((a, b) => a + b, 0); if (tot > 420 && tot < 980) break;
+    const tot = c.reduce((a, b) => a + b, 0); if (tot > 420 * area && tot < 980 * area) break;
   }
   D.cell = c; D.cave = true;
   // numbered areas: points spread as far apart as possible
   const open = []; for (let i = 0; i < W * H; i++) if (c[i]) { const x = i % W, y = (i / W) | 0; let s = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += c[(y + dy) * W + x + dx]; if (s >= 8) open.push([x, y]); }
-  const pts = [open.reduce((a, b) => b[0] + b[1] * .3 < a[0] + a[1] * .3 ? b : a)], n = r.int(6, 9);
+  const pts = [open.reduce((a, b) => b[0] + b[1] * .3 < a[0] + a[1] * .3 ? b : a)], n = r.int(...bySize(D, [4, 5], [6, 9], [11, 14]));
   while (pts.length < n) { let b = null, bd = -1; for (const o of open) { const d = Math.min(...pts.map(p => dist(p[0], p[1], o[0], o[1]))); if (d > bd) { bd = d; b = o; } } if (bd < 5) break; pts.push(b); }
   D.rooms = pts.map(p => ({ cx: p[0] + .5, cy: p[1] + .5, cells: [] }));
   for (let i = 0; i < W * H; i++) if (c[i]) { const x = i % W, y = (i / W) | 0; let b = 0, bd = 1e9; pts.forEach((p, k) => { const d = dist(p[0], p[1], x, y); if (d < bd) { bd = d; b = k; } }); D.rooms[b].cells.push([x, y]); }
@@ -134,16 +135,16 @@ function layCave(D, r) {
 }
 
 function layTower(D, r, level) {
-  const R = 11 - level * .7; D.w = 28; D.h = 28; D.cell = new Uint8Array(D.w * D.h); const c = 14;
+  const R = bySize(D, 8 - level * .4, 11 - level * .7, 14 - level * .7), c = bySize(D, 11, 14, 17), gap = bySize(D, [2, 3], [3, 5], [3, 6]); D.w = D.h = c * 2; D.cell = new Uint8Array(D.w * D.h);
   D.shapes.push({ c: [c, c, R] });
   for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (dist(x + .5, y + .5, c, c) < R - .25) S(D, x, y, 1);
-  const top = level === D.depth - 1, vert = r.chance(.5), split = top ? 0 : r.int(1, 2), off = r.int(-2, 2), wall = c + off;
+  const top = level === D.depth - 1, vert = r.chance(.5), split = top && D.size !== 'large' ? 0 : r.int(...bySize(D, [1, 1], [1, 2], [2, 2])), off = r.int(-2, 2), wall = c + off;
   const side = (x, y) => { const u = vert ? x : y, v = vert ? y : x; if (!split) return 0; if (u === wall) return -1; if (u < wall) return 0; if (split === 2) { if (v === c) return -1; return v < c ? 1 : 2; } return 1; };
   const rooms = Array.from({ length: split + 1 }, () => ({ cells: [] })); D.inner = [];
   for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (G(D, x, y)) { const s = side(x, y); if (s < 0) { S(D, x, y, 0); D.inner.push([x, y]); } else rooms[s].cells.push([x, y]); }
   const open = (u, v) => { const x = vert ? u : v, y = vert ? v : u; S(D, x, y, 2); D.inner = D.inner.filter(q => q[0] !== x || q[1] !== y); return [x, y]; };
-  if (split) { const p = open(wall, c - r.int(3, 5)); D.doors.push({ x: p[0], y: p[1], v: vert, t: 'door', side: 1, room: 1 }); }
-  if (split === 2) { const p = open(wall + r.int(3, 5), c); D.doors.push({ x: p[0], y: p[1], v: !vert, t: 'door', side: 1, room: 2 }); }
+  if (split) { const p = open(wall, c - r.int(...gap)); D.doors.push({ x: p[0], y: p[1], v: vert, t: 'door', side: 1, room: 1 }); }
+  if (split === 2) { const p = open(wall + r.int(...gap), c); D.doors.push({ x: p[0], y: p[1], v: !vert, t: 'door', side: 1, room: 2 }); }
   for (const o of rooms) { const m = o.cells.reduce((a, q) => [a[0] + q[0], a[1] + q[1]], [0, 0]); o.cx = m[0] / o.cells.length + .5; o.cy = m[1] / o.cells.length + .5; }
   D.rooms = rooms;
   const a = rooms[0], b = rooms[rooms.length - 1], far = (o, s) => o.cells.filter(q => dist(q[0] + .5, q[1] + .5, c, c) < R - 1.6 && !near(D, q[0], q[1], 3)).sort((p, q) => s * (p[1] - q[1]))[0] || o.cells[0];
@@ -152,13 +153,13 @@ function layTower(D, r, level) {
 }
 
 function layField(D, r) {
-  D.w = 40; D.h = 28; D.cell = new Uint8Array(D.w * D.h).fill(1); D.field = true; const cx = 20, cy = 14;
+  [D.w, D.h] = bySize(D, [30, 22], [40, 28], [56, 38]); D.cell = new Uint8Array(D.w * D.h).fill(1); D.field = true; const cx = D.w / 2, cy = D.h / 2, sx = v => Math.round(v * D.w / 40), sy = v => Math.round(v * D.h / 28);
   if (D.kind === 'wreck') { const sea = r.range(.3, .5); for (let x = 0; x < D.w; x++) { const e = Math.round(D.h * (1 - sea * .7) + Math.sin(x / 6 + r() * .2) * 2); for (let y = e; y < D.h; y++) S(D, x, y, 3); } D.ship = { x: cx, y: cy + 1, a: r.range(-.4, .4) }; }
-  else if (r.chance(.6)) { let y = r.int(4, 23); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, 23); } }
+  else if (r.chance(.6)) { let y = r.int(4, D.h - 5); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, D.h - 5); } }
   if (D.kind === 'stones' || D.kind === 'portal') { const n = r.int(7, 11); for (let k = 0; k < n; k++) { const a = k / n * 6.283; D.items.push({ t: 'menhir', x: Math.round(cx + Math.cos(a) * 5.5), y: Math.round(cy + Math.sin(a) * 5.5) }); } D.items.push({ t: D.kind === 'portal' ? 'gateway' : 'altar', x: cx, y: cy }); }
   if (D.kind === 'camp') { D.items.push({ t: 'fire', x: cx, y: cy }); const n = r.int(4, 6); for (let k = 0; k < n; k++) { const a = k / n * 6.283 + r() * .3; D.items.push({ t: 'tent', x: Math.round(cx + Math.cos(a) * 6), y: Math.round(cy + Math.sin(a) * 5), big: k === 0 }); } }
-  for (let k = 0; k < 60; k++) { const x = r.int(0, D.w - 1), y = r.int(0, D.h - 1); if (dist(x, y, cx, cy) > 8 && G(D, x, y) === 1 && !near(D, x, y, 1.6)) D.items.push({ t: r.chance(.8) ? 'tree' : 'rubble', x, y }); }
-  const pts = [[5, cy], [cx, cy], [r.int(26, 34), r.int(4, 8)], [r.int(28, 35), r.int(18, 23)]].slice(0, r.int(3, 4));
+  for (let k = 0; k < bySize(D, 34, 60, 115); k++) { const x = r.int(0, D.w - 1), y = r.int(0, D.h - 1); if (dist(x, y, cx, cy) > 8 && G(D, x, y) === 1 && !near(D, x, y, 1.6)) D.items.push({ t: r.chance(.8) ? 'tree' : 'rubble', x, y }); }
+  const pts = [[sx(5), cy], [cx, cy], [sx(r.int(26, 34)), sy(r.int(4, 8))], [sx(r.int(28, 35)), sy(r.int(18, 23))], [sx(13), sy(5)], [sx(13), sy(23)]].slice(0, r.int(...bySize(D, [2, 3], [3, 4], [5, 6])));
   D.rooms = pts.map(p => ({ cx: p[0] + .5, cy: p[1] + 2, cells: [] })); for (let y = 1; y < D.h - 1; y++) for (let x = 1; x < D.w - 1; x++) { const o = D.rooms.find(q => dist(q.cx, q.cy, x, y) < 5.5); if (o && G(D, x, y) === 1) o.cells.push([x, y]); }
   // the centre is where the trouble is
   const c = D.rooms.splice(1, 1)[0]; D.rooms.push(c);
@@ -178,10 +179,15 @@ function furnish(D, r, kind) {
   D.items.forEach(i => { if (i.rot == null) i.rot = 0; i.v = r.int(0, 3); });
 }
 
+// spare names for the biggest maps
+const MORE_ROOMS = L('Side passage|Empty chamber|Long gallery|Low chamber|Old camp|Crossing|Sunken floor|Quiet corner|Blocked stair|Forgotten store');
+const MORE_AREAS = L('Old path|Thicket|Rocky rise|Quiet corner');
+
 function stock(D, doc, poi, r, kind) {
   const theme = doc.params.theme, t = THEMES[theme], party = doc.party || { level: 3, size: 4 }, hab = D.layout === 'cave' ? 'c' : D.layout === 'field' ? 'w' : 'u';
   // names and places come from the seed; only the numbers follow the party's level
   const field = D.layout === 'field', names = r.shuffle((ROOM_KINDS[field ? 'field' : kind] || ROOM_KINDS.dungeon).slice()).filter(n => field ? !/Approach|Centre/.test(n) : !(D.cave && /pool|flooded/i.test(n))), sights = r.shuffle((field ? FIELD_SIGHTS : ROOM_SIGHTS).slice()), prizes = { a: r.shuffle(TREASURE.slice()), b: r.shuffle(BOSS_TREASURE.slice()) };
+  if (D.rooms.length > names.length && D.size === 'large') names.push(...r.shuffle((field ? MORE_AREAS : MORE_ROOMS).slice()));
   const pool = t.mon.filter(m => m.h.includes(hab)), tier = clamp(Math.ceil(party.level / 4), 1, 5), last = D.level === D.depth - 1 || D.layout === 'field';
   const gold = () => Math.round(r.range(8, 30) * (1 + party.level * 1.4)) , monster = (tt, roll) => { for (let d = 0; d < 5; d++) { let c = pool.filter(m => m.t === clamp(tt - d, 1, 5)); const own = FOLK[kind] ? c.filter(m => FOLK[kind].test(m.n)) : []; if (own.length) c = own; if (c.length) return c[Math.floor(roll * c.length)]; } return pool[0]; };
   const loot = (list, k) => list[k % list.length].replace('{g}', gold()).replace('{G}', Math.round(gold() * 14 / 10) * 10).replace('{c}', t.coin);
@@ -193,13 +199,58 @@ function stock(D, doc, poi, r, kind) {
     o.sight = sights[k % sights.length]; o.foes = [];
     const roll = r(), r1 = r(), r2 = r(), trapRoll = r(), lootRoll = r(), trap = r.pick(field ? FIELD_TRAPS : TRAPS), dc = 10 + r.int(0, 3) + Math.floor(party.level / 4);
     if (boss) { const m = monster(Math.min(5, tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: 1 }); if (g !== m) o.foes.push({ n: g.n, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = 'Deadly'; }
-    else if (roll < .55 && !(k === 0 && roll > .25)) {
+    else if (roll < .55 * D.busy && !(k === 0 && roll > .25 * D.busy)) {
       const tt = clamp(tier + (r2 < .3 ? -1 : 0), 1, 5), m = monster(tt, r1), step = (party.level - (m.t - 1) * 4) / 4, n = clamp(Math.round(party.size * (.35 + .6 * step) * (.7 + r2 * .6)), 1, 8);
       o.foes.push({ n: m.n, c: n }); const load = n / party.size / (.35 + .6 * step); o.threat = load > 1.1 ? 'Hard' : load > .75 ? 'Fair' : 'Easy';
     }
-    if (trapRoll < .2 && k) { const c = spot(o); o.trap = `${trap} (notice ${dc}, avoid ${dc + 1})`; D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
+    if (trapRoll < Math.min(.6, .2 * D.busy) && k) { const c = spot(o); o.trap = `${trap} (notice ${dc}, avoid ${dc + 1})`; D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
     if (boss || lootRoll < .42) { const c = spot(o); o.loot = loot(boss ? prizes.b : prizes.a, k + D.level * 3); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); } else loot(prizes.a, k);
     if (o.foes.length) { const c = spot(o); o.mark = c; }
   });
 }
 const plural = (n, c) => c === 1 ? n : /swarm$|pack$|flock$|crew$/.test(n) ? n + 's' : /(s|x|ch|sh)$/.test(n) ? n + 'es' : /man$/.test(n) ? n.replace(/man$/, 'men') : /wolf$/.test(n) ? n.replace(/wolf$/, 'wolves') : /thief$/.test(n) ? n.replace(/f$/, 'ves') : n + 's';
+
+// ---------- how long a place takes to play, as 1-5 clocks ----------
+const LENGTHS = ['', 'A quick stop, about an hour', 'Half an evening, about 2 hours', 'A full evening, 3 to 4 hours', 'A long one, about 2 evenings', 'An expedition, 3 evenings or more'];
+const lengthCache = new Map();
+const lengthKey = (doc, poi) => [poi.seed, poi.reroll || 0, poi.kind, doc.params.theme, JSON.stringify(poi.plan || 0)].join();
+const lengthKnown = (doc, poi) => !!poi.clocks || lengthCache.has(lengthKey(doc, poi));
+function placeClocks(doc, poi) {
+  if (!PLACE_KINDS[poi.kind]) return 0;
+  if (poi.clocks) return poi.clocks;             // the storyteller's own estimate wins
+  const key = lengthKey(doc, poi);
+  if (!lengthCache.has(key)) {
+    // minutes at the table: looking around, fighting, and fiddling with traps
+    let min = 0, depth = 1;
+    for (let l = 0; l < depth; l++) {
+      const D = genDungeon(doc, poi, l); depth = D.depth;
+      for (const o of D.rooms) min += 5 + (o.foes.length ? (o.boss ? 45 : 25) : 0) + (o.trap ? 10 : 0);
+    }
+    lengthCache.set(key, min <= 75 ? 1 : min <= 150 ? 2 : min <= 270 ? 3 : min <= 480 ? 4 : 5);
+  }
+  return lengthCache.get(key);
+}
+
+// ---------- a new layout to order ----------
+const SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
+// Average rooms on a floor, used to guess which settings are worth trying first
+const AVG_ROOMS = { rooms: { small: 5.5, medium: 10.5, large: 18 }, cave: { small: 4.5, medium: 7.5, large: 12.5 }, tower: { small: 1.6, medium: 2.1, large: 3 }, field: { small: 2.5, medium: 3.5, large: 5.5 } };
+// want: { floors, clocks, size }, where 0 or '' means any. Floors and size are always met; the
+// length is met by choosing whatever was left open, then by having more or fewer fights and traps.
+// Returns the settings for the new layout and the length it really came to.
+function planLayout(doc, poi, want) {
+  const layout = PLACE_KINDS[poi.kind].layout, r = makeRng((Math.random() * 2e9) | 0), avg = AVG_ROOMS[layout];
+  const floors = layout === 'field' ? [1] : want.floors ? [want.floors] : want.clocks ? [1, 2, 3, 4, 5] : [0], sizes = want.size ? [want.size] : Object.keys(SIZES);
+  const aim = [0, 60, 112, 205, 365, 600][want.clocks || 0], tries = [];
+  for (const f of floors) for (const size of sizes) for (const busy of want.clocks ? [0, .35, .65, 1, 1.35, 1.8, 3] : [1]) {
+    const min = f * avg[size] * (5 + 25 * Math.min(1, .55 * busy) + 10 * Math.min(.6, .2 * busy)) + 25;
+    tries.push({ plan: { floors: f, size, busy, want }, score: want.clocks ? (want.clocks === 5 && min > aim ? .15 : 1) * Math.abs(Math.log(min / aim)) + Math.abs(busy - 1) * .3 + r() * .2 : r() });   // 5 clocks has no upper limit
+  }
+  tries.sort((a, b) => a.score - b.score);
+  let best = null; const stop = performance.now() + 1500;
+  for (let k = 0; k < 40 && (!best || performance.now() < stop); k++) {
+    const q = { ...poi, clocks: 0, plan: tries[k % Math.min(tries.length, 14)].plan, reroll: (poi.reroll || 0) + 1 + k }, n = placeClocks(doc, q), off = want.clocks ? Math.abs(n - want.clocks) : 0;
+    if (!best || off < best.off) best = { off, clocks: n, plan: q.plan, reroll: q.reroll }; if (!off) break;
+  }
+  return best;
+}

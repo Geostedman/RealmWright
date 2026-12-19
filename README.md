@@ -8,6 +8,8 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 
 - **Shape world**: mood, shape of the land, sliders, your own town names, and a seed
 - **Scroll to zoom** from the whole world down to single shops. Click any marker for details
+- **Clocks** under a dungeon's pin show roughly how long it takes to play, from 1 (about an hour) to 5 (three evenings or more). Edit the place to set your own
+- **New layout**, inside an encounter map, redraws it with the number of floors, length and size you choose
 - **Add place**: put new towns, dungeons or landmarks on the map at any time
 - **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser
 - **Share**: writes one `.html` file with the world inside

@@ -273,6 +273,7 @@ class MapView {
     const minS = { capital: 0, city: .3, town: .62, village: 1.5 }, cand = [];
     for (const q of W.doc.pois) { if (hidden(q) && q.id !== this.sel) continue; const p = this.toScreen(q.x, q.y); if (!onScreen(p, 140)) continue; const T = TOWN_KINDS[q.kind], rank = q.id === this.sel ? -2 : q.user ? (T ? T.rank : 2.5) - .5 : T ? T.rank : 2.5; if (q.id !== this.sel && !q.user && s < (T ? minS[q.kind] : .95)) continue; cand.push({ q, p, T, rank }); }
     cand.sort((a, b) => a.rank - b.rank || a.q.seed - b.q.seed);
+    const clockT = performance.now();
     for (const { q, p, T } of cand) {
       const hot = q.id === this.sel || q.id === this.hover;
       if (T && T.r * s > 42) { // the town itself is drawn: only its name floats above it
@@ -280,6 +281,10 @@ class MapView {
       }
       const sz = T ? [30, 25, 21, 16][T.rank] : 21, fs = T ? [17, 15, 13.5, 12.5][T.rank] : 12.5, top = T ? sz * .72 : sz * 1.4, ib = [p[0] - sz / 2 - 1, p[1] - top, p[0] + sz / 2 + 1, p[1] + (T ? sz * .35 : 1)];
       if (!hot && !free(ib)) continue; const ly = T ? p[1] + sz * .3 + fs * .62 : p[1] + fs * .75, w = this.measure(g, q.name, fs, T && T.rank < 2 ? 700 : 600), lb = [p[0] - w / 2 - 3, ly - fs * .6, p[0] + w / 2 + 3, ly + fs * .6], wantName = hot || s > (T ? minS[q.kind] : 2.2); const nm = wantName && (hot || free(lb)); boxes.push(ib); if (nm) boxes.push(lb);
+      // how long it takes to play; measuring a new place takes a moment, so spread that over frames
+      let n = 0; if (PLACE_KINDS[q.kind]) { if (hot || lengthKnown(W.doc, q) || performance.now() - clockT < 8) n = placeClocks(W.doc, q); else this.dirty = true; }
+      const cy = nm ? ly + fs * .6 + 7 : p[1] + 9, cb = [p[0] - n * 6.5 - 1, cy - 7, p[0] + n * 6.5 + 1, cy + 7];
+      if (n && (hot || free(cb))) { boxes.push(cb); hits.push({ b: cb, poi: q }); jobs.push(() => drawClocks(g, n, p[0], cy)); }
       hits.push({ b: nm ? [Math.min(ib[0], lb[0]), ib[1], Math.max(ib[2], lb[2]), lb[3]] : ib, poi: q });
       jobs.push(() => { drawMarker(g, q.kind, p[0], p[1], hot ? sz * 1.2 : sz, { hot, secret: q.secret, ruined: q.ruined }); if (nm) this.text(g, q.name + (q.secret ? ' (secret)' : ''), p[0], ly, { size: fs, weight: T && T.rank < 2 ? 700 : 600, style: T ? '' : 'italic' }); });
     }

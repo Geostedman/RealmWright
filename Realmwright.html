@@ -139,6 +139,8 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (max-width: 1560px) { #dun header.tight .btn[title] span { display: none; } }
 @media (max-width: 1100px) { #dun header .btn[title] span { display: none; } }
+.clocks { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-weight: 600; } .clocks span { display: flex; gap: 3px; }
+#dun header .clocks { margin: 0; font-size: 0; }
 </style>
 </head>
 <body>
@@ -1459,22 +1461,23 @@ const FURNITURE = { dungeon: L('table|barrel|crate|brazier|bars|rubble'), crypt:
 
 function genDungeon(doc, poi, level) {
   const kind = PLACE_KINDS[poi.kind] ? poi.kind : 'stones', layout = PLACE_KINDS[kind].layout, base = hashStr(poi.seed + ':' + (poi.reroll || 0));
-  const meta = makeRng(base), depth = layout === 'field' ? 1 : layout === 'tower' ? meta.int(3, 5) : meta.int(1, 3);
+  const meta = makeRng(base), plan = poi.plan || {}, depth = layout === 'field' ? 1 : plan.floors || (layout === 'tower' ? meta.int(3, 5) : meta.int(1, 3));
   level = clamp(level || 0, 0, depth - 1);
   const r = makeRng(base + level * 7919 + 1);
-  const D = { kind, layout, depth, level, rooms: [], doors: [], items: [], shapes: [], stairs: [] };
+  const D = { kind, layout, depth, level, size: plan.size || 'medium', busy: plan.busy == null ? 1 : plan.busy, rooms: [], doors: [], items: [], shapes: [], stairs: [] };
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
   stock(D, doc, poi, r, kind);
   return D;
 }
+const bySize = (D, small, medium, large) => D.size === 'small' ? small : D.size === 'large' ? large : medium;
 const G = (D, x, y) => x < 0 || y < 0 || x >= D.w || y >= D.h ? 0 : D.cell[y * D.w + x];
 const S = (D, x, y, v) => { if (x >= 0 && y >= 0 && x < D.w && y < D.h) D.cell[y * D.w + x] = v; };
 
 function layRooms(D, r) {
-  D.w = 46; D.h = 34; D.cell = new Uint8Array(D.w * D.h); D.own = new Int16Array(D.w * D.h).fill(-1);
-  const want = r.int(9, 13);
-  for (let k = 0; k < 500 && D.rooms.length < want; k++) {
+  [D.w, D.h] = bySize(D, [32, 25], [46, 34], [64, 46]); D.cell = new Uint8Array(D.w * D.h); D.own = new Int16Array(D.w * D.h).fill(-1);
+  const want = r.int(...bySize(D, [5, 6], [9, 13], [17, 21]));
+  for (let k = 0; k < bySize(D, 500, 500, 1500) && D.rooms.length < want; k++) {
     const round = r.chance(.16); let w = r.int(4, 10), h = r.int(4, 8); if (round) w = h = r.pick([5, 7, 9]);
     const x = r.int(2, D.w - w - 3), y = r.int(2, D.h - h - 3);
     if (D.rooms.some(o => x < o.x + o.w + 2 && x + w + 2 > o.x && y < o.y + o.h + 2 && y + h + 2 > o.y)) continue;
@@ -1536,25 +1539,25 @@ function placeStairs(D, r) {
 const near = (D, x, y, d) => D.items.some(i => Math.abs(i.x - x) < d && Math.abs(i.y - y) < d) || D.doors.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2);
 
 function layCave(D, r) {
-  D.w = 46; D.h = 34; const W = D.w, H = D.h; let c;
+  [D.w, D.h] = bySize(D, [32, 25], [46, 34], [64, 46]); const W = D.w, H = D.h, area = W * H / 1564; let c;
   for (let tries = 0; tries < 30; tries++) {
     c = new Uint8Array(W * H);
     for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) c[y * W + x] = r.chance(.56) ? 1 : 0;
     for (let k = 0; k < 5; k++) { const n = new Uint8Array(W * H); for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) { let s = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += c[(y + dy) * W + x + dx]; n[y * W + x] = s >= 5 ? 1 : 0; } c = n; }
     const cs = components(W, H, i => c[i] === 1).list.sort((a, b) => b.size - a.size); if (!cs.length) continue;
-    const keep = cs.filter(q => q.size > 18).slice(0, 6); c = new Uint8Array(W * H); keep.forEach(q => q.cells.forEach(i => c[i] = 1));
+    const keep = cs.filter(q => q.size > 18).slice(0, bySize(D, 4, 6, 11)); c = new Uint8Array(W * H); keep.forEach(q => q.cells.forEach(i => c[i] = 1));
     // join the separate caverns with winding tunnels
     for (let k = 1; k < keep.length; k++) {
       let best = [1e9]; for (const i of keep[k].cells) for (let m = 0; m < k; m++) for (let q = 0; q < keep[m].cells.length; q += 2) { const j = keep[m].cells[q], d = dist(i % W, (i / W) | 0, j % W, (j / W) | 0); if (d < best[0]) best = [d, i, j]; }
       let x = best[1] % W, y = (best[1] / W) | 0; const X = best[2] % W, Y = (best[2] / W) | 0;
       while (x !== X || y !== Y) { if (y === Y || (x !== X && r.chance(.5))) x += Math.sign(X - x); else y += Math.sign(Y - y); c[y * W + x] = 1; if (r.chance(.6) && x > 2) c[y * W + x - 1] = 1; if (r.chance(.4) && y > 2) c[(y - 1) * W + x] = 1; }
     }
-    const tot = c.reduce((a, b) => a + b, 0); if (tot > 420 && tot < 980) break;
+    const tot = c.reduce((a, b) => a + b, 0); if (tot > 420 * area && tot < 980 * area) break;
   }
   D.cell = c; D.cave = true;
   // numbered areas: points spread as far apart as possible
   const open = []; for (let i = 0; i < W * H; i++) if (c[i]) { const x = i % W, y = (i / W) | 0; let s = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += c[(y + dy) * W + x + dx]; if (s >= 8) open.push([x, y]); }
-  const pts = [open.reduce((a, b) => b[0] + b[1] * .3 < a[0] + a[1] * .3 ? b : a)], n = r.int(6, 9);
+  const pts = [open.reduce((a, b) => b[0] + b[1] * .3 < a[0] + a[1] * .3 ? b : a)], n = r.int(...bySize(D, [4, 5], [6, 9], [11, 14]));
   while (pts.length < n) { let b = null, bd = -1; for (const o of open) { const d = Math.min(...pts.map(p => dist(p[0], p[1], o[0], o[1]))); if (d > bd) { bd = d; b = o; } } if (bd < 5) break; pts.push(b); }
   D.rooms = pts.map(p => ({ cx: p[0] + .5, cy: p[1] + .5, cells: [] }));
   for (let i = 0; i < W * H; i++) if (c[i]) { const x = i % W, y = (i / W) | 0; let b = 0, bd = 1e9; pts.forEach((p, k) => { const d = dist(p[0], p[1], x, y); if (d < bd) { bd = d; b = k; } }); D.rooms[b].cells.push([x, y]); }
@@ -1564,16 +1567,16 @@ function layCave(D, r) {
 }
 
 function layTower(D, r, level) {
-  const R = 11 - level * .7; D.w = 28; D.h = 28; D.cell = new Uint8Array(D.w * D.h); const c = 14;
+  const R = bySize(D, 8 - level * .4, 11 - level * .7, 14 - level * .7), c = bySize(D, 11, 14, 17), gap = bySize(D, [2, 3], [3, 5], [3, 6]); D.w = D.h = c * 2; D.cell = new Uint8Array(D.w * D.h);
   D.shapes.push({ c: [c, c, R] });
   for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (dist(x + .5, y + .5, c, c) < R - .25) S(D, x, y, 1);
-  const top = level === D.depth - 1, vert = r.chance(.5), split = top ? 0 : r.int(1, 2), off = r.int(-2, 2), wall = c + off;
+  const top = level === D.depth - 1, vert = r.chance(.5), split = top && D.size !== 'large' ? 0 : r.int(...bySize(D, [1, 1], [1, 2], [2, 2])), off = r.int(-2, 2), wall = c + off;
   const side = (x, y) => { const u = vert ? x : y, v = vert ? y : x; if (!split) return 0; if (u === wall) return -1; if (u < wall) return 0; if (split === 2) { if (v === c) return -1; return v < c ? 1 : 2; } return 1; };
   const rooms = Array.from({ length: split + 1 }, () => ({ cells: [] })); D.inner = [];
   for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (G(D, x, y)) { const s = side(x, y); if (s < 0) { S(D, x, y, 0); D.inner.push([x, y]); } else rooms[s].cells.push([x, y]); }
   const open = (u, v) => { const x = vert ? u : v, y = vert ? v : u; S(D, x, y, 2); D.inner = D.inner.filter(q => q[0] !== x || q[1] !== y); return [x, y]; };
-  if (split) { const p = open(wall, c - r.int(3, 5)); D.doors.push({ x: p[0], y: p[1], v: vert, t: 'door', side: 1, room: 1 }); }
-  if (split === 2) { const p = open(wall + r.int(3, 5), c); D.doors.push({ x: p[0], y: p[1], v: !vert, t: 'door', side: 1, room: 2 }); }
+  if (split) { const p = open(wall, c - r.int(...gap)); D.doors.push({ x: p[0], y: p[1], v: vert, t: 'door', side: 1, room: 1 }); }
+  if (split === 2) { const p = open(wall + r.int(...gap), c); D.doors.push({ x: p[0], y: p[1], v: !vert, t: 'door', side: 1, room: 2 }); }
   for (const o of rooms) { const m = o.cells.reduce((a, q) => [a[0] + q[0], a[1] + q[1]], [0, 0]); o.cx = m[0] / o.cells.length + .5; o.cy = m[1] / o.cells.length + .5; }
   D.rooms = rooms;
   const a = rooms[0], b = rooms[rooms.length - 1], far = (o, s) => o.cells.filter(q => dist(q[0] + .5, q[1] + .5, c, c) < R - 1.6 && !near(D, q[0], q[1], 3)).sort((p, q) => s * (p[1] - q[1]))[0] || o.cells[0];
@@ -1582,13 +1585,13 @@ function layTower(D, r, level) {
 }
 
 function layField(D, r) {
-  D.w = 40; D.h = 28; D.cell = new Uint8Array(D.w * D.h).fill(1); D.field = true; const cx = 20, cy = 14;
+  [D.w, D.h] = bySize(D, [30, 22], [40, 28], [56, 38]); D.cell = new Uint8Array(D.w * D.h).fill(1); D.field = true; const cx = D.w / 2, cy = D.h / 2, sx = v => Math.round(v * D.w / 40), sy = v => Math.round(v * D.h / 28);
   if (D.kind === 'wreck') { const sea = r.range(.3, .5); for (let x = 0; x < D.w; x++) { const e = Math.round(D.h * (1 - sea * .7) + Math.sin(x / 6 + r() * .2) * 2); for (let y = e; y < D.h; y++) S(D, x, y, 3); } D.ship = { x: cx, y: cy + 1, a: r.range(-.4, .4) }; }
-  else if (r.chance(.6)) { let y = r.int(4, 23); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, 23); } }
+  else if (r.chance(.6)) { let y = r.int(4, D.h - 5); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, D.h - 5); } }
   if (D.kind === 'stones' || D.kind === 'portal') { const n = r.int(7, 11); for (let k = 0; k < n; k++) { const a = k / n * 6.283; D.items.push({ t: 'menhir', x: Math.round(cx + Math.cos(a) * 5.5), y: Math.round(cy + Math.sin(a) * 5.5) }); } D.items.push({ t: D.kind === 'portal' ? 'gateway' : 'altar', x: cx, y: cy }); }
   if (D.kind === 'camp') { D.items.push({ t: 'fire', x: cx, y: cy }); const n = r.int(4, 6); for (let k = 0; k < n; k++) { const a = k / n * 6.283 + r() * .3; D.items.push({ t: 'tent', x: Math.round(cx + Math.cos(a) * 6), y: Math.round(cy + Math.sin(a) * 5), big: k === 0 }); } }
-  for (let k = 0; k < 60; k++) { const x = r.int(0, D.w - 1), y = r.int(0, D.h - 1); if (dist(x, y, cx, cy) > 8 && G(D, x, y) === 1 && !near(D, x, y, 1.6)) D.items.push({ t: r.chance(.8) ? 'tree' : 'rubble', x, y }); }
-  const pts = [[5, cy], [cx, cy], [r.int(26, 34), r.int(4, 8)], [r.int(28, 35), r.int(18, 23)]].slice(0, r.int(3, 4));
+  for (let k = 0; k < bySize(D, 34, 60, 115); k++) { const x = r.int(0, D.w - 1), y = r.int(0, D.h - 1); if (dist(x, y, cx, cy) > 8 && G(D, x, y) === 1 && !near(D, x, y, 1.6)) D.items.push({ t: r.chance(.8) ? 'tree' : 'rubble', x, y }); }
+  const pts = [[sx(5), cy], [cx, cy], [sx(r.int(26, 34)), sy(r.int(4, 8))], [sx(r.int(28, 35)), sy(r.int(18, 23))], [sx(13), sy(5)], [sx(13), sy(23)]].slice(0, r.int(...bySize(D, [2, 3], [3, 4], [5, 6])));
   D.rooms = pts.map(p => ({ cx: p[0] + .5, cy: p[1] + 2, cells: [] })); for (let y = 1; y < D.h - 1; y++) for (let x = 1; x < D.w - 1; x++) { const o = D.rooms.find(q => dist(q.cx, q.cy, x, y) < 5.5); if (o && G(D, x, y) === 1) o.cells.push([x, y]); }
   // the centre is where the trouble is
   const c = D.rooms.splice(1, 1)[0]; D.rooms.push(c);
@@ -1608,10 +1611,15 @@ function furnish(D, r, kind) {
   D.items.forEach(i => { if (i.rot == null) i.rot = 0; i.v = r.int(0, 3); });
 }
 
+// spare names for the biggest maps
+const MORE_ROOMS = L('Side passage|Empty chamber|Long gallery|Low chamber|Old camp|Crossing|Sunken floor|Quiet corner|Blocked stair|Forgotten store');
+const MORE_AREAS = L('Old path|Thicket|Rocky rise|Quiet corner');
+
 function stock(D, doc, poi, r, kind) {
   const theme = doc.params.theme, t = THEMES[theme], party = doc.party || { level: 3, size: 4 }, hab = D.layout === 'cave' ? 'c' : D.layout === 'field' ? 'w' : 'u';
   // names and places come from the seed; only the numbers follow the party's level
   const field = D.layout === 'field', names = r.shuffle((ROOM_KINDS[field ? 'field' : kind] || ROOM_KINDS.dungeon).slice()).filter(n => field ? !/Approach|Centre/.test(n) : !(D.cave && /pool|flooded/i.test(n))), sights = r.shuffle((field ? FIELD_SIGHTS : ROOM_SIGHTS).slice()), prizes = { a: r.shuffle(TREASURE.slice()), b: r.shuffle(BOSS_TREASURE.slice()) };
+  if (D.rooms.length > names.length && D.size === 'large') names.push(...r.shuffle((field ? MORE_AREAS : MORE_ROOMS).slice()));
   const pool = t.mon.filter(m => m.h.includes(hab)), tier = clamp(Math.ceil(party.level / 4), 1, 5), last = D.level === D.depth - 1 || D.layout === 'field';
   const gold = () => Math.round(r.range(8, 30) * (1 + party.level * 1.4)) , monster = (tt, roll) => { for (let d = 0; d < 5; d++) { let c = pool.filter(m => m.t === clamp(tt - d, 1, 5)); const own = FOLK[kind] ? c.filter(m => FOLK[kind].test(m.n)) : []; if (own.length) c = own; if (c.length) return c[Math.floor(roll * c.length)]; } return pool[0]; };
   const loot = (list, k) => list[k % list.length].replace('{g}', gold()).replace('{G}', Math.round(gold() * 14 / 10) * 10).replace('{c}', t.coin);
@@ -1623,16 +1631,61 @@ function stock(D, doc, poi, r, kind) {
     o.sight = sights[k % sights.length]; o.foes = [];
     const roll = r(), r1 = r(), r2 = r(), trapRoll = r(), lootRoll = r(), trap = r.pick(field ? FIELD_TRAPS : TRAPS), dc = 10 + r.int(0, 3) + Math.floor(party.level / 4);
     if (boss) { const m = monster(Math.min(5, tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: 1 }); if (g !== m) o.foes.push({ n: g.n, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = 'Deadly'; }
-    else if (roll < .55 && !(k === 0 && roll > .25)) {
+    else if (roll < .55 * D.busy && !(k === 0 && roll > .25 * D.busy)) {
       const tt = clamp(tier + (r2 < .3 ? -1 : 0), 1, 5), m = monster(tt, r1), step = (party.level - (m.t - 1) * 4) / 4, n = clamp(Math.round(party.size * (.35 + .6 * step) * (.7 + r2 * .6)), 1, 8);
       o.foes.push({ n: m.n, c: n }); const load = n / party.size / (.35 + .6 * step); o.threat = load > 1.1 ? 'Hard' : load > .75 ? 'Fair' : 'Easy';
     }
-    if (trapRoll < .2 && k) { const c = spot(o); o.trap = `${trap} (notice ${dc}, avoid ${dc + 1})`; D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
+    if (trapRoll < Math.min(.6, .2 * D.busy) && k) { const c = spot(o); o.trap = `${trap} (notice ${dc}, avoid ${dc + 1})`; D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
     if (boss || lootRoll < .42) { const c = spot(o); o.loot = loot(boss ? prizes.b : prizes.a, k + D.level * 3); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); } else loot(prizes.a, k);
     if (o.foes.length) { const c = spot(o); o.mark = c; }
   });
 }
 const plural = (n, c) => c === 1 ? n : /swarm$|pack$|flock$|crew$/.test(n) ? n + 's' : /(s|x|ch|sh)$/.test(n) ? n + 'es' : /man$/.test(n) ? n.replace(/man$/, 'men') : /wolf$/.test(n) ? n.replace(/wolf$/, 'wolves') : /thief$/.test(n) ? n.replace(/f$/, 'ves') : n + 's';
+
+// ---------- how long a place takes to play, as 1-5 clocks ----------
+const LENGTHS = ['', 'A quick stop, about an hour', 'Half an evening, about 2 hours', 'A full evening, 3 to 4 hours', 'A long one, about 2 evenings', 'An expedition, 3 evenings or more'];
+const lengthCache = new Map();
+const lengthKey = (doc, poi) => [poi.seed, poi.reroll || 0, poi.kind, doc.params.theme, JSON.stringify(poi.plan || 0)].join();
+const lengthKnown = (doc, poi) => !!poi.clocks || lengthCache.has(lengthKey(doc, poi));
+function placeClocks(doc, poi) {
+  if (!PLACE_KINDS[poi.kind]) return 0;
+  if (poi.clocks) return poi.clocks;             // the storyteller's own estimate wins
+  const key = lengthKey(doc, poi);
+  if (!lengthCache.has(key)) {
+    // minutes at the table: looking around, fighting, and fiddling with traps
+    let min = 0, depth = 1;
+    for (let l = 0; l < depth; l++) {
+      const D = genDungeon(doc, poi, l); depth = D.depth;
+      for (const o of D.rooms) min += 5 + (o.foes.length ? (o.boss ? 45 : 25) : 0) + (o.trap ? 10 : 0);
+    }
+    lengthCache.set(key, min <= 75 ? 1 : min <= 150 ? 2 : min <= 270 ? 3 : min <= 480 ? 4 : 5);
+  }
+  return lengthCache.get(key);
+}
+
+// ---------- a new layout to order ----------
+const SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
+// Average rooms on a floor, used to guess which settings are worth trying first
+const AVG_ROOMS = { rooms: { small: 5.5, medium: 10.5, large: 18 }, cave: { small: 4.5, medium: 7.5, large: 12.5 }, tower: { small: 1.6, medium: 2.1, large: 3 }, field: { small: 2.5, medium: 3.5, large: 5.5 } };
+// want: { floors, clocks, size }, where 0 or '' means any. Floors and size are always met; the
+// length is met by choosing whatever was left open, then by having more or fewer fights and traps.
+// Returns the settings for the new layout and the length it really came to.
+function planLayout(doc, poi, want) {
+  const layout = PLACE_KINDS[poi.kind].layout, r = makeRng((Math.random() * 2e9) | 0), avg = AVG_ROOMS[layout];
+  const floors = layout === 'field' ? [1] : want.floors ? [want.floors] : want.clocks ? [1, 2, 3, 4, 5] : [0], sizes = want.size ? [want.size] : Object.keys(SIZES);
+  const aim = [0, 60, 112, 205, 365, 600][want.clocks || 0], tries = [];
+  for (const f of floors) for (const size of sizes) for (const busy of want.clocks ? [0, .35, .65, 1, 1.35, 1.8, 3] : [1]) {
+    const min = f * avg[size] * (5 + 25 * Math.min(1, .55 * busy) + 10 * Math.min(.6, .2 * busy)) + 25;
+    tries.push({ plan: { floors: f, size, busy, want }, score: want.clocks ? (want.clocks === 5 && min > aim ? .15 : 1) * Math.abs(Math.log(min / aim)) + Math.abs(busy - 1) * .3 + r() * .2 : r() });   // 5 clocks has no upper limit
+  }
+  tries.sort((a, b) => a.score - b.score);
+  let best = null; const stop = performance.now() + 1500;
+  for (let k = 0; k < 40 && (!best || performance.now() < stop); k++) {
+    const q = { ...poi, clocks: 0, plan: tries[k % Math.min(tries.length, 14)].plan, reroll: (poi.reroll || 0) + 1 + k }, n = placeClocks(doc, q), off = want.clocks ? Math.abs(n - want.clocks) : 0;
+    if (!best || off < best.off) best = { off, clocks: n, plan: q.plan, reroll: q.reroll }; if (!off) break;
+  }
+  return best;
+}
 
 // ---------- art: every drawing is a few wobbly ink strokes ----------
 const INKS = {
@@ -1707,9 +1760,19 @@ const ICONS = {
   custom: 'M12 2l3 7 7 .6-5.300 4.700L18.300 22 12 18l-6.300 4 1.600-7.700L2 9.600 9 9z', shop: 'M3 9l2-6h14l2 6z M5 9v12h14V9 M9 21v-7h6v7 M3 9c0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0',
   search: 'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14z M15 15l6 6', plus: 'M12 4v16 M4 12h16', minus: 'M4 12h16', save: 'M12 3v12 M7 10l5 5 5-5 M4 20h16', open: 'M3 20V5h6l2 3h10v12z M3 11h18', share: 'M12 15V3 M7 8l5-5 5 5 M5 12v9h14v-9', close: 'M5 5l14 14 M19 5L5 19', dice: 'M4 4h16v16H4z M8 8h.01 M16 8h.01 M12 12h.01 M8 16h.01 M16 16h.01', edit: 'M4 20l1-5L16 4l4 4L9 19z M13 7l4 4', trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 11v6 M14 11v6', move: 'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3', eye: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z', hide: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M4 20L20 4', undo: 'M8 5L3 10l5 5 M3 10h11a6 6 0 0 1 0 12h-3', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M2 12h20 M12 2c-6 6-6 14 0 20 M12 2c6 6 6 14 0 20', layers: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5', image: 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15.500 8h.01', sliders: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4', print: 'M6 9V3h12v6 M4 9h16v8h-3 M7 17H4V9 M7 14h10v7H7z', down: 'M6 9l6 6 6-6'
 };
+ICONS.clock = 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 6v6l4 3';
 const iconPath = {}; const icon2d = k => iconPath[k] || (iconPath[k] = new Path2D(ICONS[k] || ICONS.custom));
 const svg = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[k] || ICONS.custom}"/></svg>`;
 
+// a row of n small clocks centred on x
+function drawClocks(c, n, x, y, d = 11) {
+  const step = d + 2; c.save(); c.lineCap = c.lineJoin = 'round'; c.translate(x - (n * step - 2) / 2, y - d / 2);
+  for (let i = 0; i < n; i++) {
+    c.save(); c.translate(i * step, 0); c.scale(d / 24, d / 24); const p = icon2d('clock');
+    c.strokeStyle = INK.paper; c.lineWidth = 9; c.stroke(p); c.fillStyle = INK.paper; c.fill(p); c.strokeStyle = INK.ink; c.lineWidth = 2.8; c.stroke(p); c.restore();
+  }
+  c.restore();
+}
 function drawMarker(c, kind, x, y, sz, o = {}) {
   const town = isTown(kind); c.save(); c.translate(x, y); c.lineJoin = c.lineCap = 'round';
   if (town) {
@@ -2107,6 +2170,7 @@ class MapView {
     const minS = { capital: 0, city: .3, town: .62, village: 1.5 }, cand = [];
     for (const q of W.doc.pois) { if (hidden(q) && q.id !== this.sel) continue; const p = this.toScreen(q.x, q.y); if (!onScreen(p, 140)) continue; const T = TOWN_KINDS[q.kind], rank = q.id === this.sel ? -2 : q.user ? (T ? T.rank : 2.5) - .5 : T ? T.rank : 2.5; if (q.id !== this.sel && !q.user && s < (T ? minS[q.kind] : .95)) continue; cand.push({ q, p, T, rank }); }
     cand.sort((a, b) => a.rank - b.rank || a.q.seed - b.q.seed);
+    const clockT = performance.now();
     for (const { q, p, T } of cand) {
       const hot = q.id === this.sel || q.id === this.hover;
       if (T && T.r * s > 42) { // the town itself is drawn: only its name floats above it
@@ -2114,6 +2178,10 @@ class MapView {
       }
       const sz = T ? [30, 25, 21, 16][T.rank] : 21, fs = T ? [17, 15, 13.5, 12.5][T.rank] : 12.5, top = T ? sz * .72 : sz * 1.4, ib = [p[0] - sz / 2 - 1, p[1] - top, p[0] + sz / 2 + 1, p[1] + (T ? sz * .35 : 1)];
       if (!hot && !free(ib)) continue; const ly = T ? p[1] + sz * .3 + fs * .62 : p[1] + fs * .75, w = this.measure(g, q.name, fs, T && T.rank < 2 ? 700 : 600), lb = [p[0] - w / 2 - 3, ly - fs * .6, p[0] + w / 2 + 3, ly + fs * .6], wantName = hot || s > (T ? minS[q.kind] : 2.2); const nm = wantName && (hot || free(lb)); boxes.push(ib); if (nm) boxes.push(lb);
+      // how long it takes to play; measuring a new place takes a moment, so spread that over frames
+      let n = 0; if (PLACE_KINDS[q.kind]) { if (hot || lengthKnown(W.doc, q) || performance.now() - clockT < 8) n = placeClocks(W.doc, q); else this.dirty = true; }
+      const cy = nm ? ly + fs * .6 + 7 : p[1] + 9, cb = [p[0] - n * 6.5 - 1, cy - 7, p[0] + n * 6.5 + 1, cy + 7];
+      if (n && (hot || free(cb))) { boxes.push(cb); hits.push({ b: cb, poi: q }); jobs.push(() => drawClocks(g, n, p[0], cy)); }
       hits.push({ b: nm ? [Math.min(ib[0], lb[0]), ib[1], Math.max(ib[2], lb[2]), lb[3]] : ib, poi: q });
       jobs.push(() => { drawMarker(g, q.kind, p[0], p[1], hot ? sz * 1.2 : sz, { hot, secret: q.secret, ruined: q.ruined }); if (nm) this.text(g, q.name + (q.secret ? ' (secret)' : ''), p[0], ly, { size: fs, weight: T && T.rank < 2 ? 700 : 600, style: T ? '' : 'italic' }); });
     }
@@ -2197,7 +2265,7 @@ function busy(fn, msg) {
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
 
 // ---------- changes, undo, autosave ----------
-const edited = () => { const d = world.doc; return !!(d.touched || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.extraShops)); };
+const edited = () => { const d = world.doc; return !!(d.touched || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.extraShops)); };
 function change(fn, opt = {}) {
   undoStack.push(JSON.stringify(world.doc)); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false;
   fn(world.doc); if (!opt.soft) world.doc.touched = true; refreshWorld(world); if (!opt.light) map.invalidate(); map.dirty = true; stash();
@@ -2270,9 +2338,10 @@ function openTown(poi, shopId, still) {
   };
 }
 const visit = poi => map.flyTo(poi.x, poi.y, Math.min(map.w - map.inset[0] - map.inset[1], map.h - 90) / (TOWN_KINDS[poi.kind].r * 2.75));
+const clocksHtml = poi => { const n = placeClocks(world.doc, poi); return n ? `<p class="clocks" title="${LENGTHS[n]}"><span role="img" aria-label="Length ${n} of 5">${svg('clock', 17).repeat(n)}</span>${LENGTHS[n]}</p>` : ''; };
 function openPlace(poi) {
   const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && !(PLAYER && world.doc.noDungeons); select(poi);
-  const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}<p>${esc(poi.desc || f.desc)}</p>
+  const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
   ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${notesHtml(poi)}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
   if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
   e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); };
@@ -2302,21 +2371,22 @@ function placeForm(p, isNew) {
   const wet = isNew && shoreAt(world.T, p.x, p.y, .05) < 0;
   return `<h2>${isNew ? 'Add a place' : 'Edit place'}</h2><label>What is it?<select name="kind">${kindOptions(p.kind)}</select></label><label>Name<span class="row"><input name="name" value="${esc(p.name)}" required maxlength="80"><button type="button" class="btn icon" data-roll aria-label="Suggest another name" title="Suggest another name">${svg('dice')}</button></span></label>
   <label>Description<textarea name="desc" rows="3" placeholder="Leave empty to have one written for you">${esc(p.desc)}</textarea></label><label>Storyteller notes<textarea name="notes" rows="3" placeholder="Never included in player copies">${esc(p.notes)}</textarea></label>
+  <label class="place">How long to play<select name="clocks"><option value="0">Work it out from the encounter map</option>${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${p.clocks === n ? 'selected' : ''}>${n} of 5: ${LENGTHS[n]}</option>`).join('')}</select></label>
   <label class="check"><input type="checkbox" name="secret" ${p.secret ? 'checked' : ''}> Hide from players for now</label><label class="check town"><input type="checkbox" name="ruined" ${p.ruined ? 'checked' : ''}> In ruins</label>${isNew && !wet ? `<label class="check town"><input type="checkbox" name="road" checked> Build a road to the nearest town</label>` : ''}${wet ? '<p class="note">This spot is at sea.</p>' : ''}`;
 }
-function wireForm(d) { const k = $('[name=kind]', d), n = $('[name=name]', d), sync = () => $$('.town', d).forEach(e => e.hidden = !isTown(k.value)); let auto = n.value; sync(); k.onchange = () => { sync(); if (n.value === auto) n.value = auto = suggest(k.value); }; $('[data-roll]', d).onclick = () => n.value = auto = suggest(k.value); }
+function wireForm(d) { const k = $('[name=kind]', d), n = $('[name=name]', d), sync = () => { $$('.town', d).forEach(e => e.hidden = !isTown(k.value)); $('.place', d).hidden = !PLACE_KINDS[k.value]; }; let auto = n.value; sync(); k.onchange = () => { sync(); if (n.value === auto) n.value = auto = suggest(k.value); }; $('[data-roll]', d).onclick = () => n.value = auto = suggest(k.value); }
 function addPlace() {
   closeInfo(); pickSpot('Click the map where the new place should go', (x, y) => {
     if (!okSpot(x, y)) return false; const p = { x, y, kind: 'village', name: suggest('village'), desc: '', notes: '' };
     wireForm(dialog(placeForm(p, true) + dlgEnd('Add to map'), v => {
-      const q = { id: 'p' + world.doc.nextId++, kind: v.kind, x, y, name: v.name.trim() || 'Unnamed', desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, seed: (Math.random() * 2e9) | 0, user: true }; if (isTown(v.kind)) { q.ruined = !!v.ruined; q.port = nearWater(world.T, x, y, TOWN_KINDS[v.kind].r * .9); }
+      const q = { id: 'p' + world.doc.nextId++, kind: v.kind, x, y, name: v.name.trim() || 'Unnamed', desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, seed: (Math.random() * 2e9) | 0, user: true }; if (isTown(v.kind)) { q.ruined = !!v.ruined; q.port = nearWater(world.T, x, y, TOWN_KINDS[v.kind].r * .9); }
       let road = null; const near = isTown(v.kind) && v.road && nearestTown(world.doc, x, y);
       change(d => { d.pois.push(q); if (near) { world.roadEdges = null; road = layRoad(world, q, near, TOWN_KINDS[v.kind].rank < 2 ? 'road' : 'trail'); } }); openPoi(q); toast(near && !road ? `${q.name} added. No land route to ${near.name} for a road.` : `${q.name} is on the map`);
     }));
   });
 }
 function editPlace(p) {
-  wireForm(dialog(placeForm(p) + dlgEnd('Save changes'), v => { change(() => { Object.assign(p, { kind: v.kind, name: v.name.trim() || p.name, desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, ruined: isTown(v.kind) && !!v.ruined }); }); openPoi(p, true); }));
+  wireForm(dialog(placeForm(p) + dlgEnd('Save changes'), v => { change(() => { Object.assign(p, { kind: v.kind, name: v.name.trim() || p.name, desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, ruined: isTown(v.kind) && !!v.ruined }); }); openPoi(p, true); }));
 }
 function editShop(poi, s) {
   const isNew = !s, r = makeRng((Math.random() * 1e9) | 0), types = THEMES[world.doc.params.theme].allShops; s = s || randomShop(world.doc, null, r);
@@ -2338,9 +2408,9 @@ function openDungeon(poi, level = 0) {
   const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false), party = world.doc.party || { level: 3, size: 4 }; level = D.level;
   dun = { poi, D, gm, grid, level, x: 0, y: 0, s: 1, hot: -1 };
   const names = D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
-  el.innerHTML = `<header class="${D.depth > 3 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>
+  el.innerHTML = `<header class="${D.depth > 3 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
-  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label>${PLAYER ? '' : `<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
+  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label>${PLAYER ? '' : `<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
   <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party"><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div><ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.trap ? `<p><b>Trap:</b> ${esc(o.trap)}.</p>` : ''}${o.loot ? `<p><b>Treasure:</b> ${esc(o.loot)}.</p>` : ''}</li>`).join('')}</ol></aside>` : ''}</div>`;
   el.hidden = false; paintDungeon(); fitDungeon(); $('[data-d=close]', el).focus({ preventScroll: true });
 }
@@ -2348,11 +2418,22 @@ function paintDungeon() { dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.g
 function fitDungeon() { const st = $('#dun .stage'), c = $('canvas', st), d = devicePixelRatio || 1, r = st.getBoundingClientRect(); c.width = r.width * d; c.height = r.height * d; dun.d = d; dun.s = Math.min(r.width / dun.img.c.width, r.height / dun.img.c.height) * .97; dun.x = (r.width - dun.img.c.width * dun.s) / 2; dun.y = (r.height - dun.img.c.height * dun.s) / 2; dunDraw(); }
 function dunDraw() { const c = $('#dun canvas'), g = c.getContext('2d'), k = dun.d; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.setTransform(k * dun.s, 0, 0, k * dun.s, k * dun.x, k * dun.y); g.imageSmoothingQuality = 'high'; g.drawImage(dun.img.c, 0, 0); if (dun.hot >= 0) { const o = dun.D.rooms[dun.hot], P = dun.img.P; g.strokeStyle = INK.ink; g.lineWidth = 5; g.beginPath(); g.arc(o.cx * P + dun.img.pad, o.cy * P + dun.img.pad, P * .8, 0, 7); g.stroke(); } }
 function closeDungeon() { $('#dun').hidden = true; $('#dun').innerHTML = ''; map.c.focus({ preventScroll: true }); }
+function newLayout(p, done) {
+  const field = PLACE_KINDS[p.kind].layout === 'field', was = (p.plan && p.plan.want) || {}, opt = (v, label, sel) => `<option value="${v}" ${String(v) === String(sel || '') ? 'selected' : ''}>${label}</option>`;
+  dialog(`<h2>New layout</h2>${field ? '<p class="note">This place is outdoors, so it has a single floor.</p>' : `<label>Floors<select name="floors">${opt('', 'Any', was.floors)}${[1, 2, 3, 4, 5].map(n => opt(n, n, was.floors)).join('')}</select></label>`}
+  <label>How long to play<select name="clocks">${opt('', 'Any', was.clocks)}${[1, 2, 3, 4, 5].map(n => opt(n, `${n} of 5: ${LENGTHS[n]}`, was.clocks)).join('')}</select></label>
+  <label>${field ? 'Size' : 'Size of each floor'}<select name="size">${opt('', 'Any', was.size)}${Object.keys(SIZES).map(k => opt(k, SIZES[k], was.size)).join('')}</select></label>
+  <p class="note">This replaces the current map, monsters and treasure. Undo brings them back.</p>${dlgEnd('Draw new layout')}`, v => {
+    const want = { floors: +v.floors || 0, clocks: +v.clocks || 0, size: v.size || '' }, b = planLayout(world.doc, p, want);
+    change(() => { p.reroll = b.reroll; p.plan = b.plan; if (want.clocks) p.clocks = 0; }, { light: true }); openPlace(p); done();
+    if (b.off) toast(`The closest fit for those settings is ${b.clocks} of 5 clocks`);
+  });
+}
 function wireDungeon() {
   const el = $('#dun'); let drag = null; const redo = l => { const k = dun; openDungeon(k.poi, l); };
   el.addEventListener('click', e => {
     const b = e.target.closest('button'), li = e.target.closest('li[data-r]'); if (li) { dun.hot = +li.dataset.r; const o = dun.D.rooms[dun.hot], P = dun.img.P, r = $('.stage', el).getBoundingClientRect(); dun.s = Math.max(dun.s, .9); dun.x = r.width / 2 - (o.cx * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - (o.cy * P + dun.img.pad) * dun.s; mark(); dunDraw(); return; }
-    if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d; if (k === 'close') closeDungeon(); if (k === 'reroll') { const p = dun.poi; change(() => p.reroll = (p.reroll || 0) + 1, { light: true }); openPlace(p); redo(0); }
+    if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d; if (k === 'close') closeDungeon(); if (k === 'reroll') newLayout(dun.poi, () => redo(0));
     if (k === 'png') dun.img.c.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
   });
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
