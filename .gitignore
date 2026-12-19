@@ -1,0 +1,7 @@
+# Saved worlds and shared copies
+*.realm
+* (player map).html
+* (storyteller).html
+
+# Local Claude settings
+.claude/settings.local.json

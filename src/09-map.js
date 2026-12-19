@@ -1,0 +1,302 @@
+// ---------- map: tiles drawn on demand, labels and markers on top ----------
+const TILE = 384, S0 = .22, ZMAX = 15, SMAX = 5200;
+
+function renderTile(world, z, tx, ty, dpr) {
+  const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr);
+  const g = c.getContext('2d'), s = S0 * 2 ** z, T = world.T, ox = tx * TILE / s, oy = ty * TILE / s, span = TILE / s;
+  g.scale(dpr, dpr); g.fillStyle = INK.paper; g.fillRect(0, 0, TILE, TILE); g.lineCap = g.lineJoin = 'round';
+  if (ox > WW || oy > WH || ox + span < 0 || oy + span < 0) { g.fillStyle = INK.sea; g.fillRect(0, 0, TILE, TILE); return c; }
+  const X = x => (x - ox) * s, Y = y => (y - oy) * s;
+
+  // --- shoreline field on a 4px lattice with a margin for the ripple lines
+  const Q = 4, M = 7, n = TILE / Q + 1 + M * 2, F = new Float32Array(n * n); let anyW = false, anyL = false;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const wx = ox + (i - M) * Q / s, wy = oy + (j - M) * Q / s; const out = wx < 0 || wy < 0 || wx > WW || wy > WH; const v = out ? (world.doc.params.landmass === 'inland' ? sampleGrid(T.shore, wx, wy) : -.05) : shoreAt(T, wx, wy, 5 / s); F[j * n + i] = v; if (v < 0) anyW = true; else anyL = true; }
+  const iso = (A, lev, below, fn) => {          // marching squares on the visible part
+    for (let j = M; j < n - M - 1; j++) for (let i = M; i < n - M - 1; i++) {
+      const a = A[j * n + i] - lev, b = A[j * n + i + 1] - lev, d = A[(j + 1) * n + i] - lev, e = A[(j + 1) * n + i + 1] - lev;
+      const k = (a < 0 ? 1 : 0) | (b < 0 ? 2 : 0) | (e < 0 ? 4 : 0) | (d < 0 ? 8 : 0); if (k === 0 || (k === 15 && !below)) continue;
+      const x = (i - M) * Q, y = (j - M) * Q; if (k === 15) { below.rect(x, y, Q, Q); continue; }
+      const p = [[x, y, a], [x + Q, y, b], [x + Q, y + Q, e], [x, y + Q, d]], poly = [], cut = [];
+      for (let q = 0; q < 4; q++) { const u = p[q], v = p[(q + 1) % 4]; if (u[2] < 0) poly.push(u); if ((u[2] < 0) !== (v[2] < 0)) { const t = u[2] / (u[2] - v[2]), m = [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t]; poly.push(m); cut.push(m); } }
+      if (below) { poly.forEach((m, q) => q ? below.lineTo(m[0], m[1]) : below.moveTo(m[0], m[1])); below.closePath(); }
+      if (fn) for (let q = 0; q + 1 < cut.length; q += 2) fn(cut[q], cut[q + 1]);
+    }
+  };
+  const linesOf = (A, lev) => { const p = new Path2D(); iso(A, lev, null, (a, b) => { p.moveTo(a[0], a[1]); p.lineTo(b[0], b[1]); }); return p; };
+
+  // --- contour lines take over from mountain drawings when very close
+  if (s > 45 && anyL) {
+    const E = new Float32Array(n * n); let hi = 0;
+    for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) { const wx = ox + (i - M) * Q / s, wy = oy + (j - M) * Q / s; const b = sampleGrid(T.rel, wx, wy); let v = b; if (b > .3) v += (.16 * T.detail(wx / 3.1, wy / 3.1) + .08 * T.detail(wx / 1.4, wy / 1.4) + .035 * T.detail(wx / .6, wy / .6)) * Math.min(1, b); E[j * n + i] = F[j * n + i] < .002 ? 0 : v; if (v > hi) hi = v; }
+    g.strokeStyle = INK.ink; const a = smooth(45, 90, s) * .42, step = s > 400 ? .035 : .07;
+    for (let l = .5, k = 0; l < hi; l += step, k++) { g.globalAlpha = a * (k % 5 ? .6 : 1); g.lineWidth = k % 5 ? .7 : 1.3; g.stroke(linesOf(E, l)); } g.globalAlpha = 1;
+  }
+
+  const seg = (R, pad, fn) => {                  // visit runs of a polyline that touch this tile
+    const m = pad / s; if (R.box[0] > ox + span + m || R.box[2] < ox - m || R.box[1] > oy + span + m || R.box[3] < oy - m) return; let st = -1;
+    for (let k = 1; k <= R.x.length; k++) {
+      const vis = k < R.x.length && !(Math.max(R.x[k], R.x[k - 1]) < ox - m || Math.min(R.x[k], R.x[k - 1]) > ox + span + m || Math.max(R.y[k], R.y[k - 1]) < oy - m || Math.min(R.y[k], R.y[k - 1]) > oy + span + m);
+      if (vis && st < 0) st = k - 1; if (!vis && st >= 0) { fn(st, k - 1); st = -1; }
+    }
+  };
+  const curve = (R, a, b) => { g.beginPath(); g.moveTo(X(R.x[a]), Y(R.y[a])); for (let k = a + 1; k < b; k++) g.quadraticCurveTo(X(R.x[k]), Y(R.y[k]), X((R.x[k] + R.x[k + 1]) / 2), Y((R.y[k] + R.y[k + 1]) / 2)); g.lineTo(X(R.x[b]), Y(R.y[b])); };
+  // --- rivers: banks first, water after the sea so mouths stay open
+  const minFlow = s < .4 ? 3.2 : s < .9 ? 1.9 : s < 2 ? 1.2 : 0, rivers = T.rivers.filter(R => R.size > minFlow);
+  const rw = (R, k) => Math.max(R.w[k] * s, clamp((.35 + R.w[k] * 7) * (.75 + Math.log2(1 + s) * .28), .6, 4));
+  const riverPass = inner => { for (const R of rivers) seg(R, 20 + s * .4, (a, b) => { for (let k = a - a % 4; k < b; k += 4) { const e = k + 4, w = rw(R, Math.min(R.x.length - 1, k + 2)); if (inner) { if (w < 3) continue; g.lineWidth = w - 2.4; g.strokeStyle = INK.river; } else { g.lineWidth = w; g.strokeStyle = INK.ink; } curve(R, Math.max(0, k - 1), Math.min(R.x.length - 1, e)); g.stroke(); } }); };
+  if (anyL) riverPass(false);
+
+  // --- sea, ripples, coast
+  if (anyW) {
+    const sea = new Path2D(), D = new Float32Array(n * n).fill(1e3); g.fillStyle = INK.sea;
+    if (!anyL) g.fillRect(0, 0, TILE, TILE); else {
+      iso(F, 0, sea, null); g.fill(sea);
+      for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const q = j * n + i, v = F[q]; if (v >= 0) { D[q] = -2; continue; } for (const o of [1, -1, n, -n]) if (F[q + o] >= 0) D[q] = Math.min(D[q], Q * v / (v - F[q + o])); }
+      for (let q = n + 1; q < n * n - n - 1; q++) if (D[q] > 0) D[q] = Math.min(D[q], Math.max(0, D[q - 1]) + Q, Math.max(0, D[q - n]) + Q, Math.max(0, D[q - n - 1]) + Q * 1.41, Math.max(0, D[q - n + 1]) + Q * 1.41);
+      for (let q = n * n - n - 2; q > n; q--) if (D[q] > 0) D[q] = Math.min(D[q], Math.max(0, D[q + 1]) + Q, Math.max(0, D[q + n]) + Q, Math.max(0, D[q + n + 1]) + Q * 1.41, Math.max(0, D[q + n - 1]) + Q * 1.41);
+      g.strokeStyle = INK.ink; [[6, .5, .9], [11.5, .3, .8], [18, .16, .8]].forEach(q => { g.globalAlpha = q[1]; g.lineWidth = q[2]; g.stroke(linesOf(D, q[0])); }); g.globalAlpha = 1;
+      g.lineWidth = s < 1 ? 1.5 : 2; g.stroke(linesOf(F, 0));
+    }
+    // a few ships, serpents and wave marks at sea
+    const gp = 92, px = gp / s;
+    for (let j = Math.floor((oy - px) / px); j <= (oy + span + px) / px; j++) for (let i = Math.floor((ox - px) / px); i <= (ox + span + px) / px; i++) {
+      const h = hash01(z * 131 + 7, i, j), x = (i + .2 + .6 * hash01(z + 900, i, j)) * px, y = (j + .2 + .6 * hash01(z + 901, i, j)) * px; if (h > .62 || x < 0 || y < 0 || x > WW || y > WH) continue;
+      let deep = true; for (const o of [[0, 0], [26, 0], [-26, 0], [0, 22], [0, -26]]) if (shoreAt(T, x + o[0] / s, y + o[1] / s, 6 / s) > -.008) { deep = false; break; } if (!deep) continue;
+      const open = T.water[cellAt(x, y)] === 1, k = open && h < .035 && s < 60 ? 'ship' : open && h < .055 && s < 12 ? 'serpent' : open && h < .065 && s < 12 ? 'whirl' : 'wave'; g.globalAlpha = k === 'wave' ? .45 : .9; stamp(g, glyph(k, i & 3, k === 'wave' ? 15 : 30, dpr), X(x), Y(y)); g.globalAlpha = 1;
+    }
+  }
+  if (!anyL) { drawRoads(true); return c; }
+  riverPass(true);
+
+  // --- trees, hills, mountains: jittered grid, drawn back to front
+  const list = [], theme = world.doc.params.theme, old = world.doc.params.age > 62, tseed = T.seed ^ (z * 7919);
+  const towns = world.towns.filter(q => { const m = TOWN_KINDS[q.kind].r * 1.4 + 40 / s; return q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m; });
+  const built = (x, y) => towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s));
+  const scatter = (gp, pad, salt, fn) => { const st = gp / s, m = pad / s; for (let j = Math.floor((oy - m) / st); j <= (oy + span + m) / st; j++) for (let i = Math.floor((ox - m) / st); i <= (ox + span + m) / st; i++) { const x = (i + .5 + (hash01(salt, i, j) - .5) * .8) * st, y = (j + .5 + (hash01(salt + 1, i, j) - .5) * .8) * st; if (x < 0 || y < 0 || x >= WW || y >= WH) continue; fn(x, y, hash01(salt + 2, i, j), hash3(salt + 3, i, j)); } };
+  const fuzzy = (x, y, h) => cellAt(x + ((h & 255) / 255 - .5) * 7, y + (((h >> 8) & 255) / 255 - .5) * 7);
+  const land = (x, y, m) => shoreAt(T, x, y, 6 / s) > (m || .002);
+  const bankW = s < .9 ? .12 : s < 3 ? .06 : 0;
+  if (s < 70) {
+    const fade = 1 - smooth(48, 70, s), mg = Math.max(26, 3.2 * s), msalt = s > 26 / 3.2 ? T.seed + 50 : tseed + 50;
+    scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
+    const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || p > .62 || !land(x, y, .006) || built(x, y)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
+  }
+  const tg = Math.max(11.5, .02 * s), tz = clamp(tg * 1.22, 13, 130);
+  scatter(tg, tz * 1.4, (tg > 11.5 ? T.seed : tseed) + 70, (x, y, p, h) => {
+    const i = fuzzy(x, y, h), b = T.biome[i], r = T.relief[cellAt(x, y)]; if (T.water[i]) return; let k = null, sz = tz;
+    const trees = (TREE_GLYPHS[theme] || {})[b], v = h >>> 5;
+    if (r === 2 && s < 70 && p > .1) return; const thin = r ? .55 : 1;
+    if (b === B.FOREST) { if (p < .66 * thin) k = trees ? trees[v % trees.length] : v % 5 ? 'leafy' : 'conifer'; }
+    else if (b === B.TAIGA) { if (p < .6 * thin) k = 'conifer'; } else if (b === B.JUNGLE) { if (p < .78 * thin) k = v % 5 < 2 ? 'palm' : 'leafy'; }
+    else if (b === B.GRASS) { if (p < .022) k = 'leafy'; else if (p < .09) { k = 'tuft'; sz *= .7; } } else if (b === B.SAVANNA) { if (p < .05) k = v % 3 ? 'leafy' : 'palm'; else if (p < .16) { k = 'tuft'; sz *= .75; } }
+    else if (b === B.DESERT) { if (p < .085) { k = 'dune'; sz *= 1.5; } else if (p < .1) k = 'cactus'; } else if (b === B.SWAMP) { if (p < .24) k = 'reed'; else if (p < .33) k = v % 2 ? 'dead' : 'leafy'; }
+    else if (b === B.TUNDRA) { if (p < .06) { k = 'tuft'; sz *= .7; } else if (p < .075) k = 'rock'; } else if (b === B.SNOW) { if (p < .08) { k = 'drift'; sz *= 1.2; } else if (p < .09) k = 'ice'; }
+    else if (b === B.SPECIAL) { if (p < .36) { k = SPECIAL_GLYPHS[theme][v % 3]; if (p < .02) k = SPECIAL_GLYPHS[theme].at(-1); sz *= 1.12; } }
+    if (!k && r === 2 && s >= 70 && p > .95) k = 'rock';
+    if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) return; if (T.riverGap(x, y, bankW) < 5 / s) return;
+    list.push([y, k, v % 4, sz * (.85 + (h >>> 24) / 255 * .3), x, 1]);
+  });
+  list.sort((a, b) => a[0] - b[0]); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; stamp(g, glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
+
+  // --- borders, roads, towns
+  if (s < 120) { g.strokeStyle = INK.ink; for (const R of world.borders) seg(R, 30, (a, b) => { const w = clamp(1.5 + s * .25, 1.8, 3.4); g.globalAlpha = .8; g.setLineDash([.1, w * 2.6]); g.lineWidth = w; g.lineDashOffset = R.d[a] * s; curve(R, a, b); g.stroke(); }); g.setLineDash([]); g.globalAlpha = 1; }
+  drawRoads(false);
+  for (const q of towns) if (TOWN_KINDS[q.kind].r * s > 16) drawCity(g, world, q, X(q.x), Y(q.y), s, dpr);
+  return c;
+
+  function drawRoads(seaOnly) {
+    if (s < .34) return;
+    for (const pass of s > 14 ? [0, 1] : [0]) for (const R of world.roads) {
+      const sea = R.k === 'sea'; if ((seaOnly && !sea) || (R.k === 'trail' && s < .75)) continue; if (sea && pass) continue;
+      seg(R, 30, (a0, b0) => {
+        // leave the last stretch into a town to the town itself
+        const near = s > 12 ? world.towns.filter(q => q.x > ox - 3 && q.x < ox + span + 3 && q.y > oy - 3 && q.y < oy + span + 3) : []; let st = -1; const put = (a, b) => {
+          if (sea) { g.strokeStyle = INK.ink; g.globalAlpha = .5; g.lineWidth = 1.2; g.setLineDash([2, 6]); g.lineDashOffset = R.d[a] * s; curve(R, a, b); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; return; }
+          const major = R.k === 'road';
+          if (s > 14) { const w = Math.max(major ? 4.6 : 3.2, (major ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; curve(R, a, b); g.stroke(); }
+          else { g.strokeStyle = INK.paper; g.lineWidth = 4; curve(R, a, b); g.globalAlpha = .7; g.stroke(); g.globalAlpha = 1; g.strokeStyle = INK.ink; g.lineWidth = major ? 1.7 : 1.1; g.setLineDash(major ? [7, 4] : [3, 4]); g.lineDashOffset = R.d[a] * s; curve(R, a, b); g.stroke(); g.setLineDash([]); }
+        };
+        if (!near.length || sea) return put(a0, b0);
+        for (let k = a0; k <= b0 + 1; k++) { const hid = k > b0 || near.some(q => dist(R.x[k], R.y[k], q.x, q.y) < TOWN_KINDS[q.kind].r * 1.3); if (!hid && st < 0) st = k; if (hid && st >= 0) { cutTo(R, st, k - 1, near, put); st = -1; } }
+      });
+    }
+  }
+  function cutTo(R, a, b, near, put) {           // extend the run exactly to the town's ring
+    const P = { x: [], y: [], d: [] }, push = (x, y, d) => { P.x.push(x); P.y.push(y); P.d.push(d); };
+    const meet = (i, o) => { if (o < 0 || o >= R.x.length) return; for (const q of near) { const r = TOWN_KINDS[q.kind].r * 1.3, u = dist(R.x[i], R.y[i], q.x, q.y), v = dist(R.x[o], R.y[o], q.x, q.y); if (v < r && u >= r) { const t = (r - u) / (v - u); push(lerp(R.x[i], R.x[o], t), lerp(R.y[i], R.y[o], t), lerp(R.d[i], R.d[o], t)); return; } } };
+    meet(a, a - 1); for (let k = a; k <= b; k++) push(R.x[k], R.y[k], R.d[k]); meet(b, b + 1);
+    if (P.x.length > 1) { const keep = [R.x, R.y, R.d]; R.x = P.x; R.y = P.y; R.d = P.d; put(0, P.x.length - 1); [R.x, R.y, R.d] = keep; }
+  }
+}
+
+function drawCity(g, world, poi, cx, cy, s, dpr) {
+  const C = getCity(world, poi), reach = C.R * 2.4 * s; if (cx + reach < 0 || cy + reach < 0 || cx - reach > TILE || cy - reach > TILE) return;
+  const poly = p => { g.beginPath(); p.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.closePath(); };
+  const vis = (m, r) => { const x = cx + m[0] * s, y = cy + m[1] * s; return x > -r && y > -r && x < TILE + r && y < TILE + r; };
+  const ruined = poi.ruined, theme = world.doc.params.theme; g.save(); g.lineJoin = 'round'; g.strokeStyle = INK.ink;
+  // fields
+  for (const f of C.farms) { const m = polyMid(f.p); if (!vis(m, .6 * s)) continue; poly(f.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = s > 120 ? 1.2 : .8; g.globalAlpha = .75; g.stroke(); if (f.t && s > 34 && !ruined) { g.save(); g.clip(); g.globalAlpha = .42; g.lineWidth = .9; const st = Math.max(5, .011 * s), L2 = .42 * s * Math.max(1, C.R), ca = Math.cos(f.a), sa = Math.sin(f.a), mx = cx + m[0] * s, my = cy + m[1] * s; if (f.t === 2) g.setLineDash([2, 4]); g.beginPath(); const lim = Math.min(L2, 2600); for (let o = -lim; o < lim; o += st) { const px = mx - sa * o, py = my + ca * o; if (Math.abs((TILE / 2 - px) * -sa + (TILE / 2 - py) * ca) > TILE) continue; g.moveTo(px - ca * lim, py - sa * lim); g.lineTo(px + ca * lim, py + sa * lim); } g.stroke(); g.setLineDash([]); g.restore(); } g.globalAlpha = 1; }
+  // approach roads
+  const ways = C.walled ? C.approach : C.approach.concat(C.mains.map(m => ({ pts: m, k: 'trail' })));
+  for (const pass of [0, 1]) for (const a of ways) { g.lineCap = pass ? 'round' : 'butt'; const w = Math.max(a.k === 'road' ? 4.6 : 3.2, (a.k === 'road' ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; g.beginPath(); a.pts.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); }
+  g.strokeStyle = INK.ink;
+  for (const b of C.bridges) { const w = Math.max(3, .024 * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
+  g.strokeStyle = INK.ink; g.lineCap = 'round';
+  // piers and moored ships
+  if (s > 60) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
+    if (p.ship && s > 160) { const a = Math.atan2(p.y2 - p.y, p.x2 - p.x), l = .026 * s; g.save(); g.translate(cx + lerp(p.x, p.x2, .62) * s - Math.sin(a) * .017 * s * p.ship, cy + lerp(p.y, p.y2, .62) * s + Math.cos(a) * .017 * s * p.ship); g.rotate(a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(-l, -l * .3); g.quadraticCurveTo(l * .3, -l * .42, l, 0); g.quadraticCurveTo(l * .3, l * .42, -l, l * .3); g.closePath(); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.beginPath(); g.moveTo(-l * .1, -l * .3); g.lineTo(-l * .1, l * .3); g.moveTo(l * .4, -l * .2); g.lineTo(l * .4, l * .2); g.stroke(); g.restore(); } }
+  // parks
+  for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && inPoly(p, x, y)) stamp(g, glyph(theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : 'leafy', (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
+  // houses: solid blocks from afar, roofs close up
+  const far = s < 260, batch = new Path2D(); g.lineWidth = clamp(s / 420, .7, 2);
+  for (const b of C.buildings) {
+    if (!vis(b.m, .05 * s)) continue;
+    if (ruined && b.t < .4) { if (s > 200) { g.globalAlpha = .5; g.setLineDash([3, 4]); poly(b.p); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; } continue; }
+    if (far) { b.p.forEach((q, i) => i ? batch.lineTo(cx + q[0] * s, cy + q[1] * s) : batch.moveTo(cx + q[0] * s, cy + q[1] * s)); batch.closePath(); continue; }
+    if (s > 420) { const o = .0022 * s; g.fillStyle = INK.ink; g.beginPath(); b.p.forEach((q, i) => i ? g.lineTo(cx + q[0] * s + o, cy + q[1] * s + o) : g.moveTo(cx + q[0] * s + o, cy + q[1] * s + o)); g.closePath(); g.globalAlpha = .85; g.fill(); g.globalAlpha = 1; }
+    poly(b.p); g.fillStyle = b.shop ? INK.sea : INK.paper; g.fill(); g.lineWidth = clamp(s / (b.shop ? 300 : 420), .7, 3); g.stroke(); if (ruined) { g.lineWidth *= .7; g.beginPath(); g.moveTo(cx + b.p[0][0] * s, cy + b.p[0][1] * s); g.lineTo(cx + b.m[0] * s, cy + b.m[1] * s); g.lineTo(cx + b.p[2][0] * s, cy + b.p[2][1] * s); g.stroke(); continue; }
+    roof(b);
+    if (b.deco && s > 500) { const k = { steam: 'stack', magi: 'shard', norse: null, dark: null }[theme]; if (k) stamp(g, glyph(k, 1, clamp(.018 * s, 10, 70), dpr), cx + b.m[0] * s, cy + (b.m[1] + .004) * s); }
+  }
+  if (far) { g.fillStyle = INK.ink; g.globalAlpha = ruined ? .45 : .88; g.fill(batch); g.globalAlpha = 1; }
+  // temple, castle, square
+  if (C.temple && vis(C.temple.m, .3 * s)) { poly(C.temple.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 160, 1.4, 4); g.stroke(); if (s > 200) { const q = C.temple.p, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], l = (a, b) => { g.moveTo(cx + a[0] * s, cy + a[1] * s); g.lineTo(cx + b[0] * s, cy + b[1] * s); }; g.lineWidth = 1.2; g.beginPath(); l(mid(q[0], q[1]), mid(q[6], q[7])); l(mid(q[3], q[4]), mid(q[9], q[10])); g.stroke(); } }
+  if (C.castle && vis(C.castle.m, .5 * s)) {
+    const K = C.castle; poly(K.wall); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(.009 * s, 2, 12); g.stroke(); if (s > 250) { g.strokeStyle = INK.paper; g.lineWidth *= .4; g.stroke(); g.strokeStyle = INK.ink; }
+    for (const q of K.wall) tower(q, .013); poly(K.keep); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 130, 1.5, 5); g.stroke(); if (s > 200) { g.lineWidth = 1.2; g.beginPath(); const m = polyMid(K.keep); for (const q of K.keep) { g.moveTo(cx + m[0] * s, cy + m[1] * s); g.lineTo(cx + q[0] * s, cy + q[1] * s); } g.stroke(); } for (const q of K.keep) tower(q, .009);
+  }
+  if (C.fountain && s > 160) { const m = C.fountain, r = clamp(.011 * s, 3, 60), x = cx + m[0] * s, y = cy + m[1] * s; g.lineWidth = 1.6; for (const k of [1, .68, .22]) { g.beginPath(); g.arc(x, y, r * k, 0, 7); g.fillStyle = k === .68 ? INK.sea : INK.paper; g.fill(); g.stroke(); } if (s > 500 && poi.kind !== 'village') for (let k = 0; k < 9; k++) { const a = k * .7 + 1, d = .032 + hash01(poi.seed, k, 1) * .012, px = m[0] + Math.cos(a) * d, py = m[1] + Math.sin(a) * d; if (!inPoly(C.plaza, px, py)) continue; const w = .009 * s; g.lineWidth = 1.2; g.save(); g.translate(cx + px * s, cy + py * s); g.rotate(a); g.fillStyle = INK.paper; g.fillRect(-w / 2, -w / 2, w, w); g.strokeRect(-w / 2, -w / 2, w, w); g.beginPath(); for (let i = -1; i <= 1; i++) { g.moveTo(i * w * .25, -w / 2); g.lineTo(i * w * .25, w / 2); } g.stroke(); g.restore(); } }
+  // wall, towers, gates
+  if (C.walled) {
+    const w = clamp(.011 * s, 1.8, 16), p = new Path2D(); for (const q of C.wall) { p.moveTo(cx + q[0] * s, cy + q[1] * s); p.lineTo(cx + q[2] * s, cy + q[3] * s); }
+    g.lineCap = 'round'; g.lineWidth = w; if (ruined) g.setLineDash([w * 2.5, w * 2]); g.stroke(p); if (w > 5) { g.strokeStyle = INK.paper; g.lineWidth = w * .45; g.stroke(p); g.strokeStyle = INK.ink; } g.setLineDash([]);
+    for (const q of C.towers) tower(q, .012);
+    for (const q of C.gates) { const a = Math.atan2(q[1], q[0]), k = Math.max(5, .034 * s); g.save(); g.translate(cx + q[0] * s, cy + q[1] * s); g.rotate(a); g.fillStyle = INK.paper; g.fillRect(-k * .42, -k * .34, k * .84, k * .68); g.lineWidth = clamp(s / 200, 1.2, 4); for (const y of [-.5, .5]) { g.beginPath(); g.arc(0, y * k, k * .3, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore(); }
+  }
+  g.restore();
+  function tower(q, r) { const k = Math.max(2.2, r * s); g.beginPath(); g.arc(cx + q[0] * s, cy + q[1] * s, k, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 200, 1.2, 4); g.stroke(); }
+  function roof(b) {
+    const p = b.p, pt = (q) => [cx + q[0] * s, cy + q[1] * s]; g.lineWidth = clamp(s / 800, .6, 1.4); g.beginPath();
+    if (p.length !== 4) { const m = pt(b.m); for (const q of p) { const z = pt(q); g.moveTo(m[0], m[1]); g.lineTo(z[0], z[1]); } g.stroke(); return; }
+    const o = dist(p[0][0], p[0][1], p[1][0], p[1][1]) > dist(p[1][0], p[1][1], p[2][0], p[2][1]) ? 0 : 1, A = p[o], Bq = p[(o + 1) % 4], E = p[(o + 2) % 4], F = p[(o + 3) % 4], l = (a, c, t) => [lerp(a[0], c[0], t), lerp(a[1], c[1], t)];
+    const m1 = l(A, F, .5), m2 = l(Bq, E, .5), hip = b.t > .5 ? .22 : 0, r1 = pt(l(m1, m2, hip)), r2 = pt(l(m1, m2, 1 - hip)); g.moveTo(r1[0], r1[1]); g.lineTo(r2[0], r2[1]);
+    if (hip) for (const q of [[A, r1], [F, r1], [Bq, r2], [E, r2]]) { const z = pt(q[0]); g.moveTo(z[0], z[1]); g.lineTo(q[1][0], q[1][1]); } g.stroke();
+    if (s > 560) { g.globalAlpha = .55; g.beginPath(); const n = Math.round(clamp(dist(A[0], A[1], Bq[0], Bq[1]) * s / 5, 3, 16)); for (let k = 1; k < n; k++) { const t = k / n, a = pt(l(F, E, t)), c = pt(l(m1, m2, clamp(t, hip, 1 - hip))); g.moveTo(a[0], a[1]); g.lineTo(lerp(a[0], c[0], .8), lerp(a[1], c[1], .8)); } g.stroke(); g.globalAlpha = 1; }
+  }
+}
+
+// ---------- the view ----------
+class MapView {
+  constructor(el) {
+    this.el = el; this.c = document.createElement('canvas'); this.c.className = 'map'; this.c.tabIndex = 0; this.c.setAttribute('aria-label', 'World map. Drag to move, scroll to zoom, arrow keys to pan, plus and minus to zoom.'); el.appendChild(this.c); this.g = this.c.getContext('2d');
+    this.x = WW / 2; this.y = WH / 2; this.s = .4; this.tiles = new Map(); this.ver = 0; this.hits = []; this.sel = null; this.hover = null; this.show = { towns: true, places: true, labels: true, realms: true }; this.mode = null; this.on = {};
+    this.bind(); new ResizeObserver(() => this.resize()).observe(el); this.resize(); this.loop = this.loop.bind(this); requestAnimationFrame(this.loop);
+  }
+  setWorld(w, keepView) { this.world = w; this.sel = null; this.invalidate(true); if (!keepView) this.home(); this.dirty = true; }
+  invalidate(hard) { this.ver++; if (hard) this.tiles.clear(); this.dirty = true; }
+  resize() { const r = this.el.getBoundingClientRect(); this.w = Math.max(50, r.width); this.h = Math.max(50, r.height); this.dpr = clamp(Math.round((window.devicePixelRatio || 1) * 4) / 4, 1, 2); this.c.width = this.w * this.dpr; this.c.height = this.h * this.dpr; this.dirty = true; if (this.autoHome) this.home(); }
+  get smin() { const [l, r] = this.inset; return Math.min((this.w - l - r) / WW, this.h / WH) * .75; }
+  get inset() { return this.pad ? this.pad() : [0, 0]; }  // panels covering left and right edges
+  home() { const [l, r] = this.inset; const w = this.w - l - r; this.s = Math.min(w / WW, (this.h - 96) / WH) * .97; this.x = WW / 2 - (l - r) / 2 / this.s; this.y = WH / 2 - 26 / this.s; this.anim = null; this.dirty = true; this.autoHome = true; }
+  toScreen(x, y) { return [(x - this.x) * this.s + this.w / 2, (y - this.y) * this.s + this.h / 2]; }
+  toWorld(px, py) { return [(px - this.w / 2) / this.s + this.x, (py - this.h / 2) / this.s + this.y]; }
+  limit() { this.s = clamp(this.s, this.smin, SMAX); const mx = this.w * .55 / this.s, my = this.h * .4 / this.s; this.x = clamp(this.x, Math.min(WW / 2, -mx + this.w / 2 / this.s), Math.max(WW / 2, WW + mx - this.w / 2 / this.s)); this.y = clamp(this.y, Math.min(WH / 2, -my + this.h / 2 / this.s), Math.max(WH / 2, WH + my - this.h / 2 / this.s)); }
+  zoomAt(px, py, f) { const b = this.zoomTo ? this.zoomTo.s : this.s; this.autoHome = false; this.anim = null; this.zoomTo = { s: clamp(b * f, this.smin, SMAX), px, py }; }
+  flyTo(x, y, s) {
+    this.autoHome = false; this.zoomTo = null; const [l, r] = this.inset; s = clamp(s, this.smin, SMAX); x -= (l - r) / 2 / s;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.x = x; this.y = y; this.s = s; this.dirty = true; return; }
+    // van Wijk & Nuij smooth zooming: pull back, glide across, dive in
+    const d = dist(x, y, this.x, this.y), w0 = this.w / this.s, w1 = this.w / s, q = 1.35, A = { x0: this.x, y0: this.y, x1: x, y1: y, s1: s, w0, t: 0 };
+    if (d < w0 * 1e-4 + 1e-9) { A.S = Math.abs(Math.log(w1 / w0)) / q || .01; const dir = w1 > w0 ? 1 : -1; A.at = v => [0, w0 * Math.exp(dir * q * v)]; }
+    else {
+      const b0 = (w1 * w1 - w0 * w0 + q ** 4 * d * d) / (2 * w0 * q * q * d), b1 = (w1 * w1 - w0 * w0 - q ** 4 * d * d) / (2 * w1 * q * q * d), r0 = -Math.asinh(b0), r1 = -Math.asinh(b1);
+      A.S = (r1 - r0) / q; A.at = v => [(w0 / (q * q) * (Math.cosh(r0) * Math.tanh(q * v + r0) - Math.sinh(r0))) / d, w0 * Math.cosh(r0) / Math.cosh(q * v + r0)];
+    }
+    A.T = clamp(A.S * .26, .35, 2.6); this.anim = A;
+  }
+  bind() {
+    const c = this.c, pts = new Map(); let moved = 0, last = null, pinch = 0;
+    const pos = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    c.addEventListener('pointerdown', e => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; last = pos(e); this.vel = null; this.anim = null; this.zoomTo = null; pinch = 0; });
+    c.addEventListener('pointermove', e => {
+      const p = pos(e); if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; return; } pts.set(e.pointerId, p);
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); this.x = w[0] - (m[0] - this.w / 2) / this.s; this.y = w[1] - (m[1] - this.h / 2) / this.s; } pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
+      const dx = p[0] - last[0], dy = p[1] - last[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 4) { this.x -= dx / this.s; this.y -= dy / this.s; this.vel = [dx, dy, performance.now()]; this.autoHome = false; c.classList.add('drag'); this.dirty = true; } last = p;
+    });
+    const up = e => { if (!pts.delete(e.pointerId)) return; c.classList.remove('drag'); pinch = 0; if (pts.size) { last = [...pts.values()][0]; return; } if (e.type === 'pointerup' && moved <= 4) { this.vel = null; this.click(pos(e)); } else if (this.vel && performance.now() - this.vel[2] > 60) this.vel = null; };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('pointerleave', () => { this.mouse = null; this.hover = null; this.dirty = true; });
+    c.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e); this.zoomAt(p[0], p[1], Math.exp(-clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * .0026)); }, { passive: false });
+    c.addEventListener('dblclick', e => { const p = pos(e); if (!this.mode && !this.hitAt(p)) this.zoomAt(p[0], p[1], 2.4); });
+    c.addEventListener('keydown', e => { const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (k) { this.autoHome = false; this.x += k[0] * 90 / this.s; this.y += k[1] * 90 / this.s; this.dirty = true; e.preventDefault(); } else if (e.key === '+' || e.key === '=') this.zoomAt(this.w / 2, this.h / 2, 1.6); else if (e.key === '-') this.zoomAt(this.w / 2, this.h / 2, 1 / 1.6); else if (e.key === '0') this.home(); });
+  }
+  hitAt(p) { for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (p[0] >= h.b[0] && p[0] <= h.b[2] && p[1] >= h.b[1] && p[1] <= h.b[3]) return h; } return null; }
+  click(p) { const w = this.toWorld(p[0], p[1]); if (this.mode) { this.on.place && this.on.place(w[0], w[1]); return; } const h = this.hitAt(p) || this.houseAt(w); this.on.pick && this.on.pick(h); }
+  houseAt(w) { if (this.s < 260) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const b of C.buildings) if (b.shop && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, shop: b.shop }; } return null; }
+
+  loop(now) {
+    requestAnimationFrame(this.loop); const dt = Math.min(.05, (now - (this.t0 || now)) / 1000); this.t0 = now; if (!this.world) return;
+    if (this.anim) {
+      const a = this.anim; a.t = Math.min(1, a.t + dt / a.T); const [u, w] = a.at(a.S * smooth(0, 1, a.t)); this.s = this.w / w; this.x = lerp(a.x0, a.x1, u); this.y = lerp(a.y0, a.y1, u);
+      if (a.t >= 1) { this.x = a.x1; this.y = a.y1; this.s = a.s1; this.anim = null; } this.dirty = true;
+    }
+    if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } this.x = w[0] - (z.px - this.w / 2) / this.s; this.y = w[1] - (z.py - this.h / 2) / this.s; this.dirty = true; }
+    if (this.vel && !this.c.classList.contains('drag')) { this.x -= this.vel[0] / this.s; this.y -= this.vel[1] / this.s; const f = Math.exp(-dt * 7); this.vel[0] *= f; this.vel[1] *= f; if (Math.abs(this.vel[0]) + Math.abs(this.vel[1]) < .4) this.vel = null; this.dirty = true; }
+    if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode ? 'crosshair' : h && (h.poi || (h.label && !this.viewer)) ? 'pointer' : ''; }
+    if (this.dirty || this.pending) this.draw();
+  }
+  draw() {
+    this.dirty = false; this.limit(); const g = this.g, d = this.dpr, s = this.s; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, this.w, this.h);
+    const z = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), ts = S0 * 2 ** z, k = s / ts, size = TILE * k, [lx, ly] = this.toWorld(0, 0), x0 = Math.floor(lx * ts / TILE), y0 = Math.floor(ly * ts / TILE), x1 = Math.floor((lx + this.w / s) * ts / TILE), y1 = Math.floor((ly + this.h / s) * ts / TILE);
+    const need = []; this.tick = (this.tick || 0) + 1; g.imageSmoothingQuality = 'high';
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const key = z + '/' + x + '/' + y, t = this.tiles.get(key), a = this.toScreen(x * TILE / ts, y * TILE / ts), px = Math.round(a[0] * d) / d, py = Math.round(a[1] * d) / d, qx = Math.round((a[0] + size) * d) / d, qy = Math.round((a[1] + size) * d) / d;
+      if (!t || t.ver !== this.ver) need.push([dist(a[0] + size / 2, a[1] + size / 2, this.w / 2, this.h / 2), x, y, key]);
+      if (t) { t.used = this.tick; g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
+      let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = this.tiles.get((z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = this.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
+      for (let j = 0; j < 4; j++) { const p = this.tiles.get((z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = this.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
+    }
+    need.sort((a, b) => a[0] - b[0]); const t0 = performance.now(); for (const q of need) { this.tiles.set(q[3], { c: renderTile(this.world, z, q[1], q[2], d), ver: this.ver, used: this.tick, z }); if (performance.now() - t0 > 14) break; } this.pending = need.length > 0;
+    if (this.tiles.size > 170) { const old = [...this.tiles].filter(t => t[1].z > 1 && t[1].used < this.tick).sort((a, b) => a[1].used - b[1].used).slice(0, this.tiles.size - 140); old.forEach(t => this.tiles.delete(t[0])); }
+    this.overlay(g);
+  }
+  // text with a paper-coloured halo
+  text(g, str, x, y, o) { g.font = `${o.style || ''} ${o.weight || 600} ${o.size}px ${SERIF}`; g.textAlign = o.align || 'center'; g.textBaseline = 'middle'; if ('letterSpacing' in g) g.letterSpacing = (o.space || 0) + 'px'; g.lineJoin = 'round'; g.globalAlpha = o.alpha || 1; g.strokeStyle = o.halo || INK.paper; g.lineWidth = o.hw || 4; g.strokeText(str, x, y); g.fillStyle = o.color || INK.ink; g.fillText(str, x, y); g.globalAlpha = 1; if ('letterSpacing' in g) g.letterSpacing = '0px'; }
+  overlay(g) {
+    const W = this.world, s = this.s, boxes = [], hits = []; const free = b => { for (const q of boxes) if (b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) return false; return true; };
+    const onScreen = (p, m) => p[0] > -m && p[1] > -m && p[0] < this.w + m && p[1] < this.h + m; const jobs = [];
+    const hidden = q => (isTown(q.kind) ? !this.show.towns : !this.show.places);
+    // the edge of the paper
+    { const a = this.toScreen(0, 0), b = this.toScreen(WW, WH), c = v => clamp(v, -20, 1e4); if (a[0] > 0 || a[1] > 0 || b[0] < this.w || b[1] < this.h) {
+      g.fillStyle = INK.sea; const x0 = c(a[0]), y0 = c(a[1]), x1 = c(b[0]), y1 = c(b[1]); g.fillRect(0, 0, this.w, y0); g.fillRect(0, y1, this.w, this.h); g.fillRect(0, 0, x0, this.h); g.fillRect(x1, 0, this.w, this.h);
+      g.strokeStyle = INK.ink; g.lineJoin = 'miter'; g.lineWidth = 3; g.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10); g.lineWidth = 1; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.lineJoin = 'round'; } }
+    // markers, most important first
+    const minS = { capital: 0, city: .3, town: .62, village: 1.5 }, cand = [];
+    for (const q of W.doc.pois) { if (hidden(q) && q.id !== this.sel) continue; const p = this.toScreen(q.x, q.y); if (!onScreen(p, 140)) continue; const T = TOWN_KINDS[q.kind], rank = q.id === this.sel ? -2 : q.user ? (T ? T.rank : 2.5) - .5 : T ? T.rank : 2.5; if (q.id !== this.sel && !q.user && s < (T ? minS[q.kind] : .95)) continue; cand.push({ q, p, T, rank }); }
+    cand.sort((a, b) => a.rank - b.rank || a.q.seed - b.q.seed);
+    for (const { q, p, T } of cand) {
+      const hot = q.id === this.sel || q.id === this.hover;
+      if (T && T.r * s > 42) { // the town itself is drawn: only its name floats above it
+        const R = T.r * s, fs = clamp(13 + R * .03, 15, 30), y = p[1] - R * 1.12 - fs * .8, w = this.measure(g, q.name, fs, 700) + 8; if (R > this.h * 1.1) continue; const b = [p[0] - w / 2, y - fs * .7, p[0] + w / 2, y + fs * .7]; boxes.push(b); hits.push({ b, poi: q }); jobs.push(() => { this.text(g, q.name, p[0], y, { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); continue;
+      }
+      const sz = T ? [30, 25, 21, 16][T.rank] : 21, fs = T ? [17, 15, 13.5, 12.5][T.rank] : 12.5, top = T ? sz * .72 : sz * 1.4, ib = [p[0] - sz / 2 - 1, p[1] - top, p[0] + sz / 2 + 1, p[1] + (T ? sz * .35 : 1)];
+      if (!hot && !free(ib)) continue; const ly = T ? p[1] + sz * .3 + fs * .62 : p[1] + fs * .75, w = this.measure(g, q.name, fs, T && T.rank < 2 ? 700 : 600), lb = [p[0] - w / 2 - 3, ly - fs * .6, p[0] + w / 2 + 3, ly + fs * .6], wantName = hot || s > (T ? minS[q.kind] : 2.2); const nm = wantName && (hot || free(lb)); boxes.push(ib); if (nm) boxes.push(lb);
+      hits.push({ b: nm ? [Math.min(ib[0], lb[0]), ib[1], Math.max(ib[2], lb[2]), lb[3]] : ib, poi: q });
+      jobs.push(() => { drawMarker(g, q.kind, p[0], p[1], hot ? sz * 1.2 : sz, { hot, secret: q.secret, ruined: q.ruined }); if (nm) this.text(g, q.name + (q.secret ? ' (secret)' : ''), p[0], ly, { size: fs, weight: T && T.rank < 2 ? 700 : 600, style: T ? '' : 'italic' }); });
+    }
+    const underline = b => { g.strokeStyle = INK.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(b[0], b[3]); g.lineTo(b[2], b[3]); g.stroke(); };
+    // shops
+    if (s > 420) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
+      jobs.push(() => { g.beginPath(); g.arc(a[0], a[1], 11, 0, 7); g.fillStyle = hot ? INK.paper : INK.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(); g.save(); g.translate(a[0] - 7, a[1] - 7); g.scale(14 / 24, 14 / 24); g.lineWidth = 2.6; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(icon2d('shop')); g.restore(); if (nm) this.text(g, sh.name, a[0], a[1] + 20, { size: fs, weight: 600 }); }); } }
+    // names of realms, seas, ranges...
+    if (this.show.labels) for (const l of W.doc.labels) {
+      const nat = l.kind === 'nation'; if (nat && !this.show.realms) continue; const p = this.toScreen(l.x, l.y), len = l.size * s; if (!onScreen(p, len / 2) || len < (nat ? 90 : 62) || len > Math.max(this.w, 700) * (nat ? 1 : 1.5)) continue;
+      const wet = l.kind === 'sea' || l.kind === 'bay' || l.kind === 'lake' || l.kind === 'river', str = nat ? l.name.toUpperCase() : l.name; let fs = nat ? clamp(len * .052, 11, 34) : clamp(len * .085, 11, 26), space = nat ? fs * .22 : wet ? fs * .06 : fs * .1; let w = this.measure(g, str, fs, nat ? 700 : 500) + space * str.length; if (w > len * 1.35) { const k = len * 1.35 / w; fs *= k; space *= k; w *= k; } if (fs < 9.5) continue;
+      const ca = Math.cos(l.ang), sa = Math.sin(l.ang), off = l.kind === 'river' ? -fs * .8 : l.kind === 'range' ? fs * .2 : 0; const bs = []; let ok = true; for (let k = 0, n = Math.ceil(w / 34); k <= n; k++) { const u = (k / n - .5) * w, b = [p[0] + ca * u - 10, p[1] + sa * u + off - fs * .6, p[0] + ca * u + 10, p[1] + sa * u + off + fs * .6]; if (!free(b)) { ok = false; break; } bs.push(b); } if (!ok && l.id !== this.hover) continue; boxes.push(...bs); bs.forEach(b => hits.unshift({ b, label: l }));
+      g.save(); g.translate(p[0], p[1]); g.rotate(l.ang); this.text(g, str, 0, off, { size: fs, weight: nat ? 700 : 500, style: nat ? '' : 'italic', space, halo: l.kind === 'sea' || l.kind === 'bay' ? INK.sea : INK.paper, hw: 5, alpha: nat ? .82 : .92 }); g.restore();
+    }
+    for (let i = jobs.length - 1; i >= 0; i--) jobs[i]();
+    this.hits = hits; this.scaleBar(g);
+  }
+  measure(g, t, fs, w) { const k = t + '|' + w; this.mw = this.mw || new Map(); let v = this.mw.get(k); if (!v) { g.font = `${w} 20px ${SERIF}`; v = g.measureText(t).width / 20; this.mw.set(k, v); } return v * fs; }
+  scaleBar(g) { const want = 110 / this.s, p = 10 ** Math.floor(Math.log10(want)), m = [1, 2, 5, 10].map(k => k * p).filter(v => v <= want).pop(), w = m * this.s, x = this.inset[0] + 18, y = this.h - 18, t = m >= 1 ? `${m} mile${m > 1 ? 's' : ''}` : `${Math.round(m * 5280 / 10) * 10} feet`; for (const q of [[INK.paper, 6], [INK.ink, 2]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w, y - 6); g.stroke(); } this.text(g, t, x + w / 2, y - 12, { size: 13, weight: 600 }); }
+}

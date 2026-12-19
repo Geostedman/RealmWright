@@ -1,0 +1,31 @@
+# Realmwright
+
+A world map maker for tabletop games. Open `Realmwright.html` in any modern browser. There is nothing to install and it works offline.
+
+- **Shape world**: mood, shape of the land, sliders, your own town names, and a seed
+- **Scroll to zoom** from the whole world down to single shops. Click any marker for details
+- **Add place**: put new towns, dungeons or landmarks on the map at any time
+- **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser
+- **Share**: writes one `.html` file with the world inside
+  - *For players*: view only. Notes, secrets and hidden places are removed from the file
+  - *For another storyteller*: everything, with the editing tools
+
+## Changing the code
+
+Source is in `src/` and has no dependencies. After editing, join it back into one file:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+| File | What it holds |
+| --- | --- |
+| `02-terrain.js` | plates, sea level, climate, rivers |
+| `03-themes.js` | every name, shop, monster and phrase, by mood. Add a mood here |
+| `04-names.js` | name, shop and description writers |
+| `05-world.js` | towns, realms, roads, dungeon sites, place names |
+| `06-city.js`, `07-dungeon.js` | street plans and encounter maps |
+| `08-art.js`, `09-map.js` | ink drawings, and the zoomable map |
+| `10-app.js` | panels, editing, saving, sharing |
+
+A `.realm` file stores the seed and sliders and redraws the land from them, so changing `02-terrain.js` changes the land under old saves. Shared `.html` files carry their own copy of the code and never change.
