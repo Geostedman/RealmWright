@@ -1,6 +1,10 @@
 # Realmwright
 
-A world map maker for tabletop games. Open `Realmwright.html` in any modern browser. There is nothing to install and it works offline.
+A world map maker for tabletop games.
+
+**[Open Realmwright in your browser](https://geostedman.github.io/RealmWright/)**
+
+Or download `Realmwright.html` and open it in any modern browser. There is nothing to install and it works offline.
 
 - **Shape world**: mood, shape of the land, sliders, your own town names, and a seed
 - **Scroll to zoom** from the whole world down to single shops. Click any marker for details
