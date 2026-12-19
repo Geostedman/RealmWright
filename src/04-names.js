@@ -96,6 +96,21 @@ function randomShop(doc, type, r) {
   return { type: s.type, purpose: s.purpose, name: fillName(r.pick(s.names), theme, r, who), owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), wares: s.wares };
 }
 
+// ----- big buildings in town -----
+// {S} family name, {F} given name, {A} adjective, {N} noun
+const LANDMARKS = {
+  castle: { label: 'Castle', role: 'Steward', what: 'Seat of the ruler, with the garrison and the treasury', dark: '{S} Keep|The {A} Castle', high: '{S} Castle|The {A} Citadel', steam: '{S} Palace|The Governor\'s Palace', magi: '{S} Spire|The {A} Citadel', pirate: 'Fort {S}|The Governor\'s Fort', norse: '{S} Stronghold|The High Hall' },
+  temple: { label: 'Temple', role: 'Head priest', what: 'Worship, healing, burials and discreet advice', dark: 'Cathedral of the {A} {N}|Our Lady of the {N}', high: 'Temple of the {A} {N}|Sanctuary of the {N}', steam: 'Church of the {A} {N}|{S} Memorial Church', magi: 'Temple of the {A} {N}|The {A} Sanctum', pirate: 'Church of the {A} {N}|Chapel of the Drowned', norse: 'Temple of the {A} {N}|Hall of the Old Gods' },
+  chapel: { label: 'Meeting house', role: 'Keeper', what: 'Village meetings, weddings, prayers and arguments', dark: 'Chapel of the {N}|The Mourning House', high: 'Chapel of the {N}|The Village Hall', steam: '{S} Chapel|The Workers\' Hall', magi: 'Shrine of the {N}|The Commons Dome', pirate: 'Sailors\' Chapel|The Long House', norse: 'The Longhouse|Shrine of the {N}' },
+  civic: { label: 'Town hall', role: 'Clerk', what: 'Law, taxes, permits and the town records', dark: 'The Magistrate\'s Hall|The Black Court', high: 'The Town Hall|{S} Hall', steam: 'The City Exchange|{S} Hall', magi: 'The Concord Hall|The Council Dome', pirate: 'The Customs House|The Harbor Office', norse: 'The Thing Hall|The Lawspeaker\'s Hall' },
+  market: { label: 'Market hall', role: 'Market warden', what: 'Covered stalls, weights and measures, and pickpockets', dark: 'The Shambles|{S} Market', high: 'The Cloth Hall|{S} Market', steam: 'The Iron Arcade|{S} Arcade', magi: 'The Prism Market|{S} Bazaar', pirate: 'The Salt Market|The Plunder Market', norse: 'The Fur Market|{S} Market' },
+  barracks: { label: 'Barracks', role: 'Captain', what: 'The town guard, its armory and a few holding cells', dark: 'The Watch House|{S} Barracks', high: 'The Guard Barracks|{S} Barracks', steam: 'The Constabulary|{S} Barracks', magi: 'The Warden Post|{S} Barracks', pirate: 'The Marine Barracks|{S} Barracks', norse: 'The Shield Hall|{S} Barracks' },
+  guild: { label: 'Guildhall', role: 'Guildmaster', what: 'Craft guilds, contracts and work for strangers', dark: 'The Undertakers\' Guild|The Guild of the {N}', high: 'The Adventurers\' Guild|The Guild of the {N}', steam: 'The Engineers\' Guild|The Clockmakers\' Guild', magi: 'The Artificers\' Guild|The Guild of the {N}', pirate: 'The Captains\' Guild|The Navigators\' Guild', norse: 'The Smiths\' Guild|The Hunters\' Guild' },
+  academy: { label: 'Academy', role: 'Dean', what: 'Books, scholars and things that should stay locked away', dark: 'The Forbidden Archive|{S} Asylum', high: '{S} Academy|The Wizards\' College', steam: '{S} Polytechnic|The Royal Institute', magi: '{S} Arcanum|The {A} Academy', pirate: 'The Chart House|{S} Nautical College', norse: 'The Skalds\' Hall|The Rune School' },
+  arena: { label: 'Arena', role: 'Master of games', what: 'Duels, games, plays and public announcements', dark: 'The Blood Pit|The {A} Theater', high: 'The Grand Arena|The {A} Theater', steam: 'The Velodrome|The {S} Opera', magi: 'The Dueling Dome|The Illusion Theater', pirate: 'The Fighting Pit|The {S} Playhouse', norse: 'The Proving Ring|The Wrestling Pit' },
+  prison: { label: 'Prison', role: 'Warden', what: 'Thieves, debtors and at least one innocent', dark: 'The Weeping Gaol|{S} Gaol', high: 'The Stone Cells|{S} Prison', steam: '{S} Penitentiary|The Ironworks Prison', magi: 'The Null Vault|{S} Containment', pirate: 'The Brig|{S} Gaol', norse: 'The Oathbreakers\' Pit|The Cold Cells' }
+};
+
 // ----- flavour for the side panel -----
 function townFacts(world, poi) {
   const theme = world.doc.params.theme, t = THEMES[theme], r = makeRng(poi.seed + 11), k = TOWN_KINDS[poi.kind];

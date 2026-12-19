@@ -144,6 +144,11 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 #menu { position: fixed; right: auto; bottom: auto; width: 262px; gap: 2px; padding: 10px; z-index: 8; } #menu b { padding: 2px 8px 6px; } #menu hr { border: 0; border-top: 1.5px solid var(--ink); margin: 6px 0; width: 100%; }
 #menu button { display: flex; gap: 10px; align-items: center; min-height: 34px; padding: 4px 8px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } #menu button:hover, #menu button:focus-visible { background: var(--shade); }
 #menu { max-height: min(540px, calc(100vh - 16px)); overflow-y: auto; align-content: start; }
+#dun aside .trap { margin: 4px 0 6px; padding-left: 10px; border-left: 2px solid var(--ink); } #dun aside .trap p { margin: 1px 0; }
+#dun .stat { margin: 7px 0 0; border: 1.5px solid var(--ink); border-radius: 8px; background: var(--paper); cursor: default; } #dun .stat summary { display: flex; justify-content: space-between; gap: 10px; padding: 6px 10px; cursor: pointer; font-size: 15px; } #dun .stat summary span { flex: none; color: var(--mute); } #dun .stat summary i { font-weight: 400; }
+#dun .stat[open] summary { border-bottom: 1.5px solid var(--ink); } #dun .stat p { margin: 4px 10px; font-size: 14.5px; } #dun .stat .kind { font-style: italic; color: var(--mute); } #dun .stat p:last-child { margin-bottom: 9px; }
+#dun .abil { display: grid; grid-template-columns: repeat(6, 1fr); margin: 7px 10px; border: solid var(--ink); border-width: 1px 0; padding: 5px 0; text-align: center; font-size: 14px; } #dun .abil b, #dun .abil span { display: block; }
+#menu { z-index: 12; } #menu b:not(:first-child) { padding-top: 2px; } #hint .trip { font-weight: 400; line-height: 1.45; } #dun [data-rm] { margin: 4px 0 2px; }
 </style>
 </head>
 <body>
@@ -555,6 +560,25 @@ function traceRivers(T, order, thr, amount) {
     }
     return best;
   };
+  // the same, but measured to the rounded curve that is drawn: towns need this, corners differ a lot up close
+  const bends = new Map();
+  T.riverEdge = (x, y) => {
+    const b = buckets.get(Math.floor(y / bs) * bw + Math.floor(x / bs)); let best = 99;
+    if (b) for (let j = 0; j < b.length; j += 2) {
+      const R = T.rivers[b[j]], n = R.x.length - 1; if (n < 2) continue;
+      for (let k = Math.max(1, b[j + 1] - 1); k <= Math.min(n - 1, b[j + 1]); k++) {
+        const id = b[j] * 1e5 + k; let c = bends.get(id);
+        if (!c) {
+          c = []; const ax = k === 1 ? R.x[0] : (R.x[k - 1] + R.x[k]) / 2, ay = k === 1 ? R.y[0] : (R.y[k - 1] + R.y[k]) / 2, ex = k === n - 1 ? R.x[n] : (R.x[k] + R.x[k + 1]) / 2, ey = k === n - 1 ? R.y[n] : (R.y[k] + R.y[k + 1]) / 2;
+          for (let q = 0; q <= 10; q++) { const t = q / 10, u = 1 - t; c.push(u * u * ax + 2 * u * t * R.x[k] + t * t * ex, u * u * ay + 2 * u * t * R.y[k] + t * t * ey); }
+          c.w = R.w[Math.min(n, k - k % 4 + 2)] / 2; c.r = Math.max(dist(ax, ay, R.x[k], R.y[k]), dist(ex, ey, R.x[k], R.y[k])); bends.set(id, c);
+        }
+        if (dist(x, y, R.x[k], R.y[k]) - c.r - c.w > best) continue;
+        for (let q = 2; q < c.length; q += 2) best = Math.min(best, segDist(x, y, c[q - 2], c[q - 1], c[q], c[q + 1]) - c.w);
+      }
+    }
+    return best;
+  };
   T.nearRiver = (x, y, r) => {
     let best = null, bd = r;
     for (const R of T.rivers) {
@@ -859,6 +883,21 @@ function randomShop(doc, type, r) {
   const theme = doc.params.theme, t = THEMES[theme], s = t.allShops.find(x => x.type === type) || r.pick(t.allShops), who = person(theme, r);
   return { type: s.type, purpose: s.purpose, name: fillName(r.pick(s.names), theme, r, who), owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), wares: s.wares };
 }
+
+// ----- big buildings in town -----
+// {S} family name, {F} given name, {A} adjective, {N} noun
+const LANDMARKS = {
+  castle: { label: 'Castle', role: 'Steward', what: 'Seat of the ruler, with the garrison and the treasury', dark: '{S} Keep|The {A} Castle', high: '{S} Castle|The {A} Citadel', steam: '{S} Palace|The Governor\'s Palace', magi: '{S} Spire|The {A} Citadel', pirate: 'Fort {S}|The Governor\'s Fort', norse: '{S} Stronghold|The High Hall' },
+  temple: { label: 'Temple', role: 'Head priest', what: 'Worship, healing, burials and discreet advice', dark: 'Cathedral of the {A} {N}|Our Lady of the {N}', high: 'Temple of the {A} {N}|Sanctuary of the {N}', steam: 'Church of the {A} {N}|{S} Memorial Church', magi: 'Temple of the {A} {N}|The {A} Sanctum', pirate: 'Church of the {A} {N}|Chapel of the Drowned', norse: 'Temple of the {A} {N}|Hall of the Old Gods' },
+  chapel: { label: 'Meeting house', role: 'Keeper', what: 'Village meetings, weddings, prayers and arguments', dark: 'Chapel of the {N}|The Mourning House', high: 'Chapel of the {N}|The Village Hall', steam: '{S} Chapel|The Workers\' Hall', magi: 'Shrine of the {N}|The Commons Dome', pirate: 'Sailors\' Chapel|The Long House', norse: 'The Longhouse|Shrine of the {N}' },
+  civic: { label: 'Town hall', role: 'Clerk', what: 'Law, taxes, permits and the town records', dark: 'The Magistrate\'s Hall|The Black Court', high: 'The Town Hall|{S} Hall', steam: 'The City Exchange|{S} Hall', magi: 'The Concord Hall|The Council Dome', pirate: 'The Customs House|The Harbor Office', norse: 'The Thing Hall|The Lawspeaker\'s Hall' },
+  market: { label: 'Market hall', role: 'Market warden', what: 'Covered stalls, weights and measures, and pickpockets', dark: 'The Shambles|{S} Market', high: 'The Cloth Hall|{S} Market', steam: 'The Iron Arcade|{S} Arcade', magi: 'The Prism Market|{S} Bazaar', pirate: 'The Salt Market|The Plunder Market', norse: 'The Fur Market|{S} Market' },
+  barracks: { label: 'Barracks', role: 'Captain', what: 'The town guard, its armory and a few holding cells', dark: 'The Watch House|{S} Barracks', high: 'The Guard Barracks|{S} Barracks', steam: 'The Constabulary|{S} Barracks', magi: 'The Warden Post|{S} Barracks', pirate: 'The Marine Barracks|{S} Barracks', norse: 'The Shield Hall|{S} Barracks' },
+  guild: { label: 'Guildhall', role: 'Guildmaster', what: 'Craft guilds, contracts and work for strangers', dark: 'The Undertakers\' Guild|The Guild of the {N}', high: 'The Adventurers\' Guild|The Guild of the {N}', steam: 'The Engineers\' Guild|The Clockmakers\' Guild', magi: 'The Artificers\' Guild|The Guild of the {N}', pirate: 'The Captains\' Guild|The Navigators\' Guild', norse: 'The Smiths\' Guild|The Hunters\' Guild' },
+  academy: { label: 'Academy', role: 'Dean', what: 'Books, scholars and things that should stay locked away', dark: 'The Forbidden Archive|{S} Asylum', high: '{S} Academy|The Wizards\' College', steam: '{S} Polytechnic|The Royal Institute', magi: '{S} Arcanum|The {A} Academy', pirate: 'The Chart House|{S} Nautical College', norse: 'The Skalds\' Hall|The Rune School' },
+  arena: { label: 'Arena', role: 'Master of games', what: 'Duels, games, plays and public announcements', dark: 'The Blood Pit|The {A} Theater', high: 'The Grand Arena|The {A} Theater', steam: 'The Velodrome|The {S} Opera', magi: 'The Dueling Dome|The Illusion Theater', pirate: 'The Fighting Pit|The {S} Playhouse', norse: 'The Proving Ring|The Wrestling Pit' },
+  prison: { label: 'Prison', role: 'Warden', what: 'Thieves, debtors and at least one innocent', dark: 'The Weeping Gaol|{S} Gaol', high: 'The Stone Cells|{S} Prison', steam: '{S} Penitentiary|The Ironworks Prison', magi: 'The Null Vault|{S} Containment', pirate: 'The Brig|{S} Gaol', norse: 'The Oathbreakers\' Pit|The Cold Cells' }
+};
 
 // ----- flavour for the side panel -----
 function townFacts(world, poi) {
@@ -1256,14 +1295,14 @@ function getCity(world, poi) {
   if (!c || c.stamp !== cityStamp(poi)) { c = genCity(world, poi); c.stamp = cityStamp(poi); world.cities.set(key, c); }
   return c;
 }
-const cityStamp = p => [p.x, p.y, p.kind, p.seed, p.ruined ? 1 : 0, (p.extraShops || []).length, p.shopCount, JSON.stringify(p.shopEdits || 0)].join();
+const cityStamp = p => [p.x, p.y, p.kind, p.seed, p.ruined ? 1 : 0, (p.extraShops || []).length, p.shopCount, JSON.stringify(p.shopEdits || 0), p.streets, JSON.stringify(p.markNames || 0), JSON.stringify(p.homes || 0)].join();
 
 function genCity(world, poi) {
   const T = world.T, K = TOWN_KINDS[poi.kind], R = K.r, r = makeRng(poi.seed), theme = world.doc.params.theme;
   const village = poi.kind === 'village', walled = !village && (poi.kind !== 'town' || r.chance(.6));
   const wet = (x, y) => shoreAt(T, poi.x + x, poi.y + y, .02) < .00012;
-  const river = T.riverGap(poi.x, poi.y) < R * 2 ? (x, y) => T.riverGap(poi.x + x, poi.y + y) : () => 99;
-  const C = { R, walled, buildings: [], farms: [], mains: [], gates: [], wall: [], bridges: [], piers: [], plaza: null, approach: [], castle: null, parks: [] };
+  const river = T.riverGap(poi.x, poi.y) < R * 2 + 1.5 ? (x, y) => T.riverEdge(poi.x + x, poi.y + y) : () => 99;
+  const C = { R, walled, buildings: [], farms: [], mains: [], gates: [], wall: [], bridges: [], piers: [], plaza: null, approach: [], castle: null, parks: [], marks: [], dry: (x, y) => !wet(x, y) && river(x, y) > .012 };
 
   // where roads cross the edge of town
   const ring = R * 1.3, cross = [];
@@ -1275,18 +1314,15 @@ function genCity(world, poi) {
     }
   }
 
-  // wards: a spiral of points turned into Voronoi cells
-  const nIn = K.inner, nAll = Math.round(nIn * 2.5) + 8, pts = [], a0 = r() * 6.283;
-  for (let i = 0; i < nAll; i++) {
-    const a = a0 + i * 2.39996 + r.range(-.25, .25), d = R * .93 * Math.sqrt((i + .15) / nIn) * r.range(.94, 1.06);
-    pts.push([Math.cos(a) * d, Math.sin(a) * d]);
-  }
-  const box = R * 2.4, cell = i => {
+  // wards: points turned into Voronoi cells. How the points are set out decides the street plan
+  const plan = C.plan = streetPlan(poi, theme), square = plan === 'grid' || plan === 'row';
+  const { pts, nIn } = wardPoints(plan, poi.kind, K, R, r, cross), nAll = pts.length, a0 = r() * 6.283;
+  const box = R * 3, cell = i => {
     let p = [[-box, -box], [box, -box], [box, box], [-box, box]];
     for (let j = 0; j < pts.length; j++) if (j !== i) { const mx = (pts[i][0] + pts[j][0]) / 2, my = (pts[i][1] + pts[j][1]) / 2; p = clipHalf(p, mx, my, pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]); }
     return p;
   };
-  for (let i = 0; i < Math.min(nIn, 8); i++) { const m = polyMid(cell(i)); pts[i] = m; }
+  if (plan === 'old') for (let i = 0; i < Math.min(nIn, 8); i++) { const m = polyMid(cell(i)); pts[i] = m; }
   const cells = pts.map((_, i) => cell(i));
   // merge near-identical corners so neighbouring wards share vertices
   const V = [], vid = p => { for (let k = 0; k < V.length; k++) if (Math.abs(V[k][0] - p[0]) + Math.abs(V[k][1] - p[1]) < R * .012) return k; V.push(p); return V.length - 1; };
@@ -1346,7 +1382,7 @@ function genCity(world, poi) {
 
   const solid = p => { for (const q of p) if (wet(q[0], q[1]) || river(q[0], q[1]) < .006) return false; const m = polyMid(p); return !wet(m[0], m[1]) && river(m[0], m[1]) > .008; };
   { const m = polyMid(wards[0].map(v => V[v])); for (let k = 0; k < 24 && !C.fountain; k++) { const a = k * 2.4, d = k * .004, q = [m[0] + Math.cos(a) * d, m[1] + Math.sin(a) * d]; if (!wet(q[0], q[1]) && river(q[0], q[1]) > .04) C.fountain = q; } }
-  const wMain = .016, wSide = .0065, wWall = walled ? .02 : .008;
+  const wMain = .016, wSide = square || plan === 'ring' ? .009 : .0065, wWall = walled ? .02 : .008;
   const onLoop = new Set(loop);
   const special = {};
   if (poi.kind === 'capital' || poi.kind === 'city') {
@@ -1356,18 +1392,23 @@ function genCity(world, poi) {
     if (rim.length) special[rim.sort((a, b) => round(b) - round(a))[0]] = 'castle';
   }
   if (!village) { const i = 1 + r.int(0, 2); if (!special[i]) special[i] = 'temple'; }
-  if (poi.kind !== 'town' && !village) for (let k = 0; k < 2; k++) { const i = r.int(5, nIn - 1); if (!special[i]) special[i] = 'park'; }
+  // the other big buildings: civic ones near the square, soldiers and cells near the wall
+  const marks = {}, few = r.chance(.5); for (const k of { village: ['chapel'], town: ['civic', few ? 'market' : 'barracks'], city: ['civic', 'market', 'barracks', 'guild', 'academy', few ? 'arena' : 'prison'], capital: ['civic', 'market', 'barracks', 'guild', 'academy', 'arena', 'prison'] }[poi.kind]) {
+    const order = []; for (let i = 1; i < nIn; i++) order.push([(k === 'civic' || k === 'market' ? i : k === 'barracks' || k === 'prison' ? nIn - i : 0) + r() * nIn * .5, i]); order.sort((a, b) => a[0] - b[0]);
+    const at = order.find(o => { if (special[o[1]] || marks[o[1]]) return false; const b = inset(wards[o[1]].map(v => V[v]), .02); return b && solid(b) && Math.abs(polyArea(b)) > .004; }); if (at) marks[at[1]] = k;
+  }
+  if (poi.kind !== 'town' && !village) for (let k = 0; k < 2; k++) { const i = r.int(5, nIn - 1); if (!special[i] && !marks[i]) special[i] = 'park'; }
 
   const dense = { capital: .026, city: .026, town: .027, village: .03 }[poi.kind];
   const split = (p, min, loose) => {
     const a = Math.abs(polyArea(p));
     if (a < min * min * r.range(.8, 2.2) || p.length < 3) {
       if (a < min * min * .18 || r.chance(loose)) return;
-      const q = inset(p, r.range(.0006, .0022)); if (!q || Math.abs(polyArea(q)) < min * min * .14 || !solid(q)) return;
+      const q = lotFor(p, r.range(.0006, .0022)); if (!q || Math.abs(polyArea(q)) < min * min * .14 || !solid(q)) return;
       C.buildings.push({ p: q, m: polyMid(q) }); return;
     }
     let bi = 0, bl = 0; for (let i = 0; i < p.length; i++) { const b = p[(i + 1) % p.length], l = dist(p[i][0], p[i][1], b[0], b[1]); if (l > bl) { bl = l; bi = i; } }
-    const A = p[bi], Bq = p[(bi + 1) % p.length], t = r.range(.38, .62), dx = (Bq[0] - A[0]) / bl, dy = (Bq[1] - A[1]) / bl, w = r.range(-.12, .12);
+    const A = p[bi], Bq = p[(bi + 1) % p.length], t = square ? r.range(.46, .54) : r.range(.4, .6), dx = (Bq[0] - A[0]) / bl, dy = (Bq[1] - A[1]) / bl, w = square ? 0 : r.range(-.05, .05);
     const x = lerp(A[0], Bq[0], t), y = lerp(A[1], Bq[1], t), nx = dx - dy * w, ny = dy + dx * w, g = a > min * min * 14 ? .0035 : 0;
     split(clipHalf(p, x + dx * g, y + dy * g, nx, ny), min, loose); split(clipHalf(p, x - dx * g, y - dy * g, -nx, -ny), min, loose);
   };
@@ -1378,9 +1419,10 @@ function genCity(world, poi) {
     if (i === 0) { C.plaza = inset(poly, wSide * .5) || poly; if (village) { const q = inset(poly, R * .12); if (q) split(q, dense, .6); } else { for (let k = 0; k < poly.length; k++) if (!main.has(ekey(ids[k], ids[(k + 1) % ids.length])) && r.chance(.6)) ringRow(poly, k, r, C, solid); } continue; }
     if (special[i] === 'castle' && solid(block)) { const keep = inset(block, R * .035); if (keep) { C.castle = { wall: block, keep: inset(keep, R * .02) || keep, m: polyMid(block) }; continue; } }
     if (special[i] === 'park') { C.parks.push(block); continue; }
-    if (special[i] === 'temple') { const m = polyMid(block), s = Math.sqrt(Math.abs(polyArea(block))) * .17, a = r() * 3.14, ca = Math.cos(a) * s, sa = Math.sin(a) * s; const at = (u, v) => [m[0] + u * ca - v * sa, m[1] + u * sa + v * ca];
+    if (special[i] === 'temple') { const m = polyMid(block), s = Math.min(.06, Math.sqrt(Math.abs(polyArea(block))) * .17), a = longSide(block), ca = Math.cos(a) * s, sa = Math.sin(a) * s; const at = (u, v) => [m[0] + u * ca - v * sa, m[1] + u * sa + v * ca];
       const cr = [at(-.45, -1), at(.45, -1), at(.45, -.4), at(1, -.4), at(1, .4), at(.45, .4), at(.45, 1.7), at(-.45, 1.7), at(-.45, .4), at(-1, .4), at(-1, -.4), at(-.45, -.4)];
       if (solid(cr)) { C.temple = { p: cr, m }; const rows = []; for (let k = 0; k < block.length; k++) rows.push(k); for (const k of rows) ringRow(block, k, r, C, solid, 1); continue; } }
+    if (marks[i]) { const rest = landmarkIn(C, block, marks[i], village, r, solid); for (const q of rest) split(q, dense, village ? .5 : .08); continue; }
     split(block, dense * (i < nIn * .35 ? 1.12 : r.range(.85, 1.15)), village ? .62 : poi.kind === 'town' ? .12 : .05);
   }
   // fields and outlying cottages
@@ -1394,7 +1436,7 @@ function genCity(world, poi) {
         const A = p[bi], Z = p[(bi + 1) % p.length], nx = (Z[0] - A[0]) / bl, ny = (Z[1] - A[1]) / bl, x = (A[0] + Z[0]) / 2, y = (A[1] + Z[1]) / 2; cut(clipHalf(p, x, y, nx, ny), n - 1); cut(clipHalf(p, x, y, -nx, -ny), n - 1); };
       cut(b, village ? 1 : 2);
     }
-    for (let k = 0; k < (village ? 1 : 3); k++) { const m = polyMid(b), a = r() * 3.14, s = .012 * r.range(.8, 1.3), x = m[0] + r.range(-.12, .12) * R, y = m[1] + r.range(-.12, .12) * R, q = [[-1, -.65], [1, -.65], [1, .65], [-1, .65]].map(c => [x + (c[0] * Math.cos(a) - c[1] * Math.sin(a)) * s, y + (c[0] * Math.sin(a) + c[1] * Math.cos(a)) * s]); if (solid(q) && r.chance(.6)) C.buildings.push({ p: q, m: [x, y], far: 1 }); }
+    for (let k = 0; k < (village ? 1 : 3); k++) { const m = polyMid(b), a = r() * 3.14, s = .012 * r.range(.8, 1.3), x = m[0] + r.range(-.12, .12) * R, y = m[1] + r.range(-.12, .12) * R, q = [[-1, -.65], [1, -.65], [1, .65], [-1, .65]].map(c => [x + (c[0] * Math.cos(a) - c[1] * Math.sin(a)) * s, y + (c[0] * Math.sin(a) + c[1] * Math.cos(a)) * s]); if (solid(q) && r.chance(.6) && !C.approach.concat(C.mains.map(m => ({ pts: m }))).some(a => a.pts.some((v, i) => i && segDist(x, y, a.pts[i - 1][0], a.pts[i - 1][1], v[0], v[1]) < s * 1.2 + .014))) C.buildings.push({ p: q, m: [x, y], far: 1 }); }
   }
   // wall, left open where it would stand in water
   if (walled) for (let k = 0; k < loop.length; k++) {
@@ -1411,6 +1453,11 @@ function genCity(world, poi) {
       last = k; const l = r.range(.05, .09); C.piers.push({ x: cx * (d - .012), y: sy * (d - .012), x2: cx * (d + l), y2: sy * (d + l), ship: r.chance(.55) ? r.pick([-1, 1]) : 0 });
     }
   }
+  if (!C.marks.length && !C.temple) {   // a cramped village turns its biggest house into the meeting house
+    const b = C.buildings.filter(q => !q.far && q.p.length === 4).sort((a, c) => Math.abs(polyArea(c.p)) - Math.abs(polyArea(a.p)))[0];
+    if (b) { const p = b.p, at = v => [0, 1].map(i => lerp(lerp(p[0][i], p[1][i], (v[0] + 1) / 2), lerp(p[3][i], p[2][i], (v[0] + 1) / 2), (v[1] + 1) / 2)); C.buildings.splice(C.buildings.indexOf(b), 1); C.marks.push({ kind: village ? 'chapel' : 'civic', p: FOOTPRINT[village ? 'chapel' : 'civic'][0].map(at), m: polyMid(p) }); }
+  }
+  nameLandmarks(C, world.doc, poi);
   // shops take the buildings nearest the main streets
   const all = townShops(world.doc, poi), shops = all.filter(s => !s.spot), score = b => { let d = 1e9; for (const l of C.mains) for (let k = 1; k < l.length; k++) d = Math.min(d, segDist(b.m[0], b.m[1], l[k - 1][0], l[k - 1][1], l[k][0], l[k][1])); return d + dist(0, 0, b.m[0], b.m[1]) * .05; };
   const front = C.buildings.filter(b => !b.far).map(b => ({ b, s: score(b) })).sort((a, b) => a.s - b.s).slice(0, Math.max(60, shops.length * 5)).map(x => x.b);
@@ -1420,11 +1467,90 @@ function genCity(world, poi) {
     if (k < 0) { s.at = [r.range(-.4, .4) * R, r.range(-.4, .4) * R]; continue; }
     front[k].shop = s; taken.push(front[k]); s.at = front[k].m;
   }
+  // houses the storyteller named or gave a resident
+  C.homes = (poi.homes || []).map(h => { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], h.spot[0], h.spot[1]); if (d < bd) { bd = d; b = q; } } const v = { ...h, at: b ? b.m : h.spot }; if (b) b.home = v; return v; });
   // shops the storyteller put in a particular building, last so that nobody else has to move
-  for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop) { const d = dist(q.m[0], q.m[1], s.spot[0], s.spot[1]); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
+  for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], s.spot[0], s.spot[1]); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
   C.shops = all;
   for (const b of C.buildings) { b.t = r(); if (!b.shop && b.t < .035 && !village) b.deco = 1; }
   return C;
+}
+const longSide = p => { let b = 0, a = 0; p.forEach((v, k) => { const w = p[(k + 1) % p.length], l = dist(v[0], v[1], w[0], w[1]); if (l > b) { b = l; a = Math.atan2(w[1] - v[1], w[0] - v[0]); } }); return a; };
+
+// ----- street plans -----
+const STREETS = { old: 'Winding old streets', grid: 'Grid', ring: 'Rings around the square', mixed: 'Old heart, newer grid', row: 'One long street' };
+function streetPlan(poi, theme) {
+  if (STREETS[poi.streets]) return poi.streets; const r = makeRng(poi.seed + 404), neat = theme === 'steam' || theme === 'magi' ? 2 : 1;
+  return r.weighted(poi.kind === 'village' ? [['old', 3], ['row', 4], ['grid', 1]] : [['old', 2.5], ['grid', 3 * neat], ['ring', 2], ['mixed', 2.5]]);
+}
+// the first nIn points are inside the town, nearest the square first; the rest become fields
+function wardPoints(plan, kind, K, R, r, cross) {
+  const a0 = r() * 6.283, reach = R * .93, sort = l => l.sort((a, b) => a[2] - b[2]);
+  const spiral = (n, rho, k = n) => Array.from({ length: n }, (_, i) => { const a = a0 + i * 2.39996 + r.range(-.25, .25), d = rho * Math.sqrt((i + .15) / k) * r.range(.94, 1.06); return [Math.cos(a) * d, Math.sin(a) * d]; });
+  // straight plans line up with the road that comes in
+  const ang = cross.length ? Math.atan2(cross[0][4], cross[0][3]) : a0, ca = Math.cos(ang), sa = Math.sin(ang), turn = (x, y) => [x * ca - y * sa, x * sa + y * ca];
+  if (plan === 'grid' || plan === 'row') {
+    const [nx, ny] = plan === 'row' ? [{ village: 5, town: 7, city: 9, capital: 11 }[kind], { village: 1, town: 3, city: 3, capital: 3 }[kind]] : { village: [3, 3], town: r.pick([[5, 3], [3, 3]]), city: r.pick([[5, 5], [7, 3]]), capital: r.pick([[7, 5], [7, 7]]) }[kind];
+    const W = plan === 'row' ? reach * 1.02 : reach * Math.sqrt(nx / ny) * .84, H = plan === 'row' ? Math.max(reach * .34, W * ny / nx * .8) : reach * Math.sqrt(ny / nx) * .84, sx = 2 * W / nx, sy = 2 * H / ny, hx = nx >> 1, hy = ny >> 1;
+    // uneven rows and columns, so no two grids look alike
+    const line = (n, s) => { const o = [0]; for (let k = 1; k <= n + 3; k++) { o[k] = o[k - 1] + s * (k <= n ? r.range(.84, 1.16) : 1.2); } const b = [0]; for (let k = 1; k <= n + 3; k++) b[k] = b[k - 1] - s * (k <= n ? r.range(.84, 1.16) : 1.2); return k => k < 0 ? b[-k] : o[k]; };
+    const gx = line(hx, sx), lane = plan === 'row' && kind === 'village', gl = line(hy, sy), gy = lane ? j => (j + .5) * sy * .62 : gl, inn = [], outr = [], drop = kind === 'village' || plan === 'row' ? 0 : r.int(0, 2), bite = new Set(r.shuffle([[-1, -1], [1, -1], [1, 1], [-1, 1]]).slice(0, drop).map(q => q.join()));
+    for (let j = -hy - 2; j <= hy + 2; j++) for (let i = -hx - 2; i <= hx + 2; i++) { const p = turn(gx(i), gy(j)); p.push(dist(gx(i), gy(j), 0, 0)); const corner = Math.abs(i) === hx && Math.abs(j) === hy && bite.has([Math.sign(i), Math.sign(j)].join()); (Math.abs(i) <= hx && (lane ? j === 0 || j === -1 : Math.abs(j) <= hy) && !corner ? inn : outr).push(p); }
+    return { pts: sort(inn).concat(sort(outr)).map(p => [p[0], p[1]]), nIn: inn.length };
+  }
+  if (plan === 'ring') {
+    const rings = { village: [5], town: [r.pick([6, 7]), 0], city: [6, 12, 0], capital: [7, 14, 0] }[kind], pts = [[0, 0]], n = rings.length, step = reach / (n + .45); let m = 5, nIn = 1;
+    for (let k = 1; k <= n + 2; k++) { m = k <= n ? rings[k - 1] || m : m; for (let q = 0; q < m; q++) { const a = a0 + (q + (k === 2 && rings[1] ? .5 : 0)) / m * 6.28318, d = step * k * (k > n ? 1.08 : 1); pts.push([Math.cos(a) * d, Math.sin(a) * d]); } if (k <= n) nIn += m; }
+    return { pts, nIn };
+  }
+  if (plan === 'mixed') {
+    const n = K.inner, core = Math.max(4, Math.round(n * .38)), rho = reach * Math.sqrt(core / n), st = Math.sqrt(3.1416 * reach * reach / n) * .98, pts = spiral(core, rho), l = [];
+    for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const x = (i + .5) * st, y = (j + .5) * st, d = dist(x, y, 0, 0); if (d > rho + st * .42 && d < R * 2.5) l.push([...turn(x, y), d]); }
+    return { pts: pts.concat(sort(l).map(p => [p[0], p[1]])), nIn: n };
+  }
+  return { pts: spiral(Math.round(K.inner * 2.5) + 8, reach, K.inner), nIn: K.inner };
+}
+// A house on an odd-shaped plot: use the plot itself if it is nearly square-cornered, or else the
+// best rectangle along its longest side. This keeps slivers and triangles off the map.
+function lotFor(p, gap) {
+  const q = inset(p, gap); if (!q) return null; const a = longSide(q), c = Math.cos(a), s = Math.sin(a), l = q.map(v => [v[0] * c + v[1] * s, -v[0] * s + v[1] * c]);
+  const y0 = Math.min(...l.map(v => v[1])), y1 = Math.max(...l.map(v => v[1])), span = y => { let lo = 1e9, hi = -1e9; l.forEach((u, k) => { const w = l[(k + 1) % l.length]; if ((u[1] - y) * (w[1] - y) <= 0 && u[1] !== w[1]) { const x = u[0] + (w[0] - u[0]) * (y - u[1]) / (w[1] - u[1]); lo = Math.min(lo, x); hi = Math.max(hi, x); } }); return [lo, hi]; };
+  const h = y1 - y0; let best = null; for (let k = 0; k < 8; k++) for (let m = k + 3; m <= 10; m++) { const b = y0 + h * (k / 10 + .002), t = y0 + h * (m / 10 - .002), u = span(b), v = span(t), lo = Math.max(u[0], v[0]), hi = Math.min(u[1], v[1]), ar = (hi - lo) * (t - b); if (hi > lo && (!best || ar > best[0])) best = [ar, lo, hi, b, t]; }
+  if (!best) return null; if (q.length === 4 && best[0] > Math.abs(polyArea(q)) * .8) return q;
+  const [, lo, hi, b, t] = best; if (Math.min(hi - lo, t - b) < Math.max(hi - lo, t - b) * .28) return null;
+  return [[lo, b], [hi, b], [hi, t], [lo, t]].map(v => [v[0] * c - v[1] * s, v[0] * s + v[1] * c]);
+}
+
+// ----- the big buildings -----
+// Footprints in a box from -1 to 1; a second outline is an open courtyard
+const O8 = n => Array.from({ length: n }, (_, k) => [Math.cos(k / n * 6.28318), Math.sin(k / n * 6.28318)]);
+const FOOTPRINT = {
+  chapel: [[[-1, -.6], [.5, -.6], [.5, -1], [1, -1], [1, 1], [.5, 1], [.5, .6], [-1, .6]]],
+  civic: [[[-1, -.7], [-.35, -.7], [-.35, -1], [.35, -1], [.35, -.7], [1, -.7], [1, .8], [-1, .8]]],
+  market: [[[-1, -.8], [1, -.8], [1, .8], [-1, .8]], [[-.72, -.4], [.72, -.4], [.72, .4], [-.72, .4]]],
+  barracks: [[[-1, -1], [1, -1], [1, 1], [.55, 1], [.55, -.4], [-.55, -.4], [-.55, 1], [-1, 1]]],
+  guild: [[[-1, -1], [1, -1], [1, -.2], [.4, -.2], [.4, 1], [-.4, 1], [-.4, -.2], [-1, -.2]]],
+  academy: [[[-1, -1], [1, -1], [1, 1], [-1, 1]], [[-.55, -.5], [.55, -.5], [.55, .5], [-.55, .5]]],
+  arena: [O8(20), O8(20).map(v => [v[0] * .55, v[1] * .55])],
+  prison: [[[-1, -1], [-.5, -1], [-.5, -.8], [.5, -.8], [.5, -1], [1, -1], [1, 1], [.5, 1], [.5, .8], [-.5, .8], [-.5, 1], [-1, 1]]]
+};
+// cut a ward down to a plot for the landmark; returns what is left for ordinary houses
+function landmarkIn(C, block, kind, village, r, solid) {
+  const rest = [], big = village ? .022 : kind === 'arena' ? .046 : .05, target = big * big * 7; let p = block;
+  for (let k = 0; k < 6 && Math.abs(polyArea(p)) > target * 1.5; k++) {
+    let bi = 0, bl = 0; p.forEach((v, i) => { const w = p[(i + 1) % p.length], l = dist(v[0], v[1], w[0], w[1]); if (l > bl) { bl = l; bi = i; } });
+    const A = p[bi], Z = p[(bi + 1) % p.length], nx = (Z[0] - A[0]) / bl, ny = (Z[1] - A[1]) / bl, x = (A[0] + Z[0]) / 2, y = (A[1] + Z[1]) / 2, g = .0035, u = clipHalf(p, x + nx * g, y + ny * g, nx, ny), v = clipHalf(p, x - nx * g, y - ny * g, -nx, -ny);
+    if (u.length < 3 || v.length < 3) break; const first = r.chance(.5); p = first ? u : v; rest.push(first ? v : u);
+  }
+  const lot = lotFor(p, .006); if (!lot) return [...rest, p];
+  const m = polyMid(lot), ax = [lot[1][0] - lot[0][0], lot[1][1] - lot[0][1]], ay = [lot[3][0] - lot[0][0], lot[3][1] - lot[0][1]], lx = dist(0, 0, ...ax), ly = dist(0, 0, ...ay);
+  let w = Math.min(big, lx * .45), h = Math.min(big * .8, ly * .45); if (kind === 'arena') w = h = Math.min(w, h); if (Math.min(w, h) < .009) return [...rest, p];
+  const at = v => [m[0] + ax[0] / lx * v[0] * w + ay[0] / ly * v[1] * h, m[1] + ax[1] / lx * v[0] * w + ay[1] / ly * v[1] * h], shape = FOOTPRINT[kind].map(q => q.map(at));
+  if (!solid(shape[0])) return [...rest, p]; C.marks.push({ kind, p: shape[0], court: shape[1], m }); return rest;
+}
+function nameLandmarks(C, doc, poi) {
+  if (C.castle) C.marks.unshift({ kind: 'castle', p: C.castle.wall, m: C.castle.m, own: 1 }); if (C.temple) C.marks.unshift({ kind: 'temple', p: C.temple.p, m: C.temple.m, own: 1 });
+  for (const k of C.marks) { const d = LANDMARKS[k.kind], r = makeRng(poi.seed + hashStr(k.kind)), who = person(doc.params.theme, r), boss = person(doc.params.theme, r); k.id = 'm-' + k.kind; k.label = d.label; k.what = d.what; k.name = (poi.markNames || {})[k.kind] || fillName(r.pick(L(d[doc.params.theme])), doc.params.theme, r, who); k.keeper = `${boss.name}, ${boss.folk}`; k.role = d.role; }
 }
 // a row of buildings along one edge, facing a square
 function ringRow(poly, k, r, C, solid, thin) {
@@ -1462,6 +1588,25 @@ const FOLK = {
   lair: /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|kraken|linnorm|hound|rat|eater|stalker|beast|thing|crocodile|constrictor|leech|jotun/i
 };
 const TRAPS = L('Pit under a false floor, 10 ft deep|Darts from the wall when the third tile is pressed|Swinging blade at neck height|Net drop that rings a bell|Sleeping gas from the keyhole|Door that locks behind the last person in|Tripwire tied to a stack of shields|Floor that tips towards a spiked trench|Glyph that shouts for the guards|Ceiling that lowers, slowly');
+// what each trap asks for, and what happens to whoever fails. {d} is damage for the party's level
+const TRAP_ROLLS = {
+  'Snare loop under the leaves': ['Dexterity', 'hoisted up by one leg until cut down'],
+  'Covered pit with sharpened stakes': ['Dexterity', 'falls in and takes {d} piercing damage'],
+  'Tripwire tied to a string of tin cups': ['Dexterity', 'every creature nearby hears it'],
+  'Deadfall log on a frayed rope': ['Dexterity', 'takes {d} bludgeoning damage and is knocked flat'],
+  'Net hidden in the branches': ['Dexterity', 'tangled in the net until cut free'],
+  'Bear trap under loose earth': ['Dexterity', 'takes {d} piercing damage and is stuck until it is pried open'],
+  'Pit under a false floor, 10 ft deep': ['Dexterity', 'falls in and takes 1d6 bludgeoning damage'],
+  'Darts from the wall when the third tile is pressed': ['Dexterity', 'takes {d} piercing damage'],
+  'Swinging blade at neck height': ['Dexterity', 'takes {d} slashing damage'],
+  'Net drop that rings a bell': ['Dexterity', 'tangled in the net, and the bell warns the next room'],
+  'Sleeping gas from the keyhole': ['Constitution', 'falls asleep for 1 minute, or until hurt or shaken awake'],
+  'Door that locks behind the last person in': ['Dexterity', 'the door shuts and the party is locked in until someone picks or breaks the lock'],
+  'Tripwire tied to a stack of shields': ['Dexterity', 'the crash warns the next room'],
+  'Floor that tips towards a spiked trench': ['Dexterity', 'slides in and takes {d} piercing damage'],
+  'Glyph that shouts for the guards': ['Wisdom', 'the glyph shouts, and the next room comes running'],
+  'Ceiling that lowers, slowly': ['Strength', 'cannot hold it up, and takes {d} bludgeoning damage each round until out of the room']
+};
 const TREASURE = L('a purse of {g} {c}|{g} {c} under a loose stone|a jewelled comb worth {g} {c}|two healing potions|a fine dagger that hums near danger|a sealed letter that names a traitor|a key that fits nothing here|a map to another site nearby|a cloak that stays dry|a ring worth {g} {c}|a book of spells with three pages missing|a silver idol worth {g} {c}|a locked strongbox holding {g} {c}|boots that leave no prints');
 const BOSS_TREASURE = L('a hoard of {G} {c} and gems|a blade with a name and a temper|a crown that two kingdoms would fight over|{G} {c}, and the deed to a castle|a staff that remembers its last owner|a chest of {G} {c} with a very polite curse');
 const FURNITURE = { dungeon: L('table|barrel|crate|brazier|bars|rubble'), crypt: L('tomb|tomb|urn|brazier|statue|rubble'), ruin: L('rubble|rubble|table|barrel|statue|tree'), temple: L('pillar|pillar|altar|brazier|statue|pool'), tower: L('table|shelf|shelf|bed|brazier|crate'), cave: L('spike|spike|rubble|shroom|bones'), mine: L('crate|cart|rubble|barrel|spike'), lair: L('bones|bones|spike|rubble|nest'), camp: L('tent|tent|fire|crate|barrel'), stones: L('menhir|menhir|rubble|tree'), wreck: L('crate|barrel|rubble|mast'), battlefield: L('bones|rubble|cart|tree|spike'), portal: L('menhir|spike|rubble|brazier') };
@@ -1474,7 +1619,7 @@ function genDungeon(doc, poi, level) {
   const D = { kind, layout, depth, level, size: plan.size || 'medium', busy: plan.busy == null ? 1 : plan.busy, rooms: [], doors: [], items: [], shapes: [], stairs: [] };
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
-  stock(D, doc, poi, r, kind);
+  stock(D, doc, poi, r, kind); addExtras(D, doc, poi);
   return D;
 }
 const bySize = (D, small, medium, large) => D.size === 'small' ? small : D.size === 'large' ? large : medium;
@@ -1625,6 +1770,7 @@ function furnish(D, r, kind) {
 const MORE_ROOMS = L('Side passage|Empty chamber|Long gallery|Low chamber|Old camp|Crossing|Sunken floor|Quiet corner|Blocked stair|Forgotten store');
 const MORE_AREAS = L('Old path|Thicket|Rocky rise|Quiet corner');
 
+const trapFor = (name, dc, level) => { const [save, fail] = TRAP_ROLLS[name]; return { name, spot: dc, save, dc: dc + 1, fail: fail.replace('{d}', level < 5 ? '1d10' : level < 11 ? '2d10' : '4d10') }; };
 function stock(D, doc, poi, r, kind) {
   const theme = doc.params.theme, t = THEMES[theme], party = doc.party || { level: 3, size: 4 }, hab = D.layout === 'cave' ? 'c' : D.layout === 'field' ? 'w' : 'u';
   // names and places come from the seed; only the numbers follow the party's level
@@ -1641,13 +1787,13 @@ function stock(D, doc, poi, r, kind) {
     o.sight = sights[k % sights.length]; o.foes = [];
     const roll = r(), r1 = r(), r2 = r(), trapRoll = r(), lootRoll = r(), trap = r.pick(field ? FIELD_TRAPS : TRAPS), dc = 10 + r.int(0, 3) + Math.floor(party.level / 4);
     if (road && !road.fight && boss) o.npc = roadNpc(kind, theme, r);
-    else if (road && road.fight === 'gang' && boss) { const m = monster(tier, r1); o.foes.push({ n: m.n + ' leader', c: 1, lead: 1 }, { n: m.n, c: Math.max(2, Math.round(party.size * (.7 + r2 * .5))) }); o.threat = 'Hard'; }
-    else if (boss) { const m = monster(Math.min(5, road ? tier : tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: 1 }); if (g !== m) o.foes.push({ n: g.n, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = road ? 'Hard' : 'Deadly'; }
+    else if (road && road.fight === 'gang' && boss) { const m = monster(tier, r1); o.foes.push({ n: m.n + ' leader', c: 1, lead: 'gang', t: m.t }, { n: m.n, t: m.t, c: Math.max(2, Math.round(party.size * (.7 + r2 * .5))) }); o.threat = 'Hard'; }
+    else if (boss) { const m = monster(Math.min(5, road ? tier : tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: road ? 'road' : 'boss', t: m.t }); if (g !== m) o.foes.push({ n: g.n, t: g.t, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = road ? 'Hard' : 'Deadly'; }
     else if (roll < .55 * D.busy * (road && !road.fight ? .4 : 1) && !(k === 0 && roll > .25 * D.busy)) {
       const tt = clamp(tier + (r2 < .3 ? -1 : 0), 1, 5), m = monster(tt, r1), step = (party.level - (m.t - 1) * 4) / 4, n = clamp(Math.round(party.size * (.35 + .6 * step) * (.7 + r2 * .6)), 1, 8);
-      o.foes.push({ n: m.n, c: n }); const load = n / party.size / (.35 + .6 * step); o.threat = load > 1.1 ? 'Hard' : load > .75 ? 'Fair' : 'Easy';
+      o.foes.push({ n: m.n, c: n, t: m.t }); const load = n / party.size / (.35 + .6 * step); o.threat = load > 1.1 ? 'Hard' : load > .75 ? 'Fair' : 'Easy';
     }
-    if (trapRoll < Math.min(.6, .2 * D.busy) && k && (!road || road.fight === 'gang')) { const c = spot(o); o.trap = `${trap} (notice ${dc}, avoid ${dc + 1})`; D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
+    if (trapRoll < Math.min(.6, .2 * D.busy) && k && (!road || road.fight === 'gang')) { const c = spot(o); o.trap = trapFor(trap, dc, party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
     if (boss || lootRoll < .42) { const c = spot(o); o.loot = loot(boss && !road ? prizes.b : prizes.a, k + D.level * 3); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); } else loot(prizes.a, k);
     if (o.foes.length) { const c = spot(o); o.mark = c; }
   });
@@ -1657,7 +1803,7 @@ const plural = (n, c) => c === 1 ? n : /swarm$|pack$|flock$|crew$/.test(n) ? n +
 // ---------- how long a place takes to play, as 1-5 clocks ----------
 const LENGTHS = ['', 'A quick stop, about an hour', 'Half an evening, about 2 hours', 'A full evening, 3 to 4 hours', 'A long one, about 2 evenings', 'An expedition, 3 evenings or more'];
 const lengthCache = new Map();
-const lengthKey = (doc, poi) => [poi.seed, poi.reroll || 0, poi.kind, doc.params.theme, JSON.stringify(poi.plan || 0)].join();
+const lengthKey = (doc, poi) => [poi.seed, poi.reroll || 0, poi.kind, doc.params.theme, JSON.stringify(poi.plan || 0), JSON.stringify(poi.extras || 0)].join();
 const lengthKnown = (doc, poi) => !!poi.clocks || lengthCache.has(lengthKey(doc, poi));
 function placeClocks(doc, poi) {
   if (!PLACE_KINDS[poi.kind]) return 0;
@@ -1668,7 +1814,7 @@ function placeClocks(doc, poi) {
     let min = 0, depth = 1;
     for (let l = 0; l < depth; l++) {
       const D = genDungeon(doc, poi, l); depth = D.depth;
-      for (const o of D.rooms) min += 5 + (o.foes.length ? (o.boss ? 45 : 25) : o.npc ? 20 : 0) + (o.trap ? 10 : 0);
+      for (const o of D.rooms) min += 5 + (o.foes.length ? (o.boss ? 45 : 25) : o.npc ? 20 : 0) + (o.trap ? 10 : 0) + (o.moreTraps ? o.moreTraps.length * 10 : 0);
     }
     lengthCache.set(key, min <= 75 ? 1 : min <= 150 ? 2 : min <= 270 ? 3 : min <= 480 ? 4 : 5);
   }
@@ -1693,10 +1839,95 @@ function planLayout(doc, poi, want) {
   tries.sort((a, b) => a.score - b.score);
   let best = null; const stop = performance.now() + 1500;
   for (let k = 0; k < 40 && (!best || performance.now() < stop); k++) {
-    const q = { ...poi, clocks: 0, plan: tries[k % Math.min(tries.length, 14)].plan, reroll: (poi.reroll || 0) + 1 + k }, n = placeClocks(doc, q), off = want.clocks ? Math.abs(n - want.clocks) : 0;
+    const q = { ...poi, extras: undefined, clocks: 0, plan: tries[k % Math.min(tries.length, 14)].plan, reroll: (poi.reroll || 0) + 1 + k }, n = placeClocks(doc, q), off = want.clocks ? Math.abs(n - want.clocks) : 0;
     if (!best || off < best.off) best = { off, clocks: n, plan: q.plan, reroll: q.reroll }; if (!off) break;
   }
   return best;
+}
+
+// ---------- simple stat blocks for whatever is in the room ----------
+// Every creature is a body type plus a challenge rating (CR). The rating sets the numbers; the
+// type sets its shape, attacks and one special ability. Nothing random, so a block never changes
+// unless the party's level does.
+
+const XP = { .25: 50, .5: 100, 1: 200, 2: 450, 3: 700, 4: 1100, 5: 1800, 6: 2300, 7: 2900, 8: 3900, 9: 5000, 10: 5900, 11: 7200, 12: 8400, 13: 10000, 14: 11500, 15: 13000, 16: 15000, 17: 18000, 18: 20000, 19: 22000, 20: 25000 };
+const CR_ROWS = { .25: [12, 12, 4, 5], .5: [13, 20, 4, 7], 1: [13, 30, 4, 10], 2: [13, 48, 5, 15], 3: [14, 65, 5, 21], 4: [14, 80, 6, 27], 5: [15, 95, 7, 33], 6: [15, 110, 7, 38], 7: [15, 125, 7, 44], 8: [16, 140, 7, 50], 9: [16, 152, 8, 55], 10: [17, 165, 9, 60] };
+const crRow = cr => CR_ROWS[cr] || [17 + Math.floor((cr - 10) / 4), 165 + (cr - 10) * 15, 9 + Math.floor((cr - 10) / 3), 60 + (cr - 10) * 6];   // armor, hit points, to hit, damage a round
+
+// match, size and type, speed, [str dex con int wis cha], main ability, armor change, attacks [name, kind, reach, die, damage], special
+// In a special: {dc} is a saving throw, {big} a heavy roll of damage, {small} a light one
+const BODIES = [
+  [/swarm$|pack$|flock$/i, 'Medium swarm of beasts', '30 ft.', [8, 14, 11, 2, 12, 4], 1, 0, [['Bites', 'melee', 5, 4, 'piercing']], ['Swarm', 'Can share a space with other creatures and fit through tiny gaps. Takes half damage from weapons, and deals half damage once below half its hit points.']],
+  [/dragon|linnorm/i, 'Huge dragon', '40 ft., fly 80 ft.', [20, 10, 20, 15, 13, 18], 0, 2, [['Bite', 'melee', 10, 10, 'piercing'], ['Claw', 'melee', 5, 6, 'slashing']], ['Breath (recharge 5-6)', 'Everyone in a 60-ft. cone makes a DC {dc} Dexterity save, taking {big} {el} damage, or half on a success.']],
+  [/wyvern|manticore|\broc\b/i, 'Large monstrosity', '20 ft., fly 80 ft.', [18, 12, 16, 5, 12, 7], 0, 0, [['Bite', 'melee', 10, 8, 'piercing'], ['Talons', 'melee', 5, 6, 'slashing']], ['Dive', 'If it flies at least 30 ft. straight at a target and hits, the target makes a DC {dc} Strength save or is knocked prone.']],
+  [/kraken|serpent|constrictor|hydra|worm/i, 'Huge monstrosity', '30 ft., swim 40 ft.', [20, 10, 18, 4, 11, 6], 0, 0, [['Bite', 'melee', 10, 10, 'piercing']], ['Crush', 'A creature it bites makes a DC {dc} Strength save or is grappled. It takes {small} bludgeoning damage at the start of each of its turns until it breaks free with the same save.']],
+  [/shark|crocodile/i, 'Large beast', '20 ft., swim 50 ft.', [18, 12, 15, 2, 10, 5], 0, 0, [['Bite', 'melee', 5, 10, 'piercing']], ['Drag under', 'A creature it bites makes a DC {dc} Strength save or is grappled and pulled 10 ft.']],
+  [/crab/i, 'Medium beast', '30 ft., swim 30 ft.', [14, 12, 13, 1, 9, 3], 0, 2, [['Claw', 'melee', 5, 6, 'bludgeoning']], ['Grab', 'A creature hit by the claw is grappled (DC {dc} Strength or Dexterity check to escape). It can hold two at once.']],
+  [/spider/i, 'Large beast', '30 ft., climb 30 ft.', [12, 16, 13, 2, 11, 4], 1, 0, [['Bite', 'melee', 5, 8, 'piercing']], ['Web (recharge 5-6)', 'One creature within 30 ft. makes a DC {dc} Dexterity save or is restrained until it breaks free with a Strength check against the same DC.']],
+  [/leech|spell eater/i, 'Medium aberration', '30 ft., climb 30 ft.', [14, 14, 15, 6, 12, 8], 0, 0, [['Lamprey bite', 'melee', 5, 8, 'necrotic']], ['Drain', 'It regains hit points equal to half the damage its bite deals. A spellcaster it bites also makes a DC {dc} Constitution save or loses concentration.']],
+  [/elder thing/i, 'Huge aberration', '30 ft., climb 30 ft.', [20, 12, 19, 18, 16, 17], 0, 0, [['Tentacle', 'melee', 15, 10, 'bludgeoning']], ['Wrong to look at', 'Each creature that first sees it makes a DC {dc} Wisdom save or is frightened for 1 minute. It repeats the save at the end of each of its turns.']],
+  [/stalker/i, 'Medium aberration', '40 ft., climb 30 ft.', [14, 17, 14, 7, 14, 6], 1, 0, [['Claw', 'melee', 5, 8, 'slashing']], ['Ambush', 'It is hard to see while still (DC {dc} Perception). Its first hit on a surprised creature deals an extra {small} damage.']],
+  [/troll/i, 'Large giant', '30 ft.', [18, 12, 19, 7, 9, 7], 0, 0, [['Claw', 'melee', 5, 6, 'slashing'], ['Bite', 'melee', 5, 6, 'piercing']], ['Regrow', 'Regains {heal} hit points at the start of its turn, unless it took fire or acid damage since its last one.']],
+  [/giant$|ogre|jotun|amalgam/i, 'Huge giant', '40 ft.', [20, 9, 18, 7, 10, 8], 0, 0, [['Great club', 'melee', 10, 10, 'bludgeoning'], ['Thrown rock', 'ranged', 60, 10, 'bludgeoning']], ['Sweep (recharge 5-6)', 'Each creature within 10 ft. makes a DC {dc} Strength save, or takes {small} bludgeoning damage and is knocked prone.']],
+  [/mammoth|\bboar\b|minotaur/i, 'Large beast', '40 ft.', [18, 11, 16, 4, 12, 7], 0, 0, [['Gore', 'melee', 5, 8, 'piercing']], ['Charge', 'If it moves at least 20 ft. straight and hits, the target takes an extra {small} damage and makes a DC {dc} Strength save or is knocked prone.']],
+  [/wolf|hound|panther|bear/i, 'Large beast', '40 ft.', [17, 14, 15, 3, 13, 6], 0, 0, [['Bite', 'melee', 5, 6, 'piercing']], ['Pack hunter', 'Has advantage on an attack if an ally is within 5 ft. of the target. A creature it bites makes a DC {dc} Strength save or is knocked prone.']],
+  [/mephit|sprite/i, 'Small elemental', '30 ft., fly 30 ft.', [7, 15, 12, 9, 11, 12], 1, 0, [['Touch', 'melee', 5, 4, '{el}']], ['Burst', 'When it drops to 0 hit points, each creature within 5 ft. makes a DC {dc} Dexterity save or takes {tiny} {el} damage.']],
+  [/elemental/i, 'Large elemental', '40 ft., fly 30 ft.', [18, 16, 17, 6, 10, 6], 0, 0, [['Slam', 'melee', 5, 8, '{el}']], ['Formless', 'Moves through gaps an inch wide. A creature that ends its turn in its space takes {small} {el} damage.']],
+  [/demon/i, 'Huge fiend', '40 ft., fly 60 ft.', [20, 15, 20, 18, 17, 20], 0, 0, [['Great blade', 'melee', 10, 10, 'slashing'], ['Fire lash', 'melee', 20, 6, 'fire']], ['Hellfire (recharge 5-6)', 'Everyone within 20 ft. of a point it can see makes a DC {dc} Dexterity save, taking {big} fire damage, or half on a success.']],
+  [/intelligence|Governor/i, 'Large construct', '0 ft., hover 30 ft.', [12, 12, 18, 22, 16, 16], 3, 1, [['Arc of current', 'ranged', 90, 8, 'lightning']], ['Override (recharge 5-6)', 'One creature it can see makes a DC {dc} Wisdom save or uses its next action as the machine chooses. A construct has disadvantage on the save.']],
+  [/drone/i, 'Small construct', '0 ft., fly 40 ft.', [8, 15, 12, 6, 10, 3], 1, 0, [['Spark bolt', 'ranged', 60, 6, 'lightning']], ['Glitch', 'If it rolls a 1 to hit, it attacks the nearest creature instead, friend or foe.']],
+  [/golem|automaton|construct|armour|engine$|walker|sentinel|guardian|gargoyle/i, 'Large construct', '30 ft.', [19, 9, 17, 4, 10, 2], 0, 2, [['Slam', 'melee', 5, 8, 'bludgeoning']], ['Made, not born', 'Immune to poison, charm, fear and exhaustion. It needs no air, food or sleep, and never tires of a chase.']],
+  [/ghost|banshee/i, 'Medium undead', '0 ft., fly 40 ft.', [7, 14, 12, 11, 12, 18], 5, -1, [['Cold touch', 'melee', 5, 8, 'necrotic']], ['Wail (once a day)', 'Each living creature within 30 ft. makes a DC {dc} Wisdom save or takes {big} psychic damage. The spirit can also pass through walls and takes half damage from ordinary weapons.']],
+  [/vampire|lich/i, 'Medium undead', '30 ft., climb 30 ft.', [16, 16, 17, 18, 15, 18], 5, 0, [['Draining touch', 'melee', 5, 8, 'necrotic'], ['Dark bolt', 'ranged', 90, 8, 'necrotic']], ['Command the weak (recharge 5-6)', 'One creature within 30 ft. that can see it makes a DC {dc} Wisdom save or is charmed for 1 minute. It repeats the save each time it takes damage.']],
+  [/ghoul|corpse|dead$|drowned sailor/i, 'Medium undead', '30 ft.', [15, 9, 15, 5, 8, 5], 0, -1, [['Claws', 'melee', 5, 6, 'slashing']], ['Will not stay down', 'The first time it would drop to 0 hit points it makes a DC 12 Constitution save, and has 1 hit point instead on a success. Fire or radiant damage prevents this.']],
+  [/skeleton/i, 'Medium undead', '30 ft.', [11, 14, 14, 6, 8, 5], 1, 0, [['Old sword', 'melee', 5, 6, 'slashing'], ['Shortbow', 'ranged', 80, 6, 'piercing']], ['Bones', 'Takes double damage from bludgeoning weapons. Immune to poison and exhaustion.']],
+  [/wight|draugr|headless|drowned admiral|cursed/i, 'Medium undead', '30 ft.', [17, 12, 16, 10, 13, 15], 0, 1, [['Grave-cold blade', 'melee', 5, 8, 'slashing']], ['Life drain', 'A creature it hits makes a DC {dc} Constitution save, or cannot regain hit points until the end of its next turn.']],
+  [/archmage|witch|hag|siren/i, 'Medium humanoid', '30 ft.', [10, 14, 13, 17, 14, 17], 3, -1, [['Hex bolt', 'ranged', 90, 8, 'force'], ['Dagger', 'melee', 5, 4, 'piercing']], ['Beguile (recharge 5-6)', 'One creature within 60 ft. makes a DC {dc} Wisdom save or cannot attack until the end of its next turn.']],
+  [/inventor|engineer/i, 'Medium humanoid', '30 ft.', [10, 14, 13, 17, 12, 10], 3, 0, [['Rivet gun', 'ranged', 60, 8, 'piercing'], ['Heavy wrench', 'melee', 5, 6, 'bludgeoning']], ['Thrown device (recharge 5-6)', 'Each creature within 10 ft. of a point within 40 ft. makes a DC {dc} Dexterity save or takes {big} fire damage, or half on a success.']],
+  [/mirror double/i, 'Medium aberration', '30 ft.', [12, 15, 13, 12, 12, 14], 1, 0, [['Borrowed blade', 'melee', 5, 8, 'slashing']], ['Stolen face', 'It looks like one of the party. Telling the two apart takes a DC {dc} Insight check.']],
+  [/\bgoblin|kobold/i, 'Small humanoid', '30 ft.', [8, 15, 11, 10, 9, 8], 1, 0, [['Crooked blade', 'melee', 5, 6, 'slashing'], ['Shortbow', 'ranged', 80, 6, 'piercing']], ['Slip away', 'Can move out of reach without being attacked, and can hide after it attacks if there is cover.']],
+  [/gunner|hunter|pirate$|deckhand|marine/i, 'Medium humanoid', '30 ft.', [12, 15, 13, 10, 12, 10], 1, 0, [['Cutlass', 'melee', 5, 6, 'slashing'], ['Ranged weapon', 'ranged', 80, 8, 'piercing']], ['Take aim', 'If it does not move on its turn, its first ranged hit deals an extra {tiny} damage.']],
+  [/berserk|\borc\b|raider|jarl|champion/i, 'Medium humanoid', '30 ft.', [17, 12, 16, 9, 11, 10], 0, 0, [['Great axe', 'melee', 5, 12, 'slashing'], ['Throwing axe', 'ranged', 30, 6, 'slashing']], ['Reckless', 'Can attack with advantage on its turn. If it does, attacks against it also have advantage until its next turn.']],
+  [/knight|captain|valkyrie/i, 'Medium humanoid', '30 ft.', [17, 12, 15, 11, 12, 14], 0, 2, [['Longsword', 'melee', 5, 8, 'slashing'], ['Javelin', 'ranged', 30, 6, 'piercing']], ['Give orders', 'Once a turn, one ally within 30 ft. that can hear it adds 1d4 to an attack roll.']],
+  [/cultist/i, 'Medium humanoid', '30 ft.', [11, 13, 11, 10, 11, 12], 1, 0, [['Ritual knife', 'melee', 5, 6, 'slashing']], ['Devotion', 'Has advantage on saves against being charmed or frightened.']],
+  [/./, 'Medium humanoid', '30 ft.', [12, 14, 12, 10, 10, 10], 1, 0, [['Short blade', 'melee', 5, 6, 'piercing'], ['Light crossbow', 'ranged', 80, 8, 'piercing']], ['Gang up', 'Deals an extra {tiny} damage once a turn if an ally is within 5 ft. of the target.']]
+];
+const FOE_ELEMENTS = [[/storm|spark/i, 'lightning'], [/leyline|reactor/i, 'force'], [/bone/i, 'necrotic'], [/linnorm|frost|rime|ice/i, 'cold'], [/smog/i, 'poison'], [/./, 'fire']];
+const ABILITIES = ['Str', 'Dex', 'Con', 'Int', 'Wis', 'Cha'], modOf = v => Math.floor((v - 10) / 2), signed = v => (v < 0 ? '−' + -v : '+' + v), crText = c => ({ .25: '1/4', .5: '1/2' }[c] || String(c));
+
+// how dangerous one creature should be. Ordinary ones go by their tier, since stronger parties
+// already meet more of them; whoever is in charge keeps pace with the party
+function foeRating(f, party) {
+  const L = clamp(party.level, 1, 20), usual = [0, L < 3 ? .25 : .5, 2, 5, 7, 10][f.t];
+  if (!f.lead) return usual;
+  if (f.lead === 'gang') return { .25: .5, .5: 1 }[usual] || usual + 1;
+  return f.lead === 'road' ? Math.max(usual, Math.round(L * .7), 1) : L;
+}
+function statBlock(f, party) {
+  const cr = foeRating(f, party), [ac, hp, hit, dmg] = crRow(cr), B = BODIES.find(b => b[0].test(f.n.replace(/ leader$/, ''))), prof = cr < 1 ? 2 : 2 + Math.floor((cr - 1) / 4), main = hit - prof, el = FOE_ELEMENTS.find(q => q[0].test(f.n))[1];
+  const size = /\bpup\b|rusted/i.test(f.n) ? B[1].replace('Large', 'Medium') : cr < 1 ? B[1].replace(/Huge|Large/, 'Medium') : cr < 4 ? B[1].replace('Huge', 'Large') : B[1];
+  const made = /brass|clockwork|iron /i.test(f.n) ? 'construct' : /^bone /i.test(f.n) ? 'undead' : '', kind = made ? size.split(' ')[0] + ' ' + made : size;
+  const score = B[3].map((v, i) => i === B[4] ? 10 + main * 2 + v % 2 : v + (i === 2 ? Math.floor(cr / 4) : 0)), con = modOf(score[2]);
+  const die = { Small: 6, Medium: 8, Large: 10, Huge: 12 }[size.split(' ')[0]], n = Math.max(1, Math.round(hp / ((die + 1) / 2 + con))), flat = n * con;
+  const roll = (avg, d, plus = 0) => { const k = Math.max(1, Math.round((avg - plus) / ((d + 1) / 2))); return `${Math.max(1, Math.floor(k * (d + 1) / 2) + plus)} (${k}d${d}${plus ? (plus < 0 ? ' − ' : ' + ') + Math.abs(plus) : ''})`; };
+  const times = cr < 2 ? 1 : cr < 11 ? 2 : 3, dc = 8 + prof + main, fill = s => s.replace('{dc}', dc).replace('{big}', roll(dmg * 1.1, 6)).replace('{small}', roll(dmg * .3, 6)).replace('{tiny}', roll(dmg * .2, 4)).replace('{heal}', Math.max(3, Math.round(hp * .08))).replace(/\{el\}/g, el);
+  return {
+    name: f.n, kind, cr: crText(cr), xp: XP[cr], ac: ac + B[5], hp: Math.max(1, Math.floor(n * (die + 1) / 2) + flat), dice: `${n}d${die}${flat ? (flat < 0 ? ' − ' : ' + ') + Math.abs(flat) : ''}`, speed: B[2], init: signed(modOf(score[1])),
+    scores: score.map((v, i) => [ABILITIES[i], v, signed(modOf(v))]), see: 10 + modOf(score[4]), times,
+    attacks: B[6].map(a => ({ name: a[0], how: a[1] === 'melee' ? `melee, reach ${a[2]} ft.` : `ranged, up to ${a[2]} ft.`, hit: signed(hit), dmg: roll(dmg / times, a[3], main), type: fill(a[4]) })),
+    special: { name: B[7][0], text: fill(B[7][1]) }
+  };
+}
+// people on the road who are not looking for a fight
+const PEOPLE_STATS = {
+  plain: { kind: 'Medium humanoid', cr: '0', xp: 10, ac: 10, hp: 4, dice: '1d8', speed: '30 ft.', init: '+0', scores: ABILITIES.map(a => [a, 10, '+0']), see: 10, times: 1, attacks: [{ name: 'Walking stick', how: 'melee, reach 5 ft.', hit: '+2', dmg: '2 (1d4)', type: 'bludgeoning' }], special: { name: 'Not a fighter', text: 'Hides or runs if a fight breaks out.' } }
+};
+function roadPeople(kind, who, party) {
+  const name = who.split(',')[0], t = clamp(Math.ceil(party.level / 4), 1, 5);
+  if (kind === 'stranger') return [{ c: 1, b: { ...statBlock({ n: 'witch', t: Math.min(5, t + 1) }, party), name } }];
+  const out = [{ c: 1, b: { ...PEOPLE_STATS.plain, name } }];
+  if (kind === 'caravan') out.push({ c: Math.max(2, party.size), b: { ...statBlock({ n: 'guard captain', t }, party), name: 'caravan guard' } });
+  return out;
 }
 
 // ---------- things that happen on the road ----------
@@ -1867,6 +2098,10 @@ const ICONS = {
   search: 'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14z M15 15l6 6', plus: 'M12 4v16 M4 12h16', minus: 'M4 12h16', save: 'M12 3v12 M7 10l5 5 5-5 M4 20h16', open: 'M3 20V5h6l2 3h10v12z M3 11h18', share: 'M12 15V3 M7 8l5-5 5 5 M5 12v9h14v-9', close: 'M5 5l14 14 M19 5L5 19', dice: 'M4 4h16v16H4z M8 8h.01 M16 8h.01 M12 12h.01 M8 16h.01 M16 16h.01', edit: 'M4 20l1-5L16 4l4 4L9 19z M13 7l4 4', trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 11v6 M14 11v6', move: 'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3', eye: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z', hide: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M4 20L20 4', undo: 'M8 5L3 10l5 5 M3 10h11a6 6 0 0 1 0 12h-3', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M2 12h20 M12 2c-6 6-6 14 0 20 M12 2c6 6 6 14 0 20', layers: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5', image: 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15.500 8h.01', sliders: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4', print: 'M6 9V3h12v6 M4 9h16v8h-3 M7 17H4V9 M7 14h10v7H7z', down: 'M6 9l6 6 6-6'
 };
 ICONS.palette = 'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-.8-1.500.2-3 2-3H18a3 3 0 0 0 3-3C21 7 17 3 12 3z M7.500 12h.01 M9.500 8h.01 M14.500 8h.01';
+ICONS.measure = 'M3 17L17 3l4 4L7 21z M7 13l2 2 M10 10l3 3 M13 7l2 2';
+ICONS.memo = 'M4 3h16v12l-6 6H4z M20 15h-6v6 M8 8h8 M8 12h5';
+ICONS.person = 'M12 3a4 4 0 1 0 .1 0z M4 21c0-6 3-8 8-8s8 2 8 8';
+ICONS.crate = 'M3 10h18v10H3z M3 10c0-4 2-6 5-6h8c3 0 5 2 5 6 M10 10v5h4v-5';
 ICONS.clock = 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 6v6l4 3';
 for (const k in ROAD) ICONS[k] = ROAD[k].icon;
 const iconPath = {}; const icon2d = k => iconPath[k] || (iconPath[k] = new Path2D(ICONS[k] || ICONS.custom));
@@ -1899,9 +2134,16 @@ function drawMarker(c, kind, x, y, sz, o = {}) {
 
 // ---------- encounter map drawing ----------
 const CELLPX = 34;
+// in the color palettes, what each thing on an encounter map is made of
+const STUFF = { wood: ['farm', 2], stone: ['rock', 1], pale: ['rock', 0], cloth: ['roofs', 0], gold: ['shop'] };
+const PROP_STUFF = { table: 'wood', barrel: 'wood', crate: 'wood', shelf: 'wood', cart: 'wood', wagon: 'wood', log: 'wood', planks: 'wood', mast: 'wood', nest: 'wood', brazier: 'gold', fire: 'gold', chest: 'gold', rubble: 'stone', tomb: 'stone', statue: 'stone', altar: 'stone', menhir: 'stone', stairs: 'pale', urn: 'cloth', throne: 'cloth', bed: 'cloth', tent: 'cloth', shroom: 'cloth' };
+const stuff = k => { const q = INK.ground && STUFF[k]; return q ? q.length > 1 ? INK[q[0]][q[1]] : INK[q[0]] : INK.paper; };
+// props fill themselves with paper, so swap the paper while one is drawn
+function madeOf(k, draw) { const was = INK; INK = { ...was, paper: stuff(k) }; try { draw(); } finally { INK = was; } }
 function drawDungeon(D, opt) {
   const P = CELLPX, pad = P, c = document.createElement('canvas'); c.width = D.w * P + pad * 2; c.height = D.h * P + pad * 2;
   const g = c.getContext('2d'), r = makeRng(D.w * 31 + D.rooms.length * 7 + D.level); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.translate(pad, pad); g.lineCap = g.lineJoin = 'round';
+  const floor = !INK.ground ? INK.paper : D.field ? INK.ground[opt.ground || 0] : D.cave ? INK.rock[0] : INK.street;
   const shape = new Path2D();
   if (D.field) shape.rect(0, 0, D.w * P, D.h * P);
   else if (D.cave) caveLoops(D).forEach(l => { l.forEach((p, i) => i ? shape.lineTo(p[0] * P, p[1] * P) : shape.moveTo(p[0] * P, p[1] * P)); shape.closePath(); });
@@ -1916,12 +2158,13 @@ function drawDungeon(D, opt) {
       else { if (G(D, x, y)) continue; let n = false; for (let dy = -1; dy <= 1 && !n; dy++) for (let dx = -1; dx <= 1; dx++) if (G(D, x + dx, y + dy)) { n = true; break; } if (!n) continue; }
       for (const q of [[.25, .25], [.75, .3], [.3, .78], [.78, .75]]) {
         const a = r() * 3.14, cx = (x + q[0] + r.range(-.08, .08)) * P, cy = (y + q[1] + r.range(-.08, .08)) * P, ca = Math.cos(a), sa = Math.sin(a), h = P * r.range(.24, .33);
-        g.beginPath(); g.ellipse(cx, cy, h * .95, h * .8, a, 0, 7); g.fillStyle = INK.paper; g.fill();
+        g.beginPath(); g.ellipse(cx, cy, h * .95, h * .8, a, 0, 7); g.fillStyle = stuff('stone'); g.fill();
         g.beginPath(); for (let k = -1; k <= 1; k++) { const o = k * P * .13, w = h * r.range(.8, 1.05); g.moveTo(cx - sa * o - ca * w, cy + ca * o - sa * w); g.lineTo(cx - sa * o + ca * w, cy + ca * o + sa * w); } g.stroke();
       }
     }
-    g.strokeStyle = INK.ink; g.lineWidth = 9; g.stroke(shape); g.fillStyle = INK.paper; g.fill(shape, D.cave ? 'evenodd' : 'nonzero');
+    g.strokeStyle = INK.ink; g.lineWidth = 9; g.stroke(shape);
   }
+  g.fillStyle = floor; g.fill(shape, D.cave ? 'evenodd' : 'nonzero');
   g.save(); g.clip(shape, D.cave ? 'evenodd' : 'nonzero');
   wetCells(D, g, P, r);
   if (D.road != null) drawRoad(g, D, P);
@@ -1929,15 +2172,15 @@ function drawDungeon(D, opt) {
   if (D.field) for (let k = 0; k < 170; k++) { const x = r() * D.w, y = r() * D.h; if (G(D, x | 0, y | 0) === 1 && (D.road == null || Math.abs(y - roadY(D, x)) > 2)) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
   g.restore();
   if (D.inner) { g.fillStyle = INK.ink; for (const q of D.inner) g.fillRect(q[0] * P - .5, q[1] * P - .5, P + 1, P + 1); g.lineWidth = 9; g.strokeStyle = INK.ink; g.beginPath(); g.arc(D.shapes[0].c[0] * P, D.shapes[0].c[1] * P, D.shapes[0].c[2] * P, 0, 7); g.stroke(); }
-  if (D.ship) shipwreck(g, D.ship, P);
+  if (D.ship) madeOf('wood', () => shipwreck(g, D.ship, P));
   for (const d of D.doors) drawDoor(g, d.t === 'secret' && !opt.gm ? { ...d, t: 'wall' } : d, P);   // players see plain wall
   if (D.field) { g.save(); g.beginPath(); g.rect(0, 0, D.w * P, D.h * P); g.clip(); }
-  const order = { tree: 2, tent: 1 }; D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => { if (i.gm && !opt.gm) return; if (i.t === 'chest' && !opt.gm) return; g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); (PROPS[i.t] || PROPS.rubble)(g, P, i, r); g.restore(); });
+  const order = { tree: 2, tent: 1 }; D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => { if (i.gm && !opt.gm) return; if (i.t === 'chest' && !opt.gm) return; g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); madeOf(PROPS[i.t] ? PROP_STUFF[i.t] : 'stone', () => (PROPS[i.t] || PROPS.rubble)(g, P, i, r)); g.restore(); });
   if (D.field) { g.restore(); g.strokeStyle = INK.ink; g.lineWidth = 5; g.strokeRect(0, 0, D.w * P, D.h * P); }
   if (opt.keys !== false) for (const o of D.rooms) {
     const x = o.cx * P, y = o.cy * P; g.font = `700 ${P * .62}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.beginPath(); g.arc(x, y, P * .48, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = 2; g.strokeStyle = INK.ink; g.stroke(); g.fillStyle = INK.ink; g.fillText(o.n, x, y + 1);
-    if (opt.gm && o.mark) { const X = (o.mark[0] + .5) * P, Y = (o.mark[1] + .5) * P; g.beginPath(); g.arc(X, Y, P * .46, 0, 7); g.fillStyle = INK.ink; g.fill(); g.strokeStyle = INK.paper; g.lineWidth = 2; g.stroke(); g.save(); g.translate(X, Y + P * .27); g.strokeStyle = INK.ink; const q = pen(g, P * .78, 1.2); GLYPHS.skull(q, r); g.restore(); }
+    if (opt.gm) for (const m of [...(o.mark ? [o.mark] : []), ...(o.marks || [])]) { const X = (m[0] + .5) * P, Y = (m[1] + .5) * P; g.beginPath(); g.arc(X, Y, P * .46, 0, 7); g.fillStyle = INK.ink; g.fill(); g.strokeStyle = INK.paper; g.lineWidth = 2; g.stroke(); g.save(); g.translate(X, Y + P * .27); g.strokeStyle = INK.ink; const q = pen(g, P * .78, 1.2); GLYPHS.skull(q, r); g.restore(); }
   }
   return { c, pad, P };
 }
@@ -1961,7 +2204,7 @@ function drawDoor(g, d, P) {
   else if (d.t === 'secret') { g.font = `700 ${P * .62}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; if (!d.v) g.rotate(-Math.PI / 2); g.fillStyle = INK.paper; g.beginPath(); g.arc(0, 0, P * .34, 0, 7); g.fill(); g.fillStyle = INK.ink; g.fillText('S', 0, 1); g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, P * .34, 0, 7); g.stroke(); }
   else if (d.t === 'gate') { for (let k = -2; k <= 2; k++) { g.beginPath(); g.arc(0, k * P * .19, 2.4, 0, 7); g.fillStyle = INK.ink; g.fill(); } g.beginPath(); g.moveTo(0, -P * .45); g.lineTo(0, P * .45); g.stroke(); }
   else if (d.t === 'open') { b(-P * .1, -P * .5, P * .2, P * .14, INK.ink); b(-P * .1, P * .36, P * .2, P * .14, INK.ink); }
-  else { b(-P * .1, -P * .5, P * .2, P * .12, INK.ink); b(-P * .1, P * .38, P * .2, P * .12, INK.ink); b(-P * .13, -P * .34, P * .26, P * .68); if (d.t === 'locked') { g.beginPath(); g.arc(0, 0, P * .07, 0, 7); g.fillStyle = INK.ink; g.fill(); } }
+  else { b(-P * .1, -P * .5, P * .2, P * .12, INK.ink); b(-P * .1, P * .38, P * .2, P * .12, INK.ink); b(-P * .13, -P * .34, P * .26, P * .68, stuff('wood')); if (d.t === 'locked') { g.beginPath(); g.arc(0, 0, P * .07, 0, 7); g.fillStyle = INK.ink; g.fill(); } }
   g.restore();
 }
 function shipwreck(g, s, P) {
@@ -2011,7 +2254,7 @@ const PROPS = {
   gateway(g, P) { g.strokeStyle = INK.ink; for (let k = 5; k > 0; k--) { g.lineWidth = k % 2 ? 2.5 : 1.2; g.beginPath(); g.ellipse(0, 0, P * .36 * k, P * .3 * k, k * .4, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } },
   tree(g, P, i) { const r = makeRng(i.x * 13 + i.y * 7), s = P * r.range(.75, 1.15); g.strokeStyle = INK.ink; g.fillStyle = inkFill('leafy'); g.lineWidth = 2.2; g.beginPath(); for (let k = 0; k <= 9; k++) { const a = k / 9 * 6.283, b = (k - .5) / 9 * 6.283; if (!k) g.moveTo(s, 0); else g.quadraticCurveTo(Math.cos(b) * s * 1.32, Math.sin(b) * s * 1.32, Math.cos(a) * s, Math.sin(a) * s); } g.fill(); g.stroke(); g.lineWidth = 1.3; g.beginPath(); g.arc(s * .1, s * .1, s * .55, .2, 1.6); g.stroke(); g.beginPath(); g.arc(-s * .1, -s * .1, s * .3, 3.4, 4.8); g.stroke(); },
   chest(g, P) { g.lineWidth = 2.2; box(g, -P * .34, -P * .24, P * .68, P * .48); g.beginPath(); g.moveTo(-P * .34, -P * .04); g.lineTo(P * .34, -P * .04); g.stroke(); box(g, -P * .07, -P * .1, P * .14, P * .16, INK.ink); },
-  trap(g, P) { g.strokeStyle = INK.ink; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(-P * .4, -P * .4, P * .8, P * .8); g.setLineDash([]); g.beginPath(); g.moveTo(-P * .22, -P * .22); g.lineTo(P * .22, P * .22); g.moveTo(P * .22, -P * .22); g.lineTo(-P * .22, P * .22); g.stroke(); },
+  trap(g, P) { g.strokeStyle = INK.mark || INK.ink; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(-P * .4, -P * .4, P * .8, P * .8); g.setLineDash([]); g.beginPath(); g.moveTo(-P * .22, -P * .22); g.lineTo(P * .22, P * .22); g.moveTo(P * .22, -P * .22); g.lineTo(-P * .22, P * .22); g.stroke(); },
   stairs(g, P, i) { g.lineWidth = 2; box(g, -P * .5, -P * .5, P, P); for (let k = 0; k < 6; k++) { const y = -P * .42 + k * P * .17, w = P * (i.dir === 'down' ? .45 - k * .065 : .12 + k * .065); g.beginPath(); g.moveTo(-w, y); g.lineTo(w, y); g.stroke(); } if (i.dir === 'in') { g.font = `italic 700 ${P * .5}px ${SERIF}`; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = INK.paper; g.strokeText('Way in', 0, i.above ? -P * .62 : P * 1.02); g.fillStyle = INK.ink; g.fillText('Way in', 0, i.above ? -P * .62 : P * 1.02); } }
 };
 
@@ -2110,10 +2353,12 @@ function renderTile(world, z, tx, ty, dpr) {
     }
   };
   const curve = (R, a, b) => { g.beginPath(); g.moveTo(X(R.x[a]), Y(R.y[a])); for (let k = a + 1; k < b; k++) g.quadraticCurveTo(X(R.x[k]), Y(R.y[k]), X((R.x[k] + R.x[k + 1]) / 2), Y((R.y[k] + R.y[k + 1]) / 2)); g.lineTo(X(R.x[b]), Y(R.y[b])); };
+  // the piece of a river's curve around points a to b; pieces always lie on the same curve, so they join up
+  const bend = (R, a, b, last) => { a = Math.max(1, a); g.beginPath(); if (a === 1) g.moveTo(X(R.x[0]), Y(R.y[0])); else g.moveTo(X((R.x[a - 1] + R.x[a]) / 2), Y((R.y[a - 1] + R.y[a]) / 2)); for (let k = a; k <= b; k++) { const z = k === last - 1; g.quadraticCurveTo(X(R.x[k]), Y(R.y[k]), X(z ? R.x[last] : (R.x[k] + R.x[k + 1]) / 2), Y(z ? R.y[last] : (R.y[k] + R.y[k + 1]) / 2)); } };
   // --- rivers: banks first, water after the sea so mouths stay open
   const minFlow = s < .4 ? 3.2 : s < .9 ? 1.9 : s < 2 ? 1.2 : 0, rivers = T.rivers.filter(R => R.size > minFlow);
   const rw = (R, k) => Math.max(R.w[k] * s, clamp((.35 + R.w[k] * 7) * (.75 + Math.log2(1 + s) * .28), .6, 4));
-  const riverPass = inner => { for (const R of rivers) seg(R, 20 + s * .4, (a, b) => { for (let k = a - a % 4; k < b; k += 4) { const e = k + 4, w = rw(R, Math.min(R.x.length - 1, k + 2)); if (inner) { if (w < 3) continue; g.lineWidth = w - 2.4; g.strokeStyle = INK.river; } else { g.lineWidth = w; g.strokeStyle = INK.ink; } curve(R, Math.max(0, k - 1), Math.min(R.x.length - 1, e)); g.stroke(); } }); };
+  const riverPass = inner => { for (const R of rivers) seg(R, 20 + s * 2.5, (a, b) => { const last = R.x.length - 1; a = Math.max(0, a - 1); b = Math.min(last, b + 1); for (let k = a - a % 4; k < b; k += 4) { const e = k + 4, w = rw(R, Math.min(R.x.length - 1, k + 2)); if (inner) { if (w < 3) continue; g.lineWidth = w - 2.4; g.strokeStyle = INK.river; } else { g.lineWidth = w; g.strokeStyle = INK.ink; } bend(R, k - 1, Math.min(last - 1, e - 1), last); g.stroke(); } }); };
   if (anyL) riverPass(false);
 
   // --- sea, ripples, coast
@@ -2142,14 +2387,39 @@ function renderTile(world, z, tx, ty, dpr) {
   const list = [], theme = world.doc.params.theme, old = world.doc.params.age > 62, tseed = T.seed ^ (z * 7919);
   const towns = world.towns.filter(q => { const m = TOWN_KINDS[q.kind].r * 1.4 + 40 / s; return q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m; });
   const built = (x, y) => towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s));
+  // Roads, cottages and fields that plants and hills must keep clear of, sorted into 48px squares
+  const BK = 48, blocks = new Map(), fields = [];
+  const block = (x0, y0, x1, y1, r) => { for (let j = Math.max(-5, Math.floor((Math.min(y0, y1) - r) / BK)); j <= Math.min(13, Math.floor((Math.max(y0, y1) + r) / BK)); j++) for (let i = Math.max(-5, Math.floor((Math.min(x0, x1) - r) / BK)); i <= Math.min(13, Math.floor((Math.max(x0, x1) + r) / BK)); i++) { const k = j * 64 + i, l = blocks.get(k); l ? l.push([x0, y0, x1, y1, r]) : blocks.set(k, [[x0, y0, x1, y1, r]]); } };
+  const roadW = k => s > 14 ? Math.max(k === 'road' ? 4.6 : 3.2, (k === 'road' ? .024 : .015) * s) : 4;
+  if (s > 2) {
+    for (const R of world.roads) if (R.k !== 'sea') seg(R, 200 + (s > 14 ? s * 2 : 0), (a, b) => {
+      a = Math.max(0, a - 2); b = Math.min(R.x.length - 1, b + 2); const w = roadW(R.k) / 2, n = s > 14 ? 6 : 1; let px = X(R.x[a]), py = Y(R.y[a]);
+      for (let k = a + 1; k <= b; k++) {           // follow the same rounded curve that is drawn
+        const sx = px, sy = py, cx = X(R.x[k]), cy = Y(R.y[k]), ex = k < b ? (cx + X(R.x[k + 1])) / 2 : cx, ey = k < b ? (cy + Y(R.y[k + 1])) / 2 : cy;
+        for (let q = 1; q <= n; q++) { const t = q / n, u = 1 - t, x = u * u * sx + 2 * u * t * cx + t * t * ex, y = u * u * sy + 2 * u * t * cy + t * t * ey; block(px, py, x, y, w); px = x; py = y; }
+      }
+    });
+    for (const q of world.towns) {
+      const K = TOWN_KINDS[q.kind], m = K.r * 2.4 + 200 / s; if (K.r * s <= 16 || q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const C = getCity(world, q);
+      for (const a of C.approach) for (let k = 1; k < a.pts.length; k++) block(X(q.x + a.pts[k - 1][0]), Y(q.y + a.pts[k - 1][1]), X(q.x + a.pts[k][0]), Y(q.y + a.pts[k][1]), roadW(a.k) / 2);
+      for (const b of C.buildings) if (b.far || dist(0, 0, b.m[0], b.m[1]) > K.r * .8) for (let k = 0; k < b.p.length; k++) { const u = b.p[k], v = b.p[(k + 1) % b.p.length]; block(X(q.x + u[0]), Y(q.y + u[1]), X(q.x + v[0]), Y(q.y + v[1]), 2); }
+      for (const f of C.farms) { const p = f.p.map(v => [X(q.x + v[0]), Y(q.y + v[1])]); fields.push(p); for (let k = 0; k < p.length; k++) { const v = p[(k + 1) % p.length]; block(p[k][0], p[k][1], v[0], v[1], 1); } }
+    }
+  }
+  // does a drawing of this size, standing here, touch any of them?
+  const clash = (wx, wy, sz, wide) => {
+    const x = X(wx), y = Y(wy), r = sz * wide;
+    for (const py of [y - r * .6, y - sz * .5, y - sz * .9 + r * .4]) { const l = blocks.get(Math.floor(py / BK) * 64 + Math.floor(x / BK)); for (const dx of [0, -BK, BK]) { const m = dx ? blocks.get(Math.floor(py / BK) * 64 + Math.floor((x + dx) / BK)) : l; if (m) for (const b of m) if (segDist(x, py, b[0], b[1], b[2], b[3]) < b[4] + r) return true; } }
+    return fields.some(p => inPoly(p, x, y)) || (s > 30 && built(wx, wy - sz * .9 / s));
+  };
   const scatter = (gp, pad, salt, fn) => { const st = gp / s, m = pad / s; for (let j = Math.floor((oy - m) / st); j <= (oy + span + m) / st; j++) for (let i = Math.floor((ox - m) / st); i <= (ox + span + m) / st; i++) { const x = (i + .5 + (hash01(salt, i, j) - .5) * .8) * st, y = (j + .5 + (hash01(salt + 1, i, j) - .5) * .8) * st; if (x < 0 || y < 0 || x >= WW || y >= WH) continue; fn(x, y, hash01(salt + 2, i, j), hash3(salt + 3, i, j)); } };
   const fuzzy = (x, y, h) => cellAt(x + ((h & 255) / 255 - .5) * 7, y + (((h >> 8) & 255) / 255 - .5) * 7);
   const land = (x, y, m) => shoreAt(T, x, y, 6 / s) > (m || .002);
   const bankW = s < .9 ? .12 : s < 3 ? .06 : 0;
   if (s < 70) {
     const fade = 1 - smooth(48, 70, s), mg = Math.max(26, 3.2 * s), msalt = s > 26 / 3.2 ? T.seed + 50 : tseed + 50;
-    scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
-    const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || p > .62 || !land(x, y, .006) || built(x, y)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
+    scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
+    const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
   const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * 1.4 / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
   for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {
@@ -2168,8 +2438,9 @@ function renderTile(world, z, tx, ty, dpr) {
     else if (b === B.SPECIAL) { if (p < .4) { k = SPECIAL_GLYPHS[theme][v % 3]; if (p < .02) k = SPECIAL_GLYPHS[theme].at(-1); sz *= 1.12; } }
     else if (p < .008 * roomy) k = 'leafy'; else if (p < .1 * roomy) { k = 'tuft'; sz *= .6; }   // open grass
     if (!k && r === 2 && p > .95) k = 'rock';
-    if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) continue; if (T.riverGap(x, y, bankW) < 5 / s) continue;
-    list.push([y, k, v % 4, sz * (.85 + (h >>> 24) / 255 * .3), x, 1]);
+    if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) continue; if ((s > 14 ? T.riverEdge(x, y) : T.riverGap(x, y, bankW)) < 5 / s) continue;
+    sz *= .85 + (h >>> 24) / 255 * .3; if (s > 2 && clash(x, y, k === 'tuft' || k === 'rock' || k === 'dune' || k === 'marsh' || k === 'drift' ? sz * .5 : sz, k === 'tuft' ? .4 : k === 'dune' || k === 'marsh' || k === 'drift' || k === 'rock' ? .8 : .34)) continue;
+    list.push([y, k, v % 4, sz, x, 1]);
   }
   list.sort((a, b) => a[0] - b[0]); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; stamp(g, glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
 
@@ -2183,9 +2454,10 @@ function renderTile(world, z, tx, ty, dpr) {
     if (s < .34) return;
     for (const pass of s > 14 ? [0, 1] : [0]) for (const R of world.roads) {
       const sea = R.k === 'sea'; if ((seaOnly && !sea) || (R.k === 'trail' && s < .75)) continue; if (sea && pass) continue;
-      seg(R, 30, (a0, b0) => {
+      seg(R, 30 + (s > 14 ? s * 2 : 0), (a0, b0) => {
+        a0 = Math.max(0, a0 - 2); b0 = Math.min(R.x.length - 1, b0 + 2);   // start well outside, so the curve is the same in every tile
         // leave the last stretch into a town to the town itself
-        const near = s > 12 ? world.towns.filter(q => q.x > ox - 3 && q.x < ox + span + 3 && q.y > oy - 3 && q.y < oy + span + 3) : []; let st = -1; const put = (a, b) => {
+        const near = s > 12 ? world.towns.filter(q => q.x > ox - 6 && q.x < ox + span + 6 && q.y > oy - 6 && q.y < oy + span + 6) : []; let st = -1; const put = (a, b) => {
           if (sea) { g.strokeStyle = INK.ink; g.globalAlpha = .5; g.lineWidth = 1.2; g.setLineDash([2, 6]); g.lineDashOffset = R.d[a] * s; curve(R, a, b); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; return; }
           const major = R.k === 'road';
           if (s > 14) { const w = Math.max(major ? 4.6 : 3.2, (major ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; curve(R, a, b); g.stroke(); }
@@ -2221,7 +2493,7 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
   if (s > 60) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
     if (p.ship && s > 160) { const a = Math.atan2(p.y2 - p.y, p.x2 - p.x), l = .026 * s; g.save(); g.translate(cx + lerp(p.x, p.x2, .62) * s - Math.sin(a) * .017 * s * p.ship, cy + lerp(p.y, p.y2, .62) * s + Math.cos(a) * .017 * s * p.ship); g.rotate(a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(-l, -l * .3); g.quadraticCurveTo(l * .3, -l * .42, l, 0); g.quadraticCurveTo(l * .3, l * .42, -l, l * .3); g.closePath(); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.beginPath(); g.moveTo(-l * .1, -l * .3); g.lineTo(-l * .1, l * .3); g.moveTo(l * .4, -l * .2); g.lineTo(l * .4, l * .2); g.stroke(); g.restore(); } }
   // parks
-  for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && inPoly(p, x, y)) stamp(g, glyph(theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : 'leafy', (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
+  for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && C.dry(x, y) && [[0, 0], [-.3, -.4], [.3, -.4], [0, -.9]].every(o => inPoly(p, x + o[0] * Math.min(k, 90) / s, y + o[1] * Math.min(k, 90) / s))) stamp(g, glyph(theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : 'leafy', (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
   // houses: solid blocks from afar, roofs close up
   const far = s < 260, batch = new Path2D(); g.lineWidth = clamp(s / 420, .7, 2);
   for (const b of C.buildings) {
@@ -2234,7 +2506,12 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
     if (b.deco && s > 500) { const k = { steam: 'stack', magi: 'shard', norse: null, dark: null }[theme]; if (k) stamp(g, glyph(k, 1, clamp(.018 * s, 10, 70), dpr), cx + b.m[0] * s, cy + (b.m[1] + .004) * s); }
   }
   if (far) { g.fillStyle = INK.roofs ? INK.roofs[0] : INK.ink; g.globalAlpha = ruined ? .45 : INK.roofs ? 1 : .88; g.fill(batch); if (INK.roofs && s > 110) { g.lineWidth = .6; g.stroke(batch); } g.globalAlpha = 1; }
-  // temple, castle, square
+  // the big buildings, then temple, castle and square
+  for (const k of C.marks) if (!k.own && vis(k.m, .12 * s)) {
+    poly(k.p); if (s > 260) { g.save(); g.translate(.003 * s, .003 * s); g.fillStyle = INK.ink; g.globalAlpha = .8; g.fill(); g.restore(); } g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 170, 1.4, 4); if (ruined) g.setLineDash([6, 4]); g.stroke(); g.setLineDash([]);
+    if (k.court) { poly(k.court); g.fillStyle = INK.street || INK.sea; g.fill(); g.lineWidth = clamp(s / 320, 1, 2.5); g.stroke(); }
+    else if (s > 200) { g.lineWidth = 1.1; g.globalAlpha = .7; g.save(); poly(k.p); g.clip(); g.beginPath(); for (const v of k.p) { g.moveTo(cx + k.m[0] * s, cy + k.m[1] * s); g.lineTo(cx + v[0] * s, cy + v[1] * s); } if (k.kind === 'barracks' || k.kind === 'guild') { g.beginPath(); k.p.forEach((v, i) => { const x = cx + lerp(v[0], k.m[0], .12) * s, y = cy + lerp(v[1], k.m[1], .12) * s; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); } g.stroke(); g.restore(); g.globalAlpha = 1; }
+  }
   if (C.temple && vis(C.temple.m, .3 * s)) { poly(C.temple.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 160, 1.4, 4); g.stroke(); if (s > 200) { const q = C.temple.p, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], l = (a, b) => { g.moveTo(cx + a[0] * s, cy + a[1] * s); g.lineTo(cx + b[0] * s, cy + b[1] * s); }; g.lineWidth = 1.2; g.beginPath(); l(mid(q[0], q[1]), mid(q[6], q[7])); l(mid(q[3], q[4]), mid(q[9], q[10])); g.stroke(); } }
   if (C.castle && vis(C.castle.m, .5 * s)) {
     const K = C.castle; poly(K.wall); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(.009 * s, 2, 12); g.stroke(); if (s > 250) { g.strokeStyle = INK.paper; g.lineWidth *= .4; g.stroke(); g.strokeStyle = INK.ink; }
@@ -2295,7 +2572,7 @@ class MapView {
     c.addEventListener('contextmenu', e => { if (!this.on.menu) return; e.preventDefault(); pts.clear(); c.classList.remove('drag'); this.vel = null; const p = pos(e), w = this.toWorld(p[0], p[1]); this.on.menu(w[0], w[1], e.clientX, e.clientY); });
     c.addEventListener('pointerdown', e => { if (e.button) return; c.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; last = pos(e); this.vel = null; this.anim = null; this.zoomTo = null; pinch = 0; });
     c.addEventListener('pointermove', e => {
-      const p = pos(e); if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; return; } pts.set(e.pointerId, p);
+      const p = pos(e); if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; if (this.trip && this.mode) this.dirty = true; return; } pts.set(e.pointerId, p);
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); this.x = w[0] - (m[0] - this.w / 2) / this.s; this.y = w[1] - (m[1] - this.h / 2) / this.s; } pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
       const dx = p[0] - last[0], dy = p[1] - last[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 4) { this.x -= dx / this.s; this.y -= dy / this.s; this.vel = [dx, dy, performance.now()]; this.autoHome = false; c.classList.add('drag'); this.dirty = true; } last = p;
     });
@@ -2308,7 +2585,7 @@ class MapView {
   hitAt(p) { for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (p[0] >= h.b[0] && p[0] <= h.b[2] && p[1] >= h.b[1] && p[1] <= h.b[3]) return h; } return null; }
   click(p) { const w = this.toWorld(p[0], p[1]); if (this.mode) { this.on.place && this.on.place(w[0], w[1]); return; } const h = this.hitAt(p) || this.houseAt(w); this.on.pick && this.on.pick(h); }
   buildingAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; for (const b of getCity(this.world, q).buildings) if (inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, b }; } return null; }
-  houseAt(w) { if (this.s < 260) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const b of C.buildings) if (b.shop && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, shop: b.shop }; } return null; }
+  houseAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const k of C.marks) if (inPoly(k.p, w[0] - q.x, w[1] - q.y)) return { poi: q, mark: k }; if (this.s >= 260) for (const b of C.buildings) if ((b.shop || b.home) && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return b.shop ? { poi: q, shop: b.shop } : { poi: q, home: b.home }; } return null; }
 
   loop(now) {
     requestAnimationFrame(this.loop); const dt = Math.min(.05, (now - (this.t0 || now)) / 1000); this.t0 = now; if (!this.world) return;
@@ -2318,7 +2595,7 @@ class MapView {
     }
     if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } this.x = w[0] - (z.px - this.w / 2) / this.s; this.y = w[1] - (z.py - this.h / 2) / this.s; this.dirty = true; }
     if (this.vel && !this.c.classList.contains('drag')) { this.x -= this.vel[0] / this.s; this.y -= this.vel[1] / this.s; const f = Math.exp(-dt * 7); this.vel[0] *= f; this.vel[1] *= f; if (Math.abs(this.vel[0]) + Math.abs(this.vel[1]) < .4) this.vel = null; this.dirty = true; }
-    if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode ? 'crosshair' : h && (h.poi || (h.label && !this.viewer)) ? 'pointer' : ''; }
+    if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.memo ? h.memo.id : h.home ? h.poi.id + h.home.id : h.mark ? h.poi.id + h.mark.id : h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode ? 'crosshair' : h && (h.poi || h.memo || (h.label && !this.viewer)) ? 'pointer' : ''; }
     if (this.dirty || this.pending) this.draw();
   }
   draw() {
@@ -2366,6 +2643,16 @@ class MapView {
       jobs.push(() => { drawMarker(g, q.kind, p[0], p[1], hot ? sz * 1.2 : sz, { hot, secret: q.secret, ruined: q.ruined }); if (nm) this.text(g, q.name + (q.secret ? ' (secret)' : ''), p[0], ly, { size: fs, weight: T && T.rank < 2 ? 700 : 600, style: T ? '' : 'italic' }); });
     }
     const underline = b => { g.strokeStyle = INK.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(b[0], b[3]); g.lineTo(b[2], b[3]); g.stroke(); };
+    // names of the big buildings
+    if (s > 210 && this.show.towns) for (const q of W.towns) { if (q.secret && this.viewer || !onScreen(this.toScreen(q.x, q.y), TOWN_KINDS[q.kind].r * s * 1.5)) continue; for (const k of getCity(W, q).marks) {
+      const a = this.toScreen(q.x + k.m[0], q.y + k.m[1]); if (!onScreen(a, 90)) continue; const hot = this.hover === q.id + k.id || this.selShop === q.id + k.id, fs = s > 500 ? 15 : 13, w = this.measure(g, k.name, fs, 700);
+      // under the building, or over it if something is in the way; a castle is big enough to write on
+      let y0 = 1e9, y1 = -1e9; for (const v of k.p) { y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); } const up = (y0 - k.m[1]) * s - fs * .8, dn = (y1 - k.m[1]) * s + fs * .8, at = d => [a[0] - w / 2 - 4, a[1] + d - fs * .7, a[0] + w / 2 + 4, a[1] + d + fs * .7];
+      const b = (k.kind === 'castle' ? [0, dn, up] : [dn, up, 0]).map(at).find(free) || (hot ? at(dn) : null); if (!b) continue; a[1] = (b[1] + b[3]) / 2; boxes.push(b); hits.push({ b, poi: q, mark: k }); jobs.push(() => { this.text(g, k.name, a[0], a[1], { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); } }
+    // houses with a name or a resident
+    if (s > 420 && this.show.towns) for (const q of W.towns) { if (!q.homes || !q.homes.length || q.secret && this.viewer) continue; for (const h of getCity(W, q).homes) {
+      const a = this.toScreen(q.x + h.at[0], q.y + h.at[1]); if (!onScreen(a, 90)) continue; const hot = this.hover === q.id + h.id || this.selShop === q.id + h.id, t = homeTitle(h), w = this.measure(g, t, 13, 600), b = [a[0] - w / 2 - 3, a[1] + .012 * s, a[0] + w / 2 + 3, a[1] + .012 * s + 17]; if (!hot && !free(b)) continue;
+      boxes.push(b); hits.push({ b, poi: q, home: h }); jobs.push(() => { this.text(g, t, a[0], b[1] + 8, { size: 13, weight: 600, style: 'italic' }); if (hot) underline(b); }); } }
     // shops
     if (s > 420) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
       jobs.push(() => { g.beginPath(); g.arc(a[0], a[1], 11, 0, 7); g.fillStyle = hot ? INK.paper : INK.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(); g.save(); g.translate(a[0] - 7, a[1] - 7); g.scale(14 / 24, 14 / 24); g.lineWidth = 2.6; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(icon2d('shop')); g.restore(); if (nm) this.text(g, sh.name, a[0], a[1] + 20, { size: fs, weight: 600 }); }); } }
@@ -2377,11 +2664,174 @@ class MapView {
       g.save(); g.translate(p[0], p[1]); g.rotate(l.ang); this.text(g, str, 0, off, { size: fs, weight: nat ? 700 : 500, style: nat ? '' : 'italic', space, halo: l.kind === 'sea' || l.kind === 'bay' ? INK.sea : INK.paper, hw: 5, alpha: nat ? .82 : .92 }); g.restore();
     }
     for (let i = jobs.length - 1; i >= 0; i--) jobs[i]();
+    if (!this.viewer) drawMemos(this, g, hits); drawMeasure(this, g);
     this.hits = hits; this.scaleBar(g);
   }
   measure(g, t, fs, w) { const k = t + '|' + w; this.mw = this.mw || new Map(); let v = this.mw.get(k); if (!v) { g.font = `${w} 20px ${SERIF}`; v = g.measureText(t).width / 20; this.mw.set(k, v); } return v * fs; }
   scaleBar(g) { const want = 110 / this.s, p = 10 ** Math.floor(Math.log10(want)), m = [1, 2, 5, 10].map(k => k * p).filter(v => v <= want).pop(), w = m * this.s, x = this.inset[0] + 18, y = this.h - 18, t = m >= 1 ? `${m} mile${m > 1 ? 's' : ''}` : `${Math.round(m * 5280 / 10) * 10} feet`; for (const q of [[INK.paper, 6], [INK.ink, 2]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w, y - 6); g.stroke(); } this.text(g, t, x + w / 2, y - 12, { size: 13, weight: 600 }); }
 }
+
+// ---------- right-click tools: travel, notes, residents, additions to encounter rooms ----------
+
+// ----- how far is it? -----
+// Miles in a day of travel. Roads follow the lines on the map; the rest is cross country.
+const PACE = { road: 24, wild: 16, sea: 48 };
+const routeNets = new WeakMap();
+function routeNet(world) {
+  let N = routeNets.get(world.roads); if (N) return N;
+  const ids = new Map(), at = [], adj = [], node = p => { const k = Math.round(p[0] * 20) + ',' + Math.round(p[1] * 20); let i = ids.get(k); if (i == null) { ids.set(k, i = at.length); at.push([p[0], p[1]]); adj.push([]); } return i; };
+  world.doc.roads.forEach((rd, n) => {
+    const R = world.roads[n], sub = rd.k === 'sea' ? 4 : 5;
+    for (let k = 1; k < rd.pts.length; k++) { const a = node(rd.pts[k - 1]), b = node(rd.pts[k]), i = (k - 1) * sub, j = k * sub, e = { R, i, j, mi: R.d[j] - R.d[i], k: rd.k === 'sea' ? 'sea' : 'road' }; adj[a].push({ to: b, e }); adj[b].push({ to: a, e }); }
+  });
+  routeNets.set(world.roads, N = { at, adj }); return N;
+}
+function crossesWater(T, a, b) { const n = clamp(Math.ceil(dist(a[0], a[1], b[0], b[1]) / 1.5), 2, 400); for (let k = 1; k < n; k++) if (shoreAt(T, lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n), .05) < 0) return true; return false; }
+// days on foot straight across the land: hills are slow and mountains slower
+function wildDays(T, a, b) { const d = dist(a[0], a[1], b[0], b[1]), n = clamp(Math.ceil(d / 4), 1, 200); let k = 0; for (let i = 0; i < n; i++) k += [1, 1.4, 2.5][T.relief[cellAt(lerp(a[0], b[0], (i + .5) / n), lerp(a[1], b[1], (i + .5) / n))]] || 1; return d / PACE.wild * k / n; }
+function findRoute(world, a, b) {
+  const T = world.T, straight = dist(a[0], a[1], b[0], b[1]), out = { straight, road: 0, wild: 0, sea: 0, lines: [], days: Infinity }, { at, adj } = routeNet(world), n = at.length;
+  if (!crossesWater(T, a, b)) Object.assign(out, { wild: straight, days: wildDays(T, a, b), lines: [[a, b]] });
+  if (!n || straight < 1.5) return out;
+  // step on to the road at one of the closest points, and off again at the other end
+  const near = p => { const l = at.map((q, i) => [dist(p[0], p[1], q[0], q[1]), i]).sort((x, y) => x[0] - y[0]).slice(0, 10); return l.filter(q => q[0] < 120 && (q[0] < 1 || !crossesWater(T, p, at[q[1]]))); };
+  const cost = new Float64Array(n).fill(Infinity), from = new Array(n), off = new Map(near(b).map(q => [q[1], q[0]])), heap = new Heap(Math.max(4096, n * 12)), done = new Uint8Array(n);
+  for (const [d, i] of near(a)) { cost[i] = wildDays(T, a, at[i]); from[i] = { hop: d }; heap.push(cost[i], i); }
+  let end = -1, best = out.days;
+  while (heap.n) {
+    const i = heap.pop(); if (done[i]) continue; done[i] = 1; if (cost[i] >= best) break;
+    if (off.has(i)) { const c = cost[i] + wildDays(T, at[i], b); if (c < best) { best = c; end = i; } }
+    for (const { to, e } of adj[i]) { const c = cost[i] + e.mi / PACE[e.k]; if (c < cost[to]) { cost[to] = c; from[to] = { prev: i, e }; heap.push(c, to); } }
+  }
+  if (end < 0) return out;
+  const r = { straight, road: 0, wild: off.get(end), sea: 0, lines: [[at[end], b]], days: best };
+  for (let i = end; ;) { const f = from[i]; if (!f.e) { r.wild += f.hop; r.lines.push([a, at[i]]); break; } r[f.e.k] += f.e.mi; const l = []; for (let k = f.e.i; k <= f.e.j; k++) l.push([f.e.R.x[k], f.e.R.y[k]]); r.lines.push(l); i = f.prev; }
+  return r;
+}
+const milesText = m => m < .2 ? `${Math.max(10, Math.round(m * 528) * 10)} feet` : m < 10 ? `${+m.toFixed(1)} mile${m.toFixed(1) === '1.0' ? '' : 's'}` : `${Math.round(m)} miles`;
+// a day of travel is eight hours
+function timeText(days) { const h = days * 8, many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`; return h < 1 ? many(Math.max(1, Math.round(h * 60)), 'minute') : h < 7.75 ? many(Math.round(h * 2) / 2, 'hour') : many(days < 10 ? Math.round(days * 2) / 2 : Math.round(days), 'day'); }
+function measureFrom(x, y, name) {
+  const snap = (x, y) => { const h = map.hitAt(map.toScreen(x, y)), p = h && h.poi && !h.shop && !h.mark && !h.home && h.poi; return p ? [p.x, p.y, p.name] : [x, y, '']; }, a = name ? [x, y, name] : [x, y, ''];
+  closeInfo(); pickSpot(`Measuring from ${a[2] || 'here'}: click where the journey ends`, (x1, y1) => {
+    if (!okSpot(x1, y1)) return false; const b = snap(x1, y1), r = findRoute(world, a, b), ok = isFinite(r.days), bits = ['road', 'wild', 'sea'].filter(k => r[k] >= .1).map(k => `${milesText(r[k])} ${{ road: 'by road', wild: 'cross country', sea: 'by ship' }[k]}`);
+    const sail = r.sea / PACE.sea, ride = (r.days - sail) / 1.5 + sail, go = ok ? `<b>On foot:</b> ${timeText(r.days)}. <b>Riding:</b> ${timeText(ride)}.<br>${r.road || r.sea ? `Route: ${bits.join(', ')}. ` : ''}${milesText(r.straight)} in a straight line.` : `${milesText(r.straight)} in a straight line. There is no way there by land or by a known ship route.`;
+    // after the picking mode has ended, leave the route on the map until it is dismissed
+    setTimeout(() => { map.trip = { a, b, lines: ok ? r.lines : [[a, b]] }; map.dirty = true; const h = $('#hint'); h.innerHTML = `<span class="trip"><b>${esc(a[2] || 'Start')} to ${esc(b[2] || 'end')}</b><br>${go}</span><button class="btn small">Done</button>`; h.hidden = false; $('button', h).onclick = endPick; });
+  });
+  map.trip = { a }; map.dirty = true;
+}
+function drawMeasure(v, g) {
+  const M = v.trip; if (!M) return; const lines = M.lines || (v.mouse ? [[M.a, v.toWorld(v.mouse[0], v.mouse[1])]] : []);
+  g.save(); g.lineCap = g.lineJoin = 'round';
+  for (const [c, w, d] of [[INK.paper, 8, []], [INK.mark || INK.ink, 3.4, [9, 8]]]) { g.strokeStyle = c; g.lineWidth = w; g.setLineDash(d); for (const l of lines) { g.beginPath(); l.forEach((q, i) => { const p = v.toScreen(q[0], q[1]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); g.stroke(); } }
+  g.setLineDash([]); for (const q of [M.a, M.b]) if (q) { const p = v.toScreen(q[0], q[1]); g.beginPath(); g.arc(p[0], p[1], 6, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = 3; g.strokeStyle = INK.ink; g.stroke(); } g.restore();
+}
+
+// ----- the storyteller's own notes, pinned to the map -----
+function editMemo(m, x, y) {
+  dialog(`<h2>${m ? 'Edit note' : 'Add a note'}</h2><label>Note<textarea name="text" rows="4" maxlength="2000" required>${esc(m ? m.text : '')}</textarea></label><p class="note">Only you see this. Notes are left out of player copies.</p><div class="end">${m ? '<button class="btn" value="del" formnovalidate>Remove note</button>' : ''}<span class="gap"></span><button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid" value="ok">${m ? 'Save' : 'Add note'}</button></div>`, (v, act) => {
+    const text = v.text.trim(); if (act === 'del') return dropMemo(m); if (!text) return false;
+    change(d => { d.memos = d.memos || []; if (m) d.memos.find(q => q.id === m.id).text = text; else d.memos.push({ id: 'n' + d.nextId++, x, y, text }); }, { light: true });
+  });
+}
+function dropMemo(m) { change(d => { d.memos = d.memos.filter(q => q.id !== m.id); }, { light: true }); toast('Note removed. Undo brings it back.'); }
+function drawMemos(v, g, hits) {
+  for (const m of v.world.doc.memos || []) {
+    const p = v.toScreen(m.x, m.y); if (p[0] < -150 || p[1] < -40 || p[0] > v.w + 150 || p[1] > v.h + 40) continue; const hot = v.hover === m.id, k = hot ? 24 : 20, x = p[0] - k / 2, y = p[1] - k, f = k * .34;
+    g.save(); g.lineJoin = 'round'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + k, y); g.lineTo(x + k, y + k - f); g.lineTo(x + k - f, y + k); g.lineTo(x, y + k); g.closePath(); g.strokeStyle = INK.paper; g.lineWidth = 5; g.stroke(); g.fillStyle = INK.shop || INK.paper; g.fill(); g.strokeStyle = INK.ink; g.lineWidth = 2; g.stroke();
+    g.lineWidth = 1.5; g.beginPath(); for (const q of [.3, .52, .74]) { g.moveTo(x + k * .2, y + k * q); g.lineTo(x + k * (q > .7 ? .5 : .8), y + k * q); } g.moveTo(x + k, y + k - f); g.lineTo(x + k - f, y + k - f); g.lineTo(x + k - f, y + k); g.stroke(); g.restore();
+    hits.push({ b: [x - 3, y - 3, x + k + 3, y + k + 3], memo: m }); if (hot || v.s > 6) { const t = m.text.split('\n')[0], s = t.length > 34 ? t.slice(0, 32).trim() + '…' : t; v.text(g, s, p[0], p[1] + 10, { size: 13, weight: 600, style: 'italic' }); }
+  }
+}
+
+// ----- houses with a name, or with somebody in them -----
+const JOBS = L('a midwife|a retired soldier|a laundress|a cartwright|a widowed clerk|a street musician|a rat catcher|a seamstress|a night watchman|a schoolteacher|a gravedigger|a pastry cook|a candle maker|an out-of-work actor|a ferry hand|a tax collector|a herb gatherer|a letter writer|a roofer|a gambler between wins');
+const homeTitle = h => h.name || (h.who ? `${h.who.name.split(' ').pop()} house` : 'House');
+function makeResident() { const r = makeRng((Math.random() * 1e9) | 0), p = person(world.doc.params.theme, r); return { name: p.name, folk: p.folk, job: r.pick(JOBS), trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS) }; }
+function putHome(poi, h, spot, more) {
+  let id = h && h.id; change(() => { poi.homes = poi.homes || []; if (h) Object.assign(poi.homes.find(q => q.id === id), more); else poi.homes.push({ id: id = 'h' + world.doc.nextId++, spot: [spot[0], spot[1]], ...more }); }); openTown(poi, null, true, id);
+}
+function nameHome(poi, h, spot) {
+  const spare = h && h.who;
+  dialog(`<h2>Name this building</h2><label>Name on the map<input name="name" value="${esc(h ? h.name || '' : '')}" maxlength="80" placeholder="The old mill" ${spare ? '' : 'required'}></label>${spare ? '<p class="note">Leave it empty to use the resident\'s family name.</p>' : ''}${dlgEnd('Save')}`, v => { const name = v.name.trim(); if (!name && !spare) return false; putHome(poi, h, spot, { name }); });
+}
+function moveIn(poi, h, spot) { const who = makeResident(); putHome(poi, h, spot, { who }); toast(`${who.name} lives here`); }
+function dropHome(poi, h) { change(() => { poi.homes = poi.homes.filter(q => q.id !== h.id); }); openTown(poi, null, true); }
+function homesHtml(homes, openId) {
+  return homes.length ? `<h3>Homes and other buildings</h3><div class="shops">${homes.map(h => `<details data-mark="${h.id}" ${h.id === openId ? 'open' : ''}><summary><b>${esc(homeTitle(h))}</b><span>${h.who ? 'Home' : 'Building'}</span></summary>${h.who ? `<p><b>${esc(h.who.name)}</b>, ${esc(h.who.folk)}, is ${esc(h.who.job)} who ${esc(h.who.trait)}.</p>${PLAYER || !h.who.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(h.who.secret)}</p>`}` : PLAYER ? '' : '<p>Nobody has been introduced here yet.</p>'}<div class="acts"><button class="btn small" data-hgo="${h.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-hname="${h.id}">Rename</button><button class="btn small" data-hwho="${h.id}">${h.who ? 'Someone else' : 'Who lives here?'}</button><button class="btn small" data-hdel="${h.id}">Remove</button>`}</div></details>`).join('')}</div>` : '';
+}
+function homeClicks(b, poi, homes) {
+  const d = b.dataset, h = homes.find(q => q.id === (d.hgo || d.hname || d.hwho || d.hdel)); if (!h) return false;
+  if (d.hgo) { map.selShop = poi.id + h.id; map.flyTo(poi.x + h.at[0], poi.y + h.at[1], 1500); } if (d.hname) nameHome(poi, h); if (d.hwho) moveIn(poi, h); if (d.hdel) dropHome(poi, h); return true;
+}
+
+// ----- adding to a room on an encounter map -----
+// Saved on the place as extras: { level: [{ id, room, t: 'foe' | 'trap' | 'loot', x, y, ... }] }
+const DAY_EASY = [0, 25, 50, 75, 125, 250, 300, 350, 450, 550, 600, 800, 1000, 1100, 1250, 1400, 1600, 2000, 2100, 2400, 2800], DAY_DEADLY = [0, 100, 200, 400, 500, 1100, 1400, 1700, 2100, 2400, 2800, 3600, 4500, 5100, 5700, 6400, 7200, 8800, 9500, 10900, 12700];
+function threatOf(foes, party) {
+  let xp = 0, n = 0; for (const f of foes) { xp += XP[foeRating(f, party)] * f.c; n += f.c; } const V = clamp(party.level, 1, 20), each = xp * (n < 2 ? 1 : n < 3 ? 1.5 : n < 7 ? 2 : n < 11 ? 2.5 : n < 15 ? 3 : 4) / party.size;
+  return each >= DAY_DEADLY[V] ? 'Deadly' : each >= DAY_EASY[V] * 3 ? 'Hard' : each >= DAY_EASY[V] * 1.7 ? 'Fair' : 'Easy';
+}
+function addExtras(D, doc, poi) {
+  const list = (poi.extras || {})[D.level], party = doc.party || { level: 3, size: 4 }; if (!list) return;
+  for (const q of list) {
+    const o = D.rooms[q.room]; if (!o) continue; const c = G(D, q.x, q.y) ? [q.x, q.y] : o.cells[0] || [Math.floor(o.cx), Math.floor(o.cy)];
+    if (q.t === 'foe') { o.foes.push({ n: q.n, t: q.tier, c: q.c, lead: q.lead ? 'boss' : 0, id: q.id }); (o.marks = o.marks || []).push(c); o.threat = threatOf(o.foes, party); }
+    if (q.t === 'trap') { (o.moreTraps = o.moreTraps || []).push({ ...trapFor(q.name, 10 + hashStr(q.id) % 4 + Math.floor(party.level / 4), party.level), id: q.id }); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
+    if (q.t === 'loot') { (o.moreLoot = o.moreLoot || []).push({ text: q.text, id: q.id }); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); }
+  }
+}
+function roomAt(D, x, y) { let i = D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y)), bd = 1e9; if (i < 0 && G(D, x, y)) D.rooms.forEach((o, k) => { const d = dist(x + .5, y + .5, o.cx, o.cy); if (d < bd) { bd = d; i = k; } }); return i; }
+// change the encounter without losing the spot being looked at
+function changeRoom(fn) {
+  const k = dun, poi = k.poi; change(() => fn(poi), { light: true }); if (!$('#info').hidden) openPlace(poi);
+  openDungeon(poi, k.level); Object.assign(dun, { x: k.x, y: k.y, s: k.s, hot: k.hot }); dunDraw(); const li = $(`#dun li[data-r="${k.hot}"]`); if (li) { li.classList.add('on'); li.scrollIntoView({ block: 'nearest' }); }
+}
+function addToRoom(q) { const l = dun.level; changeRoom(p => { p.extras = { ...(p.extras || {}) }; p.extras[l] = [...(p.extras[l] || []), { ...q, id: 'e' + world.doc.nextId++ }]; }); }
+function dropExtra(id) { const l = dun.level; changeRoom(p => { p.extras = { ...p.extras, [l]: p.extras[l].filter(q => q.id !== id) }; }); toast('Removed. Undo brings it back.'); }
+function roomMenu(x, y, sx, sy) {
+  const D = dun.D, i = roomAt(D, x, y); if (i < 0) return; const o = D.rooms[i], field = D.layout === 'field', at = { room: i, x, y }; dun.hot = i; $$('#dun li[data-r]').forEach((l, k) => l.classList.toggle('on', k === i)); dunDraw();
+  showMenu(sx, sy, 'Add to this room', `<b>${esc(o.name)}</b><button role="menuitem" data-a="foe">${svg('battlefield', 18)}Add monster</button><button role="menuitem" data-a="trap">${svg('close', 18)}Add trap</button><button role="menuitem" data-a="loot">${svg('crate', 18)}Add treasure</button>`, b => {
+    const th = THEMES[world.doc.params.theme], party = world.doc.party || { level: 3, size: 4 }, pick = l => l[Math.floor(Math.random() * l.length)];
+    if (b.dataset.a === 'foe') {
+      const mon = th.mon.slice().sort((p, q) => p.t - q.t || p.n.localeCompare(q.n)), usual = clamp(Math.ceil(party.level / 4), 1, 5), def = pick(mon.filter(m => m.t === usual));
+      dialog(`<h2>Add monster</h2><label>Monster<select name="n">${mon.map(m => `<option value="${esc(m.n)}" ${m === def ? 'selected' : ''}>${esc(cap1(m.n))} (challenge ${crText(foeRating({ t: m.t }, party))})</option>`).join('')}</select></label><label>How many<input type="number" name="c" min="1" max="20" value="1" required></label><label class="check"><input type="checkbox" name="lead"> This is the boss: match its strength to the party's level</label>${dlgEnd('Add to room')}`, v => { const m = mon.find(q => q.n === v.n); addToRoom({ ...at, t: 'foe', n: m.n, tier: m.t, c: clamp(parseInt(v.c) || 1, 1, 20), lead: v.lead ? 1 : 0 }); });
+    }
+    if (b.dataset.a === 'trap') { const l = field ? [...FIELD_TRAPS, ...TRAPS] : [...TRAPS, ...FIELD_TRAPS], def = pick(field ? FIELD_TRAPS : TRAPS); dialog(`<h2>Add trap</h2><label>Trap<select name="n">${l.map(t => `<option ${t === def ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>${dlgEnd('Add to room')}`, v => addToRoom({ ...at, t: 'trap', name: v.n })); }
+    if (b.dataset.a === 'loot') {
+      const roll = () => { const g = Math.round((8 + Math.random() * 22) * (1 + party.level * 1.4)); return cap1(pick(TREASURE).replace('{g}', g).replace('{c}', th.coin)); };
+      const d = dialog(`<h2>Add treasure</h2><label>Treasure<span class="row"><input name="text" value="${esc(roll())}" required maxlength="160"><button type="button" class="btn icon" data-roll aria-label="Suggest something else" title="Suggest something else">${svg('dice')}</button></span></label>${dlgEnd('Add to room')}`, v => { if (!v.text.trim()) return false; addToRoom({ ...at, t: 'loot', text: v.text.trim().replace(/\.$/, '') }); });
+      $('[data-roll]', d).onclick = () => { $('[name=text]', d).value = roll(); };
+    }
+  });
+}
+
+// ----- the menus on a right click (or a long press) -----
+function showMenu(sx, sy, label, html, pick) {
+  const m = $('#menu'); m.setAttribute('aria-label', label); m.innerHTML = html; m.hidden = false; m.scrollTop = 0; m.style.left = Math.max(8, Math.min(sx, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = Math.max(8, Math.min(sy, innerHeight - m.offsetHeight - 8)) + 'px'; $('button', m).focus({ preventScroll: true });
+  m.onclick = e => { const b = e.target.closest('button'); if (!b) return; m.hidden = true; pick(b); };
+  m.onkeydown = e => { const bs = $$('button', m), i = bs.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); bs[(i + d + bs.length) % bs.length].focus(); } if (e.key === 'Escape') { e.stopPropagation(); m.hidden = true; if ($('#dun').hidden) map.c.focus({ preventScroll: true }); } };
+}
+function mapMenu(x, y, sx, sy) {
+  if (map.mode || !okSpot(x, y)) return; const th = world.doc.params.theme, item = (k, icon, text) => `<button role="menuitem" data-a="${k}">${svg(icon, 18)}${text}</button>`;
+  const r = map.c.getBoundingClientRect(), top = map.hitAt([sx - r.left, sy - r.top]), under = (top && !top.label ? top : map.houseAt([x, y])) || {}, p = under.poi;
+  const spot = item('note', 'memo', 'Add note here') + item('measure', 'measure', 'Measure distance from here');
+  // show a menu; `acts` holds what each choice does, and notes and measuring work everywhere
+  const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (acts[a]) acts[a](); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
+  if (under.memo) return menu('Note', 'Your note', item('edit', 'edit', 'Read or edit note') + item('del', 'trash', 'Remove note') + item('measure', 'measure', 'Measure distance from here'), { edit: () => editMemo(under.memo), del: () => dropMemo(under.memo) });
+  if (under.shop) return menu('Shop', under.shop.name, `${item('open', 'shop', 'Show details')}${item('edit', 'edit', 'Edit shop')}<hr>${spot}`, { open: () => openTown(p, under.shop.id, true), edit: () => editShop(p, under.shop) });
+  if (under.mark) return menu('Building', under.mark.name, `${item('open', 'city', 'Show details')}${item('name', 'edit', 'Rename')}<hr>${spot}`, { open: () => openTown(p, null, true, under.mark.id), name: () => renameMark(p, under.mark) });
+  if (under.home) { const h = under.home; return menu('Building', homeTitle(h), `${item('open', 'village', 'Show details')}${item('name', 'edit', h.name ? 'Rename' : 'Name this building')}${item('who', 'person', h.who ? 'Someone else lives here' : 'Who lives here?')}${item('del', 'trash', 'Make it an ordinary house')}<hr>${spot}`, { open: () => openTown(p, null, true, h.id), name: () => nameHome(p, h), who: () => moveIn(p, h), del: () => dropHome(p, h) }); }
+  if (p) return menu('Place', p.name, `${item('open', 'search', 'Show details')}${PLACE_KINDS[p.kind] ? item('enter', 'dungeon', 'Open encounter map') : isTown(p.kind) ? item('visit', 'town', 'Zoom to streets') : ''}${item('secret', p.secret ? 'eye' : 'hide', p.secret ? 'Reveal to players' : 'Hide from players')}${item('edit', 'edit', 'Edit')}<hr>${spot}`, { open: () => openPoi(p, true), enter: () => { openPlace(p); openDungeon(p); }, visit: () => { openTown(p, null, true); visit(p); }, secret: () => toggleSecret(p), edit: () => editPlace(p), measure: () => measureFrom(p.x, p.y, p.name) });
+  const hit = map.buildingAt([x, y]), town = hit && !hit.poi.ruined ? hit.poi : null;
+  if (town) return menu('Building', 'This building', `${item('who', 'person', 'Who lives here?')}${item('name', 'edit', 'Name this building')}${spot}<hr><b>Create shop</b><button role="menuitem" data-t="">${svg('dice', 18)}Surprise me</button>${THEMES[th].allShops.map(s => s.type).sort((a, b) => a.localeCompare(b)).map(t => `<button role="menuitem" data-t="${esc(t)}">${svg('shop', 18)}${esc(t)}</button>`).join('')}`, { who: () => moveIn(town, null, hit.b.m), name: () => nameHome(town, null, hit.b.m), other: b => createShop(town, b.dataset.t, hit.b.m) });
+  menu('Map', 'This spot', `${spot}<hr><b>Add encounter</b>${Object.keys(ROAD).map(k => `<button role="menuitem" data-k="${k}">${svg(k, 18)}${esc(kindLabel(th, k))}</button>`).join('')}<button role="menuitem" data-k="any">${svg('dice', 18)}Surprise me</button><hr><button role="menuitem" data-k="place">${svg('plus', 18)}Add another kind of place</button>`, { other: b => { const k = b.dataset.k, ks = Object.keys(ROAD); k === 'place' ? placeAtSpot(x, y) : addEncounter(k === 'any' ? ks[Math.floor(Math.random() * ks.length)] : k, x, y); } });
+}
+function renameMark(poi, k) {
+  dialog(`<h2>Rename</h2><label>Name of the ${esc(k.label.toLowerCase())}<input name="name" value="${esc(k.name)}" maxlength="80"></label><p class="note">Leave it empty to go back to the made-up name.</p>${dlgEnd('Save')}`, v => { change(() => { const n = { ...(poi.markNames || {}) }; if (v.name.trim()) n[k.kind] = v.name.trim(); else delete n[k.kind]; poi.markNames = n; }); openTown(poi, null, true, k.id); });
+}
+function toggleSecret(poi) { change(() => poi.secret = !poi.secret); openPoi(poi, true); toast(poi.secret ? 'Hidden: player copies will leave it out' : 'Revealed to players'); }
 
 // ---------- app: panels, editing, saving, sharing ----------
 const $ = (q, el = document) => el.querySelector(q);
@@ -2426,7 +2876,7 @@ function start() {
   build();
   map = new MapView($('#map')); map.viewer = PLAYER;
   map.pad = () => innerWidth < 760 ? [0, 0] : [$('#forge') && !$('#forge').hidden ? 340 : 0, !$('#info').hidden ? 380 : 0];
-  map.on.pick = h => { if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) renameLabel(h.label); else closeInfo(); };
+  map.on.pick = h => { if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) renameLabel(h.label); else closeInfo(); };
   if (!PLAYER) map.on.menu = mapMenu;
   map.on.place = (x, y) => placeAt && placeAt(x, y);
   wire();
@@ -2448,14 +2898,14 @@ function busy(fn, msg) {
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
 
 // ---------- changes, undo, autosave ----------
-const edited = () => { const d = world.doc; return !!(d.touched || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.extraShops)); };
+const edited = () => { const d = world.doc; return !!(d.touched || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.extras || p.extraShops)); };
 function change(fn, opt = {}) {
   undoStack.push(JSON.stringify(world.doc)); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false;
   fn(world.doc); if (!opt.soft) world.doc.touched = true; refreshWorld(world); if (!opt.light) map.invalidate(); map.dirty = true; stash();
 }
 function undo() {
   const s = undoStack.pop(); if (!s) return; $('#b-undo').disabled = !undoStack.length; const doc = JSON.parse(s), same = JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel;
-  if (same) { world.doc = doc; world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); stash(); toast('Undone'); }
+  if (same) { world.doc = doc; world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
   else busy(() => { world = openDoc(doc); show(true); stash(); toast('Undone'); });
 }
 function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(world.doc)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
@@ -2490,7 +2940,7 @@ function rebuild() {
   const focus = document.activeElement && document.activeElement.id, top = $('#forge .scroll').scrollTop;
   busy(() => {
     pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })); undoStack.push(JSON.stringify(prev)); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false;
-    world = newDoc(params, keep); world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; }
+    world = newDoc(params, keep); world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; }
     show(!moved); if (moved) map.home(); stash(); $('#forge .scroll').scrollTop = top; const f = focus && document.getElementById(focus); if (f && $('#forge').contains(f)) f.focus();
   }, moved ? 'Raising mountains' : 'Founding towns');
 }
@@ -2506,18 +2956,23 @@ const tags = poi => (poi.secret ? `<span class="tag">${svg('hide', 14)} Hidden f
 const editBar = poi => PLAYER ? '' : `<div class="acts"><button class="btn" data-do="edit">${svg('edit', 18)}Edit</button><button class="btn" data-do="move">${svg('move', 18)}Move</button><button class="btn" data-do="secret">${svg(poi.secret ? 'eye' : 'hide', 18)}${poi.secret ? 'Reveal' : 'Hide'}</button><button class="btn" data-do="del">${svg('trash', 18)}Delete</button></div>`;
 const notesHtml = poi => PLAYER || !poi.notes ? '' : `<h3>Storyteller notes</h3><p class="notes">${esc(poi.notes)}</p>`;
 
-function openTown(poi, shopId, still) {
-  const f = townFacts(world, poi), nat = nationAt(world, poi.x, poi.y), shops = getCity(world, poi).shops, coin = THEMES[world.doc.params.theme].coin; select(poi);
+function openTown(poi, shopId, still, markId) {
+  const f = townFacts(world, poi), nat = nationAt(world, poi.x, poi.y), city = getCity(world, poi), shops = city.shops, marks = city.marks, homes = city.homes, coin = THEMES[world.doc.params.theme].coin; select(poi);
   const e = panel(`${headHtml(poi, `${TOWN_KINDS[poi.kind].label}${nat ? ' in ' + esc(nat.name) : ''}`)}<div class="scroll">${tags(poi)}<p>${esc(poi.desc || f.desc)}</p>
   <dl><div><dt>People</dt><dd>${poi.ruined ? 'Few, if any' : f.pop.toLocaleString('en')}</dd></div><div><dt>Ruled by</dt><dd>${esc(cap1(f.ruler))}</dd></div><div><dt>Speaks for the town</dt><dd>${esc(f.speaker)}, ${esc(f.speakerFolk)}</dd></div></dl>
   <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button></div>${notesHtml(poi)}
   ${PLAYER ? '' : `<h3>What is going on</h3><ul class="hooks">${f.hooks.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`}
+  ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}<div class="acts"><button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
+  ${homesHtml(homes, markId)}
   ${poi.ruined ? '' : `<div class="h3row"><h3>Shops and services</h3>${PLAYER ? '' : `<button class="btn small" data-do="addshop">${svg('plus', 16)}Add shop</button>`}</div><div class="shops">${shops.map(s => `<details data-shop="${s.id}" ${s.id === shopId ? 'open' : ''}><summary><b>${esc(s.name)}</b><span>${esc(s.type)}</span></summary><p>${esc(s.purpose)}.</p><p>Run by <b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}${s.trait ? `, who ${esc(s.trait)}` : ''}.</p>${s.wares && s.wares.length ? `<table>${s.wares.map(w => `<tr><td>${esc(w[0])}</td><td>${w[1] ? `${w[1]} ${coin}` : 'free'}</td></tr>`).join('')}</table>` : ''}${PLAYER || !s.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(s.secret)}</p>`}<div class="acts"><button class="btn small" data-go="${s.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-edit="${s.id}">Edit</button>`}</div></details>`).join('')}</div>`}
   ${editBar(poi)}</div>`);
+  if (markId) { map.selShop = poi.id + markId; const d = $(`[data-mark="${markId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
   if (shopId) { map.selShop = poi.id + shopId; const d = $(`[data-shop="${shopId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
   e.onclick = ev => {
     const b = ev.target.closest('button'); if (!b) return; if (common(b, poi)) return;
     if (b.dataset.do === 'visit') visit(poi); if (b.dataset.do === 'addshop') editShop(poi, null); if (b.dataset.edit) editShop(poi, shops.find(s => s.id === b.dataset.edit));
+    if (b.dataset.mgo) { const k = marks.find(q => q.id === b.dataset.mgo); map.selShop = poi.id + k.id; map.flyTo(poi.x + k.m[0], poi.y + k.m[1], 1100); }
+    if (b.dataset.mname) renameMark(poi, marks.find(q => q.id === b.dataset.mname)); if (homeClicks(b, poi, homes)) return;
     if (b.dataset.go) { const s = shops.find(q => q.id === b.dataset.go); map.selShop = poi.id + s.id; map.flyTo(poi.x + s.at[0], poi.y + s.at[1], 1500); }
   };
 }
@@ -2527,13 +2982,13 @@ function openPlace(poi) {
   const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && !(PLAYER && world.doc.noDungeons); select(poi);
   const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
   ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
-  if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
+  if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false, ground: groundOf(poi) }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
   e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); };
 }
 function common(b, poi) {
   if (b.hasAttribute('data-x')) { closeInfo(); return true; } const k = b.dataset.do;
   if (k === 'edit') { editPlace(poi); return true; }
-  if (k === 'secret') { change(() => poi.secret = !poi.secret); openPoi(poi, true); toast(poi.secret ? 'Hidden: player copies will leave it out' : 'Revealed to players'); return true; }
+  if (k === 'secret') { toggleSecret(poi); return true; }
   if (k === 'del') { change(d => { d.pois = d.pois.filter(p => p.id !== poi.id); }); closeInfo(); toast(`${poi.name} removed. Undo brings it back.`); return true; }
   if (k === 'move') { pickSpot(`Click where ${poi.name} should go`, (x, y) => { if (!okSpot(x, y)) return false; change(() => { poi.x = x; poi.y = y; poi.port = isTown(poi.kind) && nearWater(world.T, x, y, TOWN_KINDS[poi.kind].r * .9); }); openPoi(poi, true); }); return true; }
   return false;
@@ -2541,8 +2996,8 @@ function common(b, poi) {
 
 // ---------- adding and editing places ----------
 let placeAt = null;
-function pickSpot(msg, fn) { map.mode = 'place'; map.c.style.cursor = 'crosshair'; const h = $('#hint'); h.innerHTML = `${esc(msg)} <button class="btn small">Cancel</button>`; h.hidden = false; $('button', h).onclick = endPick; placeAt = (x, y) => { if (fn(x, y) !== false) endPick(); }; }
-function endPick() { map.mode = null; placeAt = null; $('#hint').hidden = true; map.c.style.cursor = ''; }
+function pickSpot(msg, fn) { endPick(); map.mode = 'place'; map.c.style.cursor = 'crosshair'; const h = $('#hint'); h.innerHTML = `${esc(msg)} <button class="btn small">Cancel</button>`; h.hidden = false; $('button', h).onclick = endPick; placeAt = (x, y) => { if (fn(x, y) !== false) endPick(); }; }
+function endPick() { map.mode = null; map.trip = null; map.dirty = true; placeAt = null; $('#hint').hidden = true; map.c.style.cursor = ''; }
 function okSpot(x, y) { if (x < 0 || y < 0 || x > WW || y > WH) { toast('That is off the edge of the world'); return false; } return true; }
 const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).filter(k => !isRoad(k)).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="On the road">${Object.keys(ROAD).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option></optgroup>`; };
 function dialog(html, onOk) {
@@ -2555,24 +3010,11 @@ function placeForm(p, isNew) {
   const wet = isNew && shoreAt(world.T, p.x, p.y, .05) < 0;
   return `<h2>${isNew ? 'Add a place' : 'Edit place'}</h2><label>What is it?<select name="kind">${kindOptions(p.kind)}</select></label><label>Name<span class="row"><input name="name" value="${esc(p.name)}" required maxlength="80"><button type="button" class="btn icon" data-roll aria-label="Suggest another name" title="Suggest another name">${svg('dice')}</button></span></label>
   <label>Description<textarea name="desc" rows="3" placeholder="Leave empty to have one written for you">${esc(p.desc)}</textarea></label><label>Storyteller notes<textarea name="notes" rows="3" placeholder="Never included in player copies">${esc(p.notes)}</textarea></label>
+  <label class="town">Street plan<select name="streets"><option value="">Surprise me</option>${Object.entries(STREETS).map(([k, v]) => `<option value="${k}" ${p.streets === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
   <label class="place">How long to play<select name="clocks"><option value="0">Work it out from the encounter map</option>${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${p.clocks === n ? 'selected' : ''}>${n} of 5: ${LENGTHS[n]}</option>`).join('')}</select></label>
   <label class="check"><input type="checkbox" name="secret" ${p.secret ? 'checked' : ''}> Hide from players for now</label><label class="check town"><input type="checkbox" name="ruined" ${p.ruined ? 'checked' : ''}> In ruins</label>${isNew && !wet ? `<label class="check town"><input type="checkbox" name="road" checked> Build a road to the nearest town</label>` : ''}${wet ? '<p class="note">This spot is at sea.</p>' : ''}`;
 }
 function wireForm(d) { const k = $('[name=kind]', d), n = $('[name=name]', d), sync = () => { $$('.town', d).forEach(e => e.hidden = !isTown(k.value)); $('.place', d).hidden = !PLACE_KINDS[k.value]; }; let auto = n.value; sync(); k.onchange = () => { sync(); if (n.value === auto) n.value = auto = suggest(k.value); }; $('[data-roll]', d).onclick = () => n.value = auto = suggest(k.value); }
-// the menu on a right click (or a long press): drop a road encounter right here
-function mapMenu(x, y, sx, sy) {
-  const m = $('#menu'), th = world.doc.params.theme; if (map.mode || !okSpot(x, y)) return;
-  const hit = map.buildingAt([x, y]), town = hit && !hit.poi.ruined ? hit.poi : null, taken = town && hit.b.shop; m.setAttribute('aria-label', town ? 'Building' : 'Add encounter');
-  if (taken) m.innerHTML = `<b>${esc(taken.name)}</b><button role="menuitem" data-s="open">${svg('shop', 18)}Show details</button><button role="menuitem" data-s="edit">${svg('edit', 18)}Edit shop</button>`;
-  else if (town) m.innerHTML = `<b>Create shop</b><button role="menuitem" data-t="">${svg('dice', 18)}Surprise me</button>${THEMES[th].allShops.map(s => s.type).sort((a, b) => a.localeCompare(b)).map(t => `<button role="menuitem" data-t="${esc(t)}">${svg('shop', 18)}${esc(t)}</button>`).join('')}`;
-  else m.innerHTML = `<b>Add encounter</b>${Object.keys(ROAD).map(k => `<button role="menuitem" data-k="${k}">${svg(k, 18)}${esc(kindLabel(th, k))}</button>`).join('')}<button role="menuitem" data-k="any">${svg('dice', 18)}Surprise me</button><hr><button role="menuitem" data-k="place">${svg('plus', 18)}Add another kind of place</button>`;
-  m.hidden = false; m.style.left = Math.max(8, Math.min(sx, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = Math.max(8, Math.min(sy, innerHeight - m.offsetHeight - 8)) + 'px'; $('button', m).focus({ preventScroll: true });
-  m.onclick = e => { const b = e.target.closest('button'); if (!b) return; m.hidden = true;
-    if (b.dataset.s) return b.dataset.s === 'edit' ? editShop(town, taken) : openTown(town, taken.id);
-    if (b.dataset.t != null) return createShop(town, b.dataset.t, hit.b.m);
-    if (b.dataset.k === 'place') return placeAtSpot(x, y); const ks = Object.keys(ROAD); addEncounter(b.dataset.k === 'any' ? ks[Math.floor(Math.random() * ks.length)] : b.dataset.k, x, y); };
-  m.onkeydown = e => { const bs = $$('button', m), i = bs.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); bs[(i + d + bs.length) % bs.length].focus(); } if (e.key === 'Escape') { e.stopPropagation(); m.hidden = true; map.c.focus({ preventScroll: true }); } };
-}
 function createShop(poi, type, spot) {
   const s = { ...randomShop(world.doc, type || null, makeRng((Math.random() * 1e9) | 0)), id: 'x' + world.doc.nextId++, spot: [spot[0], spot[1]] };
   change(() => (poi.extraShops = poi.extraShops || []).push(s)); openTown(poi, s.id, true); toast(`${s.name} is open for business`);
@@ -2590,13 +3032,13 @@ function addPlace() { closeInfo(); pickSpot('Click the map where the new place s
 function placeAtSpot(x, y) {
     if (!okSpot(x, y)) return false; const p = { x, y, kind: 'village', name: suggest('village'), desc: '', notes: '' };
     wireForm(dialog(placeForm(p, true) + dlgEnd('Add to map'), v => {
-      const q = { id: 'p' + world.doc.nextId++, kind: v.kind, x, y, name: v.name.trim() || 'Unnamed', desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, seed: (Math.random() * 2e9) | 0, user: true }; if (isTown(v.kind)) { q.ruined = !!v.ruined; q.port = nearWater(world.T, x, y, TOWN_KINDS[v.kind].r * .9); }
+      const q = { id: 'p' + world.doc.nextId++, kind: v.kind, x, y, name: v.name.trim() || 'Unnamed', desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, seed: (Math.random() * 2e9) | 0, user: true }; if (isTown(v.kind)) { q.streets = v.streets || ''; q.ruined = !!v.ruined; q.port = nearWater(world.T, x, y, TOWN_KINDS[v.kind].r * .9); }
       let road = null; const near = isTown(v.kind) && v.road && nearestTown(world.doc, x, y);
       change(d => { d.pois.push(q); if (near) { world.roadEdges = null; road = layRoad(world, q, near, TOWN_KINDS[v.kind].rank < 2 ? 'road' : 'trail'); } }); openPoi(q); toast(near && !road ? `${q.name} added. No land route to ${near.name} for a road.` : `${q.name} is on the map`);
     }));
 }
 function editPlace(p) {
-  wireForm(dialog(placeForm(p) + dlgEnd('Save changes'), v => { change(() => { Object.assign(p, { kind: v.kind, name: v.name.trim() || p.name, desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, ruined: isTown(v.kind) && !!v.ruined }); }); openPoi(p, true); }));
+  wireForm(dialog(placeForm(p) + dlgEnd('Save changes'), v => { change(() => { Object.assign(p, { kind: v.kind, name: v.name.trim() || p.name, desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, streets: v.streets || '', ruined: isTown(v.kind) && !!v.ruined }); }); openPoi(p, true); }));
 }
 function editShop(poi, s) {
   const isNew = !s, r = makeRng((Math.random() * 1e9) | 0), types = THEMES[world.doc.params.theme].allShops; s = s || randomShop(world.doc, null, r);
@@ -2614,17 +3056,24 @@ function renameLabel(l) {
 
 // ---------- encounter maps ----------
 let dun = null;
+const statHtml = (b, c, id) => `<details class="stat"><summary><b>${esc(cap1(b.name))}${c > 1 ? ` <i>×${c}</i>` : ''}</b><span>AC ${b.ac}, HP ${b.hp}</span></summary>
+  <p class="kind">${esc(b.kind)}, challenge ${b.cr} (${b.xp.toLocaleString('en')} XP${c > 1 ? ' each' : ''})</p>
+  <p><b>Armor class</b> ${b.ac}</p><p><b>Hit points</b> ${b.hp} (${b.dice})</p><p><b>Speed</b> ${b.speed}</p><p><b>Initiative</b> ${b.init}, <b>passive Perception</b> ${b.see}</p>
+  <div class="abil">${b.scores.map(q => `<div><b>${q[0]}</b>${q[1]}<span>${q[2]}</span></div>`).join('')}</div>
+  ${b.times > 1 ? `<p><b>Attacks ${b.times === 2 ? 'twice' : 'three times'}</b> each turn, in any mix.</p>` : ''}${b.attacks.map(a => `<p><b>${esc(a.name)}</b> (${a.how}): ${a.hit} to hit, ${a.dmg} ${a.type} damage.</p>`).join('')}
+  <p><b>${esc(b.special.name)}:</b> ${esc(b.special.text)}</p>${id ? `<p><button class="btn small" data-rm="${id}">Remove</button></p>` : ''}</details>`;
 function openDungeon(poi, level = 0) {
   const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false), party = world.doc.party || { level: 3, size: 4 }; level = D.level;
   dun = { poi, D, gm, grid, level, x: 0, y: 0, s: 1, hot: -1 };
   const names = D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
-  el.innerHTML = `<header class="${D.depth > 3 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
+  el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
   <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label>${PLAYER ? '' : `<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party"><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div><ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${o.trap ? `<p><b>Trap:</b> ${esc(o.trap)}.</p>` : ''}${o.loot ? `<p><b>Treasure:</b> ${esc(o.loot)}.</p>` : ''}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party"><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div><ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.npc ? roadPeople(poi.kind, o.npc, party) : o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))).map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>Treasure:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
   el.hidden = false; paintDungeon(); fitDungeon(); $('[data-d=close]', el).focus({ preventScroll: true });
 }
-function paintDungeon() { dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid }); }
+const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
+function paintDungeon() { dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi) }); }
 function fitDungeon() { const st = $('#dun .stage'), c = $('canvas', st), d = devicePixelRatio || 1, r = st.getBoundingClientRect(); c.width = r.width * d; c.height = r.height * d; dun.d = d; dun.s = Math.min(r.width / dun.img.c.width, r.height / dun.img.c.height) * .97; dun.x = (r.width - dun.img.c.width * dun.s) / 2; dun.y = (r.height - dun.img.c.height * dun.s) / 2; dunDraw(); }
 function dunDraw() { const c = $('#dun canvas'), g = c.getContext('2d'), k = dun.d; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.setTransform(k * dun.s, 0, 0, k * dun.s, k * dun.x, k * dun.y); g.imageSmoothingQuality = 'high'; g.drawImage(dun.img.c, 0, 0); if (dun.hot >= 0) { const o = dun.D.rooms[dun.hot], P = dun.img.P; g.strokeStyle = INK.ink; g.lineWidth = 5; g.beginPath(); g.arc(o.cx * P + dun.img.pad, o.cy * P + dun.img.pad, P * .8, 0, 7); g.stroke(); } }
 function closeDungeon() { $('#dun').hidden = true; $('#dun').innerHTML = ''; map.c.focus({ preventScroll: true }); }
@@ -2635,21 +3084,22 @@ function newLayout(p, done) {
   <label>${field ? 'Size' : 'Size of each floor'}<select name="size">${opt('', 'Any', was.size)}${Object.keys(SIZES).map(k => opt(k, SIZES[k], was.size)).join('')}</select></label>
   <p class="note">This replaces the current map, monsters and treasure. Undo brings them back.</p>${dlgEnd('Draw new layout')}`, v => {
     const want = { floors: +v.floors || 0, clocks: +v.clocks || 0, size: v.size || '' }, b = planLayout(world.doc, p, want);
-    change(() => { p.reroll = b.reroll; p.plan = b.plan; if (want.clocks) p.clocks = 0; }, { light: true }); openPlace(p); done();
+    change(() => { p.reroll = b.reroll; p.plan = b.plan; delete p.extras; if (want.clocks) p.clocks = 0; }, { light: true }); openPlace(p); done();
     if (b.off) toast(`The closest fit for those settings is ${b.clocks} of 5 clocks`);
   });
 }
 function wireDungeon() {
   const el = $('#dun'); let drag = null; const redo = l => { const k = dun; openDungeon(k.poi, l); };
   el.addEventListener('click', e => {
-    const b = e.target.closest('button'), li = e.target.closest('li[data-r]'); if (li) { dun.hot = +li.dataset.r; const o = dun.D.rooms[dun.hot], P = dun.img.P, r = $('.stage', el).getBoundingClientRect(); dun.s = Math.max(dun.s, .9); dun.x = r.width / 2 - (o.cx * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - (o.cy * P + dun.img.pad) * dun.s; mark(); dunDraw(); return; }
+    const rm = e.target.closest('[data-rm]'); if (rm) return dropExtra(rm.dataset.rm); if (e.target.closest('.stat')) return; const b = e.target.closest('button'), li = e.target.closest('li[data-r]'); if (li) { dun.hot = +li.dataset.r; const o = dun.D.rooms[dun.hot], P = dun.img.P, r = $('.stage', el).getBoundingClientRect(); dun.s = Math.max(dun.s, .9); dun.x = r.width / 2 - (o.cx * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - (o.cy * P + dun.img.pad) * dun.s; mark(); dunDraw(); return; }
     if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d; if (k === 'close') closeDungeon(); if (k === 'reroll') newLayout(dun.poi, () => redo(0));
     if (k === 'png') dun.img.c.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
   });
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
   el.addEventListener('change', e => { const k = e.target.dataset.d; if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); } if (k === 'gm') { dun.gm = e.target.checked; redo(dun.level); } if (k === 'plevel' || k === 'psize') { const v = clamp(parseInt(e.target.value) || 1, 1, k === 'plevel' ? 20 : 10), par = { level: 3, size: 4, ...(world.doc.party || {}) }; par[k === 'plevel' ? 'level' : 'size'] = v; change(d => d.party = par, { light: true, soft: true }); redo(dun.level); } });
   el.addEventListener('wheel', e => { if (!e.target.closest('.stage')) return; e.preventDefault(); const r = $('.stage', el).getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = clamp(dun.s * Math.exp(-clamp(e.deltaY, -200, 200) * .002), .12, 4), k = s / dun.s; dun.x = x - (x - dun.x) * k; dun.y = y - (y - dun.y) * k; dun.s = s; dunDraw(); }, { passive: false });
-  el.addEventListener('pointerdown', e => { if (e.target.tagName === 'CANVAS') { drag = [e.clientX, e.clientY, 0]; e.target.setPointerCapture(e.pointerId); } });
+  el.addEventListener('contextmenu', e => { if (e.target.tagName !== 'CANVAS' || !dun.gm) return; e.preventDefault(); drag = null; const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P; roomMenu(Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P), e.clientX, e.clientY); });
+  el.addEventListener('pointerdown', e => { if (e.target.tagName === 'CANVAS' && !e.button) { drag = [e.clientX, e.clientY, 0]; e.target.setPointerCapture(e.pointerId); } });
   el.addEventListener('pointermove', e => { if (!drag) return; dun.x += e.clientX - drag[0]; dun.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY, drag[2] + Math.abs(e.clientX - drag[0]) + Math.abs(e.clientY - drag[1])]; dunDraw(); });
   el.addEventListener('pointerup', e => { if (drag && drag[2] < 5) { const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P, x = Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), y = Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P); const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in'); drag = null; if (st) { const up = (st.dir === 'up') === (dun.D.layout === 'tower'); redo(dun.level + (up ? 1 : -1)); return; } dun.hot = dun.D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y)); mark(); const li = $(`li[data-r="${dun.hot}"]`, el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); dunDraw(); } drag = null; });
 }
@@ -2666,10 +3116,10 @@ function openText(t) {
 // The player copy really lacks the hidden things: they are removed, not just not shown
 function playerDoc(doc, dungeons, dangers = true) {
   const d = JSON.parse(JSON.stringify(doc)), bye = d.pois.filter(p => p.secret && isTown(p.kind)); d.pois = d.pois.filter(p => !p.secret && (dangers || !PLACE_KINDS[p.kind])); const strip = s => { delete s.secret; return s; };
-  for (const p of d.pois) { delete p.notes; delete p.user; if (p.extraShops) p.extraShops.forEach(strip); if (p.shopEdits) Object.values(p.shopEdits).forEach(strip); }
+  for (const p of d.pois) { delete p.notes; delete p.user; delete p.extras; if (p.homes) p.homes.forEach(h => { if (h.who) strip(h.who); }); if (p.extraShops) p.extraShops.forEach(strip); if (p.shopEdits) Object.values(p.shopEdits).forEach(strip); }
   // a road ending in empty wilderness would give a hidden town away
   d.roads = d.roads.filter(r => !bye.some(p => [r.pts[0], r.pts[r.pts.length - 1]].some(q => dist(q[0], q[1], p.x, p.y) < .01)));
-  d.params = { ...d.params, names: [] }; delete d.party; if (!dungeons) d.noDungeons = true; return d;
+  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; if (!dungeons) d.noDungeons = true; return d;
 }
 function shareHtml(doc, mode) {
   const css = $('#app-css').textContent, js = APP_JS, data = JSON.stringify({ mode, doc }).replace(/</g, '\\u003c');
@@ -2698,12 +3148,12 @@ function wire() {
   const pops = [['#b-layers', '#layers'], ['#b-colors', '#colors']], popUp = id => pops.forEach(([b, p]) => { const show = p === id && $(p).hidden; $(p).hidden = !show; $(b).setAttribute('aria-expanded', show); });
   pops.forEach(([b, p]) => on(b, 'click', () => popUp(p)));
   on('#layers', 'change', e => { const t = e.target; map.show[t.dataset.layer] = t.checked; map.dirty = true; });
-  on('#colors', 'change', e => { world.doc.ink = e.target.value; setInk(e.target.value); const p = world.byId.get(map.sel); if (p && !$('#info').hidden) openPoi(p, true); if (!PLAYER) stash(); });
+  on('#colors', 'change', e => { world.doc.ink = e.target.value; setInk(e.target.value); if (!$('#dun').hidden) { paintDungeon(); dunDraw(); } const p = world.byId.get(map.sel); if (p && !$('#info').hidden) openPoi(p, true); if (!PLAYER) stash(); });
   on('#b-png', 'click', () => { map.c.toBlob(b => download(b, fileName(world.doc.title) + ' map.png')); });
   on('#find', 'input', e => find(e.target.value)); on('#find', 'keydown', e => { if (e.key === 'Enter') { const b = $('#found button'); if (b) b.click(); } if (e.key === 'Escape') { e.target.value = ''; find(''); } });
   document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; });
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) closeDungeon(); else if (map.mode) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) closeDungeon(); else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
   on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });

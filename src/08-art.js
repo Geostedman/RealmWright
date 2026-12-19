@@ -86,6 +86,10 @@ const ICONS = {
   search: 'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14z M15 15l6 6', plus: 'M12 4v16 M4 12h16', minus: 'M4 12h16', save: 'M12 3v12 M7 10l5 5 5-5 M4 20h16', open: 'M3 20V5h6l2 3h10v12z M3 11h18', share: 'M12 15V3 M7 8l5-5 5 5 M5 12v9h14v-9', close: 'M5 5l14 14 M19 5L5 19', dice: 'M4 4h16v16H4z M8 8h.01 M16 8h.01 M12 12h.01 M8 16h.01 M16 16h.01', edit: 'M4 20l1-5L16 4l4 4L9 19z M13 7l4 4', trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 11v6 M14 11v6', move: 'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3', eye: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z', hide: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M4 20L20 4', undo: 'M8 5L3 10l5 5 M3 10h11a6 6 0 0 1 0 12h-3', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M2 12h20 M12 2c-6 6-6 14 0 20 M12 2c6 6 6 14 0 20', layers: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5', image: 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15.500 8h.01', sliders: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4', print: 'M6 9V3h12v6 M4 9h16v8h-3 M7 17H4V9 M7 14h10v7H7z', down: 'M6 9l6 6 6-6'
 };
 ICONS.palette = 'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-.8-1.500.2-3 2-3H18a3 3 0 0 0 3-3C21 7 17 3 12 3z M7.500 12h.01 M9.500 8h.01 M14.500 8h.01';
+ICONS.measure = 'M3 17L17 3l4 4L7 21z M7 13l2 2 M10 10l3 3 M13 7l2 2';
+ICONS.memo = 'M4 3h16v12l-6 6H4z M20 15h-6v6 M8 8h8 M8 12h5';
+ICONS.person = 'M12 3a4 4 0 1 0 .1 0z M4 21c0-6 3-8 8-8s8 2 8 8';
+ICONS.crate = 'M3 10h18v10H3z M3 10c0-4 2-6 5-6h8c3 0 5 2 5 6 M10 10v5h4v-5';
 ICONS.clock = 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 6v6l4 3';
 for (const k in ROAD) ICONS[k] = ROAD[k].icon;
 const iconPath = {}; const icon2d = k => iconPath[k] || (iconPath[k] = new Path2D(ICONS[k] || ICONS.custom));
@@ -118,9 +122,16 @@ function drawMarker(c, kind, x, y, sz, o = {}) {
 
 // ---------- encounter map drawing ----------
 const CELLPX = 34;
+// in the color palettes, what each thing on an encounter map is made of
+const STUFF = { wood: ['farm', 2], stone: ['rock', 1], pale: ['rock', 0], cloth: ['roofs', 0], gold: ['shop'] };
+const PROP_STUFF = { table: 'wood', barrel: 'wood', crate: 'wood', shelf: 'wood', cart: 'wood', wagon: 'wood', log: 'wood', planks: 'wood', mast: 'wood', nest: 'wood', brazier: 'gold', fire: 'gold', chest: 'gold', rubble: 'stone', tomb: 'stone', statue: 'stone', altar: 'stone', menhir: 'stone', stairs: 'pale', urn: 'cloth', throne: 'cloth', bed: 'cloth', tent: 'cloth', shroom: 'cloth' };
+const stuff = k => { const q = INK.ground && STUFF[k]; return q ? q.length > 1 ? INK[q[0]][q[1]] : INK[q[0]] : INK.paper; };
+// props fill themselves with paper, so swap the paper while one is drawn
+function madeOf(k, draw) { const was = INK; INK = { ...was, paper: stuff(k) }; try { draw(); } finally { INK = was; } }
 function drawDungeon(D, opt) {
   const P = CELLPX, pad = P, c = document.createElement('canvas'); c.width = D.w * P + pad * 2; c.height = D.h * P + pad * 2;
   const g = c.getContext('2d'), r = makeRng(D.w * 31 + D.rooms.length * 7 + D.level); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.translate(pad, pad); g.lineCap = g.lineJoin = 'round';
+  const floor = !INK.ground ? INK.paper : D.field ? INK.ground[opt.ground || 0] : D.cave ? INK.rock[0] : INK.street;
   const shape = new Path2D();
   if (D.field) shape.rect(0, 0, D.w * P, D.h * P);
   else if (D.cave) caveLoops(D).forEach(l => { l.forEach((p, i) => i ? shape.lineTo(p[0] * P, p[1] * P) : shape.moveTo(p[0] * P, p[1] * P)); shape.closePath(); });
@@ -135,12 +146,13 @@ function drawDungeon(D, opt) {
       else { if (G(D, x, y)) continue; let n = false; for (let dy = -1; dy <= 1 && !n; dy++) for (let dx = -1; dx <= 1; dx++) if (G(D, x + dx, y + dy)) { n = true; break; } if (!n) continue; }
       for (const q of [[.25, .25], [.75, .3], [.3, .78], [.78, .75]]) {
         const a = r() * 3.14, cx = (x + q[0] + r.range(-.08, .08)) * P, cy = (y + q[1] + r.range(-.08, .08)) * P, ca = Math.cos(a), sa = Math.sin(a), h = P * r.range(.24, .33);
-        g.beginPath(); g.ellipse(cx, cy, h * .95, h * .8, a, 0, 7); g.fillStyle = INK.paper; g.fill();
+        g.beginPath(); g.ellipse(cx, cy, h * .95, h * .8, a, 0, 7); g.fillStyle = stuff('stone'); g.fill();
         g.beginPath(); for (let k = -1; k <= 1; k++) { const o = k * P * .13, w = h * r.range(.8, 1.05); g.moveTo(cx - sa * o - ca * w, cy + ca * o - sa * w); g.lineTo(cx - sa * o + ca * w, cy + ca * o + sa * w); } g.stroke();
       }
     }
-    g.strokeStyle = INK.ink; g.lineWidth = 9; g.stroke(shape); g.fillStyle = INK.paper; g.fill(shape, D.cave ? 'evenodd' : 'nonzero');
+    g.strokeStyle = INK.ink; g.lineWidth = 9; g.stroke(shape);
   }
+  g.fillStyle = floor; g.fill(shape, D.cave ? 'evenodd' : 'nonzero');
   g.save(); g.clip(shape, D.cave ? 'evenodd' : 'nonzero');
   wetCells(D, g, P, r);
   if (D.road != null) drawRoad(g, D, P);
@@ -148,15 +160,15 @@ function drawDungeon(D, opt) {
   if (D.field) for (let k = 0; k < 170; k++) { const x = r() * D.w, y = r() * D.h; if (G(D, x | 0, y | 0) === 1 && (D.road == null || Math.abs(y - roadY(D, x)) > 2)) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
   g.restore();
   if (D.inner) { g.fillStyle = INK.ink; for (const q of D.inner) g.fillRect(q[0] * P - .5, q[1] * P - .5, P + 1, P + 1); g.lineWidth = 9; g.strokeStyle = INK.ink; g.beginPath(); g.arc(D.shapes[0].c[0] * P, D.shapes[0].c[1] * P, D.shapes[0].c[2] * P, 0, 7); g.stroke(); }
-  if (D.ship) shipwreck(g, D.ship, P);
+  if (D.ship) madeOf('wood', () => shipwreck(g, D.ship, P));
   for (const d of D.doors) drawDoor(g, d.t === 'secret' && !opt.gm ? { ...d, t: 'wall' } : d, P);   // players see plain wall
   if (D.field) { g.save(); g.beginPath(); g.rect(0, 0, D.w * P, D.h * P); g.clip(); }
-  const order = { tree: 2, tent: 1 }; D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => { if (i.gm && !opt.gm) return; if (i.t === 'chest' && !opt.gm) return; g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); (PROPS[i.t] || PROPS.rubble)(g, P, i, r); g.restore(); });
+  const order = { tree: 2, tent: 1 }; D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => { if (i.gm && !opt.gm) return; if (i.t === 'chest' && !opt.gm) return; g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); madeOf(PROPS[i.t] ? PROP_STUFF[i.t] : 'stone', () => (PROPS[i.t] || PROPS.rubble)(g, P, i, r)); g.restore(); });
   if (D.field) { g.restore(); g.strokeStyle = INK.ink; g.lineWidth = 5; g.strokeRect(0, 0, D.w * P, D.h * P); }
   if (opt.keys !== false) for (const o of D.rooms) {
     const x = o.cx * P, y = o.cy * P; g.font = `700 ${P * .62}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.beginPath(); g.arc(x, y, P * .48, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = 2; g.strokeStyle = INK.ink; g.stroke(); g.fillStyle = INK.ink; g.fillText(o.n, x, y + 1);
-    if (opt.gm && o.mark) { const X = (o.mark[0] + .5) * P, Y = (o.mark[1] + .5) * P; g.beginPath(); g.arc(X, Y, P * .46, 0, 7); g.fillStyle = INK.ink; g.fill(); g.strokeStyle = INK.paper; g.lineWidth = 2; g.stroke(); g.save(); g.translate(X, Y + P * .27); g.strokeStyle = INK.ink; const q = pen(g, P * .78, 1.2); GLYPHS.skull(q, r); g.restore(); }
+    if (opt.gm) for (const m of [...(o.mark ? [o.mark] : []), ...(o.marks || [])]) { const X = (m[0] + .5) * P, Y = (m[1] + .5) * P; g.beginPath(); g.arc(X, Y, P * .46, 0, 7); g.fillStyle = INK.ink; g.fill(); g.strokeStyle = INK.paper; g.lineWidth = 2; g.stroke(); g.save(); g.translate(X, Y + P * .27); g.strokeStyle = INK.ink; const q = pen(g, P * .78, 1.2); GLYPHS.skull(q, r); g.restore(); }
   }
   return { c, pad, P };
 }
@@ -180,7 +192,7 @@ function drawDoor(g, d, P) {
   else if (d.t === 'secret') { g.font = `700 ${P * .62}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; if (!d.v) g.rotate(-Math.PI / 2); g.fillStyle = INK.paper; g.beginPath(); g.arc(0, 0, P * .34, 0, 7); g.fill(); g.fillStyle = INK.ink; g.fillText('S', 0, 1); g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, P * .34, 0, 7); g.stroke(); }
   else if (d.t === 'gate') { for (let k = -2; k <= 2; k++) { g.beginPath(); g.arc(0, k * P * .19, 2.4, 0, 7); g.fillStyle = INK.ink; g.fill(); } g.beginPath(); g.moveTo(0, -P * .45); g.lineTo(0, P * .45); g.stroke(); }
   else if (d.t === 'open') { b(-P * .1, -P * .5, P * .2, P * .14, INK.ink); b(-P * .1, P * .36, P * .2, P * .14, INK.ink); }
-  else { b(-P * .1, -P * .5, P * .2, P * .12, INK.ink); b(-P * .1, P * .38, P * .2, P * .12, INK.ink); b(-P * .13, -P * .34, P * .26, P * .68); if (d.t === 'locked') { g.beginPath(); g.arc(0, 0, P * .07, 0, 7); g.fillStyle = INK.ink; g.fill(); } }
+  else { b(-P * .1, -P * .5, P * .2, P * .12, INK.ink); b(-P * .1, P * .38, P * .2, P * .12, INK.ink); b(-P * .13, -P * .34, P * .26, P * .68, stuff('wood')); if (d.t === 'locked') { g.beginPath(); g.arc(0, 0, P * .07, 0, 7); g.fillStyle = INK.ink; g.fill(); } }
   g.restore();
 }
 function shipwreck(g, s, P) {
@@ -230,6 +242,6 @@ const PROPS = {
   gateway(g, P) { g.strokeStyle = INK.ink; for (let k = 5; k > 0; k--) { g.lineWidth = k % 2 ? 2.5 : 1.2; g.beginPath(); g.ellipse(0, 0, P * .36 * k, P * .3 * k, k * .4, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } },
   tree(g, P, i) { const r = makeRng(i.x * 13 + i.y * 7), s = P * r.range(.75, 1.15); g.strokeStyle = INK.ink; g.fillStyle = inkFill('leafy'); g.lineWidth = 2.2; g.beginPath(); for (let k = 0; k <= 9; k++) { const a = k / 9 * 6.283, b = (k - .5) / 9 * 6.283; if (!k) g.moveTo(s, 0); else g.quadraticCurveTo(Math.cos(b) * s * 1.32, Math.sin(b) * s * 1.32, Math.cos(a) * s, Math.sin(a) * s); } g.fill(); g.stroke(); g.lineWidth = 1.3; g.beginPath(); g.arc(s * .1, s * .1, s * .55, .2, 1.6); g.stroke(); g.beginPath(); g.arc(-s * .1, -s * .1, s * .3, 3.4, 4.8); g.stroke(); },
   chest(g, P) { g.lineWidth = 2.2; box(g, -P * .34, -P * .24, P * .68, P * .48); g.beginPath(); g.moveTo(-P * .34, -P * .04); g.lineTo(P * .34, -P * .04); g.stroke(); box(g, -P * .07, -P * .1, P * .14, P * .16, INK.ink); },
-  trap(g, P) { g.strokeStyle = INK.ink; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(-P * .4, -P * .4, P * .8, P * .8); g.setLineDash([]); g.beginPath(); g.moveTo(-P * .22, -P * .22); g.lineTo(P * .22, P * .22); g.moveTo(P * .22, -P * .22); g.lineTo(-P * .22, P * .22); g.stroke(); },
+  trap(g, P) { g.strokeStyle = INK.mark || INK.ink; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(-P * .4, -P * .4, P * .8, P * .8); g.setLineDash([]); g.beginPath(); g.moveTo(-P * .22, -P * .22); g.lineTo(P * .22, P * .22); g.moveTo(P * .22, -P * .22); g.lineTo(-P * .22, P * .22); g.stroke(); },
   stairs(g, P, i) { g.lineWidth = 2; box(g, -P * .5, -P * .5, P, P); for (let k = 0; k < 6; k++) { const y = -P * .42 + k * P * .17, w = P * (i.dir === 'down' ? .45 - k * .065 : .12 + k * .065); g.beginPath(); g.moveTo(-w, y); g.lineTo(w, y); g.stroke(); } if (i.dir === 'in') { g.font = `italic 700 ${P * .5}px ${SERIF}`; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = INK.paper; g.strokeText('Way in', 0, i.above ? -P * .62 : P * 1.02); g.fillStyle = INK.ink; g.fillText('Way in', 0, i.above ? -P * .62 : P * 1.02); } }
 };

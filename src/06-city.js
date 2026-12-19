@@ -35,14 +35,14 @@ function getCity(world, poi) {
   if (!c || c.stamp !== cityStamp(poi)) { c = genCity(world, poi); c.stamp = cityStamp(poi); world.cities.set(key, c); }
   return c;
 }
-const cityStamp = p => [p.x, p.y, p.kind, p.seed, p.ruined ? 1 : 0, (p.extraShops || []).length, p.shopCount, JSON.stringify(p.shopEdits || 0)].join();
+const cityStamp = p => [p.x, p.y, p.kind, p.seed, p.ruined ? 1 : 0, (p.extraShops || []).length, p.shopCount, JSON.stringify(p.shopEdits || 0), p.streets, JSON.stringify(p.markNames || 0), JSON.stringify(p.homes || 0)].join();
 
 function genCity(world, poi) {
   const T = world.T, K = TOWN_KINDS[poi.kind], R = K.r, r = makeRng(poi.seed), theme = world.doc.params.theme;
   const village = poi.kind === 'village', walled = !village && (poi.kind !== 'town' || r.chance(.6));
   const wet = (x, y) => shoreAt(T, poi.x + x, poi.y + y, .02) < .00012;
-  const river = T.riverGap(poi.x, poi.y) < R * 2 ? (x, y) => T.riverGap(poi.x + x, poi.y + y) : () => 99;
-  const C = { R, walled, buildings: [], farms: [], mains: [], gates: [], wall: [], bridges: [], piers: [], plaza: null, approach: [], castle: null, parks: [] };
+  const river = T.riverGap(poi.x, poi.y) < R * 2 + 1.5 ? (x, y) => T.riverEdge(poi.x + x, poi.y + y) : () => 99;
+  const C = { R, walled, buildings: [], farms: [], mains: [], gates: [], wall: [], bridges: [], piers: [], plaza: null, approach: [], castle: null, parks: [], marks: [], dry: (x, y) => !wet(x, y) && river(x, y) > .012 };
 
   // where roads cross the edge of town
   const ring = R * 1.3, cross = [];
@@ -54,18 +54,15 @@ function genCity(world, poi) {
     }
   }
 
-  // wards: a spiral of points turned into Voronoi cells
-  const nIn = K.inner, nAll = Math.round(nIn * 2.5) + 8, pts = [], a0 = r() * 6.283;
-  for (let i = 0; i < nAll; i++) {
-    const a = a0 + i * 2.39996 + r.range(-.25, .25), d = R * .93 * Math.sqrt((i + .15) / nIn) * r.range(.94, 1.06);
-    pts.push([Math.cos(a) * d, Math.sin(a) * d]);
-  }
-  const box = R * 2.4, cell = i => {
+  // wards: points turned into Voronoi cells. How the points are set out decides the street plan
+  const plan = C.plan = streetPlan(poi, theme), square = plan === 'grid' || plan === 'row';
+  const { pts, nIn } = wardPoints(plan, poi.kind, K, R, r, cross), nAll = pts.length, a0 = r() * 6.283;
+  const box = R * 3, cell = i => {
     let p = [[-box, -box], [box, -box], [box, box], [-box, box]];
     for (let j = 0; j < pts.length; j++) if (j !== i) { const mx = (pts[i][0] + pts[j][0]) / 2, my = (pts[i][1] + pts[j][1]) / 2; p = clipHalf(p, mx, my, pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]); }
     return p;
   };
-  for (let i = 0; i < Math.min(nIn, 8); i++) { const m = polyMid(cell(i)); pts[i] = m; }
+  if (plan === 'old') for (let i = 0; i < Math.min(nIn, 8); i++) { const m = polyMid(cell(i)); pts[i] = m; }
   const cells = pts.map((_, i) => cell(i));
   // merge near-identical corners so neighbouring wards share vertices
   const V = [], vid = p => { for (let k = 0; k < V.length; k++) if (Math.abs(V[k][0] - p[0]) + Math.abs(V[k][1] - p[1]) < R * .012) return k; V.push(p); return V.length - 1; };
@@ -125,7 +122,7 @@ function genCity(world, poi) {
 
   const solid = p => { for (const q of p) if (wet(q[0], q[1]) || river(q[0], q[1]) < .006) return false; const m = polyMid(p); return !wet(m[0], m[1]) && river(m[0], m[1]) > .008; };
   { const m = polyMid(wards[0].map(v => V[v])); for (let k = 0; k < 24 && !C.fountain; k++) { const a = k * 2.4, d = k * .004, q = [m[0] + Math.cos(a) * d, m[1] + Math.sin(a) * d]; if (!wet(q[0], q[1]) && river(q[0], q[1]) > .04) C.fountain = q; } }
-  const wMain = .016, wSide = .0065, wWall = walled ? .02 : .008;
+  const wMain = .016, wSide = square || plan === 'ring' ? .009 : .0065, wWall = walled ? .02 : .008;
   const onLoop = new Set(loop);
   const special = {};
   if (poi.kind === 'capital' || poi.kind === 'city') {
@@ -135,18 +132,23 @@ function genCity(world, poi) {
     if (rim.length) special[rim.sort((a, b) => round(b) - round(a))[0]] = 'castle';
   }
   if (!village) { const i = 1 + r.int(0, 2); if (!special[i]) special[i] = 'temple'; }
-  if (poi.kind !== 'town' && !village) for (let k = 0; k < 2; k++) { const i = r.int(5, nIn - 1); if (!special[i]) special[i] = 'park'; }
+  // the other big buildings: civic ones near the square, soldiers and cells near the wall
+  const marks = {}, few = r.chance(.5); for (const k of { village: ['chapel'], town: ['civic', few ? 'market' : 'barracks'], city: ['civic', 'market', 'barracks', 'guild', 'academy', few ? 'arena' : 'prison'], capital: ['civic', 'market', 'barracks', 'guild', 'academy', 'arena', 'prison'] }[poi.kind]) {
+    const order = []; for (let i = 1; i < nIn; i++) order.push([(k === 'civic' || k === 'market' ? i : k === 'barracks' || k === 'prison' ? nIn - i : 0) + r() * nIn * .5, i]); order.sort((a, b) => a[0] - b[0]);
+    const at = order.find(o => { if (special[o[1]] || marks[o[1]]) return false; const b = inset(wards[o[1]].map(v => V[v]), .02); return b && solid(b) && Math.abs(polyArea(b)) > .004; }); if (at) marks[at[1]] = k;
+  }
+  if (poi.kind !== 'town' && !village) for (let k = 0; k < 2; k++) { const i = r.int(5, nIn - 1); if (!special[i] && !marks[i]) special[i] = 'park'; }
 
   const dense = { capital: .026, city: .026, town: .027, village: .03 }[poi.kind];
   const split = (p, min, loose) => {
     const a = Math.abs(polyArea(p));
     if (a < min * min * r.range(.8, 2.2) || p.length < 3) {
       if (a < min * min * .18 || r.chance(loose)) return;
-      const q = inset(p, r.range(.0006, .0022)); if (!q || Math.abs(polyArea(q)) < min * min * .14 || !solid(q)) return;
+      const q = lotFor(p, r.range(.0006, .0022)); if (!q || Math.abs(polyArea(q)) < min * min * .14 || !solid(q)) return;
       C.buildings.push({ p: q, m: polyMid(q) }); return;
     }
     let bi = 0, bl = 0; for (let i = 0; i < p.length; i++) { const b = p[(i + 1) % p.length], l = dist(p[i][0], p[i][1], b[0], b[1]); if (l > bl) { bl = l; bi = i; } }
-    const A = p[bi], Bq = p[(bi + 1) % p.length], t = r.range(.38, .62), dx = (Bq[0] - A[0]) / bl, dy = (Bq[1] - A[1]) / bl, w = r.range(-.12, .12);
+    const A = p[bi], Bq = p[(bi + 1) % p.length], t = square ? r.range(.46, .54) : r.range(.4, .6), dx = (Bq[0] - A[0]) / bl, dy = (Bq[1] - A[1]) / bl, w = square ? 0 : r.range(-.05, .05);
     const x = lerp(A[0], Bq[0], t), y = lerp(A[1], Bq[1], t), nx = dx - dy * w, ny = dy + dx * w, g = a > min * min * 14 ? .0035 : 0;
     split(clipHalf(p, x + dx * g, y + dy * g, nx, ny), min, loose); split(clipHalf(p, x - dx * g, y - dy * g, -nx, -ny), min, loose);
   };
@@ -157,9 +159,10 @@ function genCity(world, poi) {
     if (i === 0) { C.plaza = inset(poly, wSide * .5) || poly; if (village) { const q = inset(poly, R * .12); if (q) split(q, dense, .6); } else { for (let k = 0; k < poly.length; k++) if (!main.has(ekey(ids[k], ids[(k + 1) % ids.length])) && r.chance(.6)) ringRow(poly, k, r, C, solid); } continue; }
     if (special[i] === 'castle' && solid(block)) { const keep = inset(block, R * .035); if (keep) { C.castle = { wall: block, keep: inset(keep, R * .02) || keep, m: polyMid(block) }; continue; } }
     if (special[i] === 'park') { C.parks.push(block); continue; }
-    if (special[i] === 'temple') { const m = polyMid(block), s = Math.sqrt(Math.abs(polyArea(block))) * .17, a = r() * 3.14, ca = Math.cos(a) * s, sa = Math.sin(a) * s; const at = (u, v) => [m[0] + u * ca - v * sa, m[1] + u * sa + v * ca];
+    if (special[i] === 'temple') { const m = polyMid(block), s = Math.min(.06, Math.sqrt(Math.abs(polyArea(block))) * .17), a = longSide(block), ca = Math.cos(a) * s, sa = Math.sin(a) * s; const at = (u, v) => [m[0] + u * ca - v * sa, m[1] + u * sa + v * ca];
       const cr = [at(-.45, -1), at(.45, -1), at(.45, -.4), at(1, -.4), at(1, .4), at(.45, .4), at(.45, 1.7), at(-.45, 1.7), at(-.45, .4), at(-1, .4), at(-1, -.4), at(-.45, -.4)];
       if (solid(cr)) { C.temple = { p: cr, m }; const rows = []; for (let k = 0; k < block.length; k++) rows.push(k); for (const k of rows) ringRow(block, k, r, C, solid, 1); continue; } }
+    if (marks[i]) { const rest = landmarkIn(C, block, marks[i], village, r, solid); for (const q of rest) split(q, dense, village ? .5 : .08); continue; }
     split(block, dense * (i < nIn * .35 ? 1.12 : r.range(.85, 1.15)), village ? .62 : poi.kind === 'town' ? .12 : .05);
   }
   // fields and outlying cottages
@@ -173,7 +176,7 @@ function genCity(world, poi) {
         const A = p[bi], Z = p[(bi + 1) % p.length], nx = (Z[0] - A[0]) / bl, ny = (Z[1] - A[1]) / bl, x = (A[0] + Z[0]) / 2, y = (A[1] + Z[1]) / 2; cut(clipHalf(p, x, y, nx, ny), n - 1); cut(clipHalf(p, x, y, -nx, -ny), n - 1); };
       cut(b, village ? 1 : 2);
     }
-    for (let k = 0; k < (village ? 1 : 3); k++) { const m = polyMid(b), a = r() * 3.14, s = .012 * r.range(.8, 1.3), x = m[0] + r.range(-.12, .12) * R, y = m[1] + r.range(-.12, .12) * R, q = [[-1, -.65], [1, -.65], [1, .65], [-1, .65]].map(c => [x + (c[0] * Math.cos(a) - c[1] * Math.sin(a)) * s, y + (c[0] * Math.sin(a) + c[1] * Math.cos(a)) * s]); if (solid(q) && r.chance(.6)) C.buildings.push({ p: q, m: [x, y], far: 1 }); }
+    for (let k = 0; k < (village ? 1 : 3); k++) { const m = polyMid(b), a = r() * 3.14, s = .012 * r.range(.8, 1.3), x = m[0] + r.range(-.12, .12) * R, y = m[1] + r.range(-.12, .12) * R, q = [[-1, -.65], [1, -.65], [1, .65], [-1, .65]].map(c => [x + (c[0] * Math.cos(a) - c[1] * Math.sin(a)) * s, y + (c[0] * Math.sin(a) + c[1] * Math.cos(a)) * s]); if (solid(q) && r.chance(.6) && !C.approach.concat(C.mains.map(m => ({ pts: m }))).some(a => a.pts.some((v, i) => i && segDist(x, y, a.pts[i - 1][0], a.pts[i - 1][1], v[0], v[1]) < s * 1.2 + .014))) C.buildings.push({ p: q, m: [x, y], far: 1 }); }
   }
   // wall, left open where it would stand in water
   if (walled) for (let k = 0; k < loop.length; k++) {
@@ -190,6 +193,11 @@ function genCity(world, poi) {
       last = k; const l = r.range(.05, .09); C.piers.push({ x: cx * (d - .012), y: sy * (d - .012), x2: cx * (d + l), y2: sy * (d + l), ship: r.chance(.55) ? r.pick([-1, 1]) : 0 });
     }
   }
+  if (!C.marks.length && !C.temple) {   // a cramped village turns its biggest house into the meeting house
+    const b = C.buildings.filter(q => !q.far && q.p.length === 4).sort((a, c) => Math.abs(polyArea(c.p)) - Math.abs(polyArea(a.p)))[0];
+    if (b) { const p = b.p, at = v => [0, 1].map(i => lerp(lerp(p[0][i], p[1][i], (v[0] + 1) / 2), lerp(p[3][i], p[2][i], (v[0] + 1) / 2), (v[1] + 1) / 2)); C.buildings.splice(C.buildings.indexOf(b), 1); C.marks.push({ kind: village ? 'chapel' : 'civic', p: FOOTPRINT[village ? 'chapel' : 'civic'][0].map(at), m: polyMid(p) }); }
+  }
+  nameLandmarks(C, world.doc, poi);
   // shops take the buildings nearest the main streets
   const all = townShops(world.doc, poi), shops = all.filter(s => !s.spot), score = b => { let d = 1e9; for (const l of C.mains) for (let k = 1; k < l.length; k++) d = Math.min(d, segDist(b.m[0], b.m[1], l[k - 1][0], l[k - 1][1], l[k][0], l[k][1])); return d + dist(0, 0, b.m[0], b.m[1]) * .05; };
   const front = C.buildings.filter(b => !b.far).map(b => ({ b, s: score(b) })).sort((a, b) => a.s - b.s).slice(0, Math.max(60, shops.length * 5)).map(x => x.b);
@@ -199,11 +207,90 @@ function genCity(world, poi) {
     if (k < 0) { s.at = [r.range(-.4, .4) * R, r.range(-.4, .4) * R]; continue; }
     front[k].shop = s; taken.push(front[k]); s.at = front[k].m;
   }
+  // houses the storyteller named or gave a resident
+  C.homes = (poi.homes || []).map(h => { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], h.spot[0], h.spot[1]); if (d < bd) { bd = d; b = q; } } const v = { ...h, at: b ? b.m : h.spot }; if (b) b.home = v; return v; });
   // shops the storyteller put in a particular building, last so that nobody else has to move
-  for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop) { const d = dist(q.m[0], q.m[1], s.spot[0], s.spot[1]); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
+  for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], s.spot[0], s.spot[1]); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
   C.shops = all;
   for (const b of C.buildings) { b.t = r(); if (!b.shop && b.t < .035 && !village) b.deco = 1; }
   return C;
+}
+const longSide = p => { let b = 0, a = 0; p.forEach((v, k) => { const w = p[(k + 1) % p.length], l = dist(v[0], v[1], w[0], w[1]); if (l > b) { b = l; a = Math.atan2(w[1] - v[1], w[0] - v[0]); } }); return a; };
+
+// ----- street plans -----
+const STREETS = { old: 'Winding old streets', grid: 'Grid', ring: 'Rings around the square', mixed: 'Old heart, newer grid', row: 'One long street' };
+function streetPlan(poi, theme) {
+  if (STREETS[poi.streets]) return poi.streets; const r = makeRng(poi.seed + 404), neat = theme === 'steam' || theme === 'magi' ? 2 : 1;
+  return r.weighted(poi.kind === 'village' ? [['old', 3], ['row', 4], ['grid', 1]] : [['old', 2.5], ['grid', 3 * neat], ['ring', 2], ['mixed', 2.5]]);
+}
+// the first nIn points are inside the town, nearest the square first; the rest become fields
+function wardPoints(plan, kind, K, R, r, cross) {
+  const a0 = r() * 6.283, reach = R * .93, sort = l => l.sort((a, b) => a[2] - b[2]);
+  const spiral = (n, rho, k = n) => Array.from({ length: n }, (_, i) => { const a = a0 + i * 2.39996 + r.range(-.25, .25), d = rho * Math.sqrt((i + .15) / k) * r.range(.94, 1.06); return [Math.cos(a) * d, Math.sin(a) * d]; });
+  // straight plans line up with the road that comes in
+  const ang = cross.length ? Math.atan2(cross[0][4], cross[0][3]) : a0, ca = Math.cos(ang), sa = Math.sin(ang), turn = (x, y) => [x * ca - y * sa, x * sa + y * ca];
+  if (plan === 'grid' || plan === 'row') {
+    const [nx, ny] = plan === 'row' ? [{ village: 5, town: 7, city: 9, capital: 11 }[kind], { village: 1, town: 3, city: 3, capital: 3 }[kind]] : { village: [3, 3], town: r.pick([[5, 3], [3, 3]]), city: r.pick([[5, 5], [7, 3]]), capital: r.pick([[7, 5], [7, 7]]) }[kind];
+    const W = plan === 'row' ? reach * 1.02 : reach * Math.sqrt(nx / ny) * .84, H = plan === 'row' ? Math.max(reach * .34, W * ny / nx * .8) : reach * Math.sqrt(ny / nx) * .84, sx = 2 * W / nx, sy = 2 * H / ny, hx = nx >> 1, hy = ny >> 1;
+    // uneven rows and columns, so no two grids look alike
+    const line = (n, s) => { const o = [0]; for (let k = 1; k <= n + 3; k++) { o[k] = o[k - 1] + s * (k <= n ? r.range(.84, 1.16) : 1.2); } const b = [0]; for (let k = 1; k <= n + 3; k++) b[k] = b[k - 1] - s * (k <= n ? r.range(.84, 1.16) : 1.2); return k => k < 0 ? b[-k] : o[k]; };
+    const gx = line(hx, sx), lane = plan === 'row' && kind === 'village', gl = line(hy, sy), gy = lane ? j => (j + .5) * sy * .62 : gl, inn = [], outr = [], drop = kind === 'village' || plan === 'row' ? 0 : r.int(0, 2), bite = new Set(r.shuffle([[-1, -1], [1, -1], [1, 1], [-1, 1]]).slice(0, drop).map(q => q.join()));
+    for (let j = -hy - 2; j <= hy + 2; j++) for (let i = -hx - 2; i <= hx + 2; i++) { const p = turn(gx(i), gy(j)); p.push(dist(gx(i), gy(j), 0, 0)); const corner = Math.abs(i) === hx && Math.abs(j) === hy && bite.has([Math.sign(i), Math.sign(j)].join()); (Math.abs(i) <= hx && (lane ? j === 0 || j === -1 : Math.abs(j) <= hy) && !corner ? inn : outr).push(p); }
+    return { pts: sort(inn).concat(sort(outr)).map(p => [p[0], p[1]]), nIn: inn.length };
+  }
+  if (plan === 'ring') {
+    const rings = { village: [5], town: [r.pick([6, 7]), 0], city: [6, 12, 0], capital: [7, 14, 0] }[kind], pts = [[0, 0]], n = rings.length, step = reach / (n + .45); let m = 5, nIn = 1;
+    for (let k = 1; k <= n + 2; k++) { m = k <= n ? rings[k - 1] || m : m; for (let q = 0; q < m; q++) { const a = a0 + (q + (k === 2 && rings[1] ? .5 : 0)) / m * 6.28318, d = step * k * (k > n ? 1.08 : 1); pts.push([Math.cos(a) * d, Math.sin(a) * d]); } if (k <= n) nIn += m; }
+    return { pts, nIn };
+  }
+  if (plan === 'mixed') {
+    const n = K.inner, core = Math.max(4, Math.round(n * .38)), rho = reach * Math.sqrt(core / n), st = Math.sqrt(3.1416 * reach * reach / n) * .98, pts = spiral(core, rho), l = [];
+    for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const x = (i + .5) * st, y = (j + .5) * st, d = dist(x, y, 0, 0); if (d > rho + st * .42 && d < R * 2.5) l.push([...turn(x, y), d]); }
+    return { pts: pts.concat(sort(l).map(p => [p[0], p[1]])), nIn: n };
+  }
+  return { pts: spiral(Math.round(K.inner * 2.5) + 8, reach, K.inner), nIn: K.inner };
+}
+// A house on an odd-shaped plot: use the plot itself if it is nearly square-cornered, or else the
+// best rectangle along its longest side. This keeps slivers and triangles off the map.
+function lotFor(p, gap) {
+  const q = inset(p, gap); if (!q) return null; const a = longSide(q), c = Math.cos(a), s = Math.sin(a), l = q.map(v => [v[0] * c + v[1] * s, -v[0] * s + v[1] * c]);
+  const y0 = Math.min(...l.map(v => v[1])), y1 = Math.max(...l.map(v => v[1])), span = y => { let lo = 1e9, hi = -1e9; l.forEach((u, k) => { const w = l[(k + 1) % l.length]; if ((u[1] - y) * (w[1] - y) <= 0 && u[1] !== w[1]) { const x = u[0] + (w[0] - u[0]) * (y - u[1]) / (w[1] - u[1]); lo = Math.min(lo, x); hi = Math.max(hi, x); } }); return [lo, hi]; };
+  const h = y1 - y0; let best = null; for (let k = 0; k < 8; k++) for (let m = k + 3; m <= 10; m++) { const b = y0 + h * (k / 10 + .002), t = y0 + h * (m / 10 - .002), u = span(b), v = span(t), lo = Math.max(u[0], v[0]), hi = Math.min(u[1], v[1]), ar = (hi - lo) * (t - b); if (hi > lo && (!best || ar > best[0])) best = [ar, lo, hi, b, t]; }
+  if (!best) return null; if (q.length === 4 && best[0] > Math.abs(polyArea(q)) * .8) return q;
+  const [, lo, hi, b, t] = best; if (Math.min(hi - lo, t - b) < Math.max(hi - lo, t - b) * .28) return null;
+  return [[lo, b], [hi, b], [hi, t], [lo, t]].map(v => [v[0] * c - v[1] * s, v[0] * s + v[1] * c]);
+}
+
+// ----- the big buildings -----
+// Footprints in a box from -1 to 1; a second outline is an open courtyard
+const O8 = n => Array.from({ length: n }, (_, k) => [Math.cos(k / n * 6.28318), Math.sin(k / n * 6.28318)]);
+const FOOTPRINT = {
+  chapel: [[[-1, -.6], [.5, -.6], [.5, -1], [1, -1], [1, 1], [.5, 1], [.5, .6], [-1, .6]]],
+  civic: [[[-1, -.7], [-.35, -.7], [-.35, -1], [.35, -1], [.35, -.7], [1, -.7], [1, .8], [-1, .8]]],
+  market: [[[-1, -.8], [1, -.8], [1, .8], [-1, .8]], [[-.72, -.4], [.72, -.4], [.72, .4], [-.72, .4]]],
+  barracks: [[[-1, -1], [1, -1], [1, 1], [.55, 1], [.55, -.4], [-.55, -.4], [-.55, 1], [-1, 1]]],
+  guild: [[[-1, -1], [1, -1], [1, -.2], [.4, -.2], [.4, 1], [-.4, 1], [-.4, -.2], [-1, -.2]]],
+  academy: [[[-1, -1], [1, -1], [1, 1], [-1, 1]], [[-.55, -.5], [.55, -.5], [.55, .5], [-.55, .5]]],
+  arena: [O8(20), O8(20).map(v => [v[0] * .55, v[1] * .55])],
+  prison: [[[-1, -1], [-.5, -1], [-.5, -.8], [.5, -.8], [.5, -1], [1, -1], [1, 1], [.5, 1], [.5, .8], [-.5, .8], [-.5, 1], [-1, 1]]]
+};
+// cut a ward down to a plot for the landmark; returns what is left for ordinary houses
+function landmarkIn(C, block, kind, village, r, solid) {
+  const rest = [], big = village ? .022 : kind === 'arena' ? .046 : .05, target = big * big * 7; let p = block;
+  for (let k = 0; k < 6 && Math.abs(polyArea(p)) > target * 1.5; k++) {
+    let bi = 0, bl = 0; p.forEach((v, i) => { const w = p[(i + 1) % p.length], l = dist(v[0], v[1], w[0], w[1]); if (l > bl) { bl = l; bi = i; } });
+    const A = p[bi], Z = p[(bi + 1) % p.length], nx = (Z[0] - A[0]) / bl, ny = (Z[1] - A[1]) / bl, x = (A[0] + Z[0]) / 2, y = (A[1] + Z[1]) / 2, g = .0035, u = clipHalf(p, x + nx * g, y + ny * g, nx, ny), v = clipHalf(p, x - nx * g, y - ny * g, -nx, -ny);
+    if (u.length < 3 || v.length < 3) break; const first = r.chance(.5); p = first ? u : v; rest.push(first ? v : u);
+  }
+  const lot = lotFor(p, .006); if (!lot) return [...rest, p];
+  const m = polyMid(lot), ax = [lot[1][0] - lot[0][0], lot[1][1] - lot[0][1]], ay = [lot[3][0] - lot[0][0], lot[3][1] - lot[0][1]], lx = dist(0, 0, ...ax), ly = dist(0, 0, ...ay);
+  let w = Math.min(big, lx * .45), h = Math.min(big * .8, ly * .45); if (kind === 'arena') w = h = Math.min(w, h); if (Math.min(w, h) < .009) return [...rest, p];
+  const at = v => [m[0] + ax[0] / lx * v[0] * w + ay[0] / ly * v[1] * h, m[1] + ax[1] / lx * v[0] * w + ay[1] / ly * v[1] * h], shape = FOOTPRINT[kind].map(q => q.map(at));
+  if (!solid(shape[0])) return [...rest, p]; C.marks.push({ kind, p: shape[0], court: shape[1], m }); return rest;
+}
+function nameLandmarks(C, doc, poi) {
+  if (C.castle) C.marks.unshift({ kind: 'castle', p: C.castle.wall, m: C.castle.m, own: 1 }); if (C.temple) C.marks.unshift({ kind: 'temple', p: C.temple.p, m: C.temple.m, own: 1 });
+  for (const k of C.marks) { const d = LANDMARKS[k.kind], r = makeRng(poi.seed + hashStr(k.kind)), who = person(doc.params.theme, r), boss = person(doc.params.theme, r); k.id = 'm-' + k.kind; k.label = d.label; k.what = d.what; k.name = (poi.markNames || {})[k.kind] || fillName(r.pick(L(d[doc.params.theme])), doc.params.theme, r, who); k.keeper = `${boss.name}, ${boss.folk}`; k.role = d.role; }
 }
 // a row of buildings along one edge, facing a square
 function ringRow(poly, k, r, C, solid, thin) {

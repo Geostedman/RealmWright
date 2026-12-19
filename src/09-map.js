@@ -93,10 +93,12 @@ function renderTile(world, z, tx, ty, dpr) {
     }
   };
   const curve = (R, a, b) => { g.beginPath(); g.moveTo(X(R.x[a]), Y(R.y[a])); for (let k = a + 1; k < b; k++) g.quadraticCurveTo(X(R.x[k]), Y(R.y[k]), X((R.x[k] + R.x[k + 1]) / 2), Y((R.y[k] + R.y[k + 1]) / 2)); g.lineTo(X(R.x[b]), Y(R.y[b])); };
+  // the piece of a river's curve around points a to b; pieces always lie on the same curve, so they join up
+  const bend = (R, a, b, last) => { a = Math.max(1, a); g.beginPath(); if (a === 1) g.moveTo(X(R.x[0]), Y(R.y[0])); else g.moveTo(X((R.x[a - 1] + R.x[a]) / 2), Y((R.y[a - 1] + R.y[a]) / 2)); for (let k = a; k <= b; k++) { const z = k === last - 1; g.quadraticCurveTo(X(R.x[k]), Y(R.y[k]), X(z ? R.x[last] : (R.x[k] + R.x[k + 1]) / 2), Y(z ? R.y[last] : (R.y[k] + R.y[k + 1]) / 2)); } };
   // --- rivers: banks first, water after the sea so mouths stay open
   const minFlow = s < .4 ? 3.2 : s < .9 ? 1.9 : s < 2 ? 1.2 : 0, rivers = T.rivers.filter(R => R.size > minFlow);
   const rw = (R, k) => Math.max(R.w[k] * s, clamp((.35 + R.w[k] * 7) * (.75 + Math.log2(1 + s) * .28), .6, 4));
-  const riverPass = inner => { for (const R of rivers) seg(R, 20 + s * .4, (a, b) => { for (let k = a - a % 4; k < b; k += 4) { const e = k + 4, w = rw(R, Math.min(R.x.length - 1, k + 2)); if (inner) { if (w < 3) continue; g.lineWidth = w - 2.4; g.strokeStyle = INK.river; } else { g.lineWidth = w; g.strokeStyle = INK.ink; } curve(R, Math.max(0, k - 1), Math.min(R.x.length - 1, e)); g.stroke(); } }); };
+  const riverPass = inner => { for (const R of rivers) seg(R, 20 + s * 2.5, (a, b) => { const last = R.x.length - 1; a = Math.max(0, a - 1); b = Math.min(last, b + 1); for (let k = a - a % 4; k < b; k += 4) { const e = k + 4, w = rw(R, Math.min(R.x.length - 1, k + 2)); if (inner) { if (w < 3) continue; g.lineWidth = w - 2.4; g.strokeStyle = INK.river; } else { g.lineWidth = w; g.strokeStyle = INK.ink; } bend(R, k - 1, Math.min(last - 1, e - 1), last); g.stroke(); } }); };
   if (anyL) riverPass(false);
 
   // --- sea, ripples, coast
@@ -125,14 +127,39 @@ function renderTile(world, z, tx, ty, dpr) {
   const list = [], theme = world.doc.params.theme, old = world.doc.params.age > 62, tseed = T.seed ^ (z * 7919);
   const towns = world.towns.filter(q => { const m = TOWN_KINDS[q.kind].r * 1.4 + 40 / s; return q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m; });
   const built = (x, y) => towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s));
+  // Roads, cottages and fields that plants and hills must keep clear of, sorted into 48px squares
+  const BK = 48, blocks = new Map(), fields = [];
+  const block = (x0, y0, x1, y1, r) => { for (let j = Math.max(-5, Math.floor((Math.min(y0, y1) - r) / BK)); j <= Math.min(13, Math.floor((Math.max(y0, y1) + r) / BK)); j++) for (let i = Math.max(-5, Math.floor((Math.min(x0, x1) - r) / BK)); i <= Math.min(13, Math.floor((Math.max(x0, x1) + r) / BK)); i++) { const k = j * 64 + i, l = blocks.get(k); l ? l.push([x0, y0, x1, y1, r]) : blocks.set(k, [[x0, y0, x1, y1, r]]); } };
+  const roadW = k => s > 14 ? Math.max(k === 'road' ? 4.6 : 3.2, (k === 'road' ? .024 : .015) * s) : 4;
+  if (s > 2) {
+    for (const R of world.roads) if (R.k !== 'sea') seg(R, 200 + (s > 14 ? s * 2 : 0), (a, b) => {
+      a = Math.max(0, a - 2); b = Math.min(R.x.length - 1, b + 2); const w = roadW(R.k) / 2, n = s > 14 ? 6 : 1; let px = X(R.x[a]), py = Y(R.y[a]);
+      for (let k = a + 1; k <= b; k++) {           // follow the same rounded curve that is drawn
+        const sx = px, sy = py, cx = X(R.x[k]), cy = Y(R.y[k]), ex = k < b ? (cx + X(R.x[k + 1])) / 2 : cx, ey = k < b ? (cy + Y(R.y[k + 1])) / 2 : cy;
+        for (let q = 1; q <= n; q++) { const t = q / n, u = 1 - t, x = u * u * sx + 2 * u * t * cx + t * t * ex, y = u * u * sy + 2 * u * t * cy + t * t * ey; block(px, py, x, y, w); px = x; py = y; }
+      }
+    });
+    for (const q of world.towns) {
+      const K = TOWN_KINDS[q.kind], m = K.r * 2.4 + 200 / s; if (K.r * s <= 16 || q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const C = getCity(world, q);
+      for (const a of C.approach) for (let k = 1; k < a.pts.length; k++) block(X(q.x + a.pts[k - 1][0]), Y(q.y + a.pts[k - 1][1]), X(q.x + a.pts[k][0]), Y(q.y + a.pts[k][1]), roadW(a.k) / 2);
+      for (const b of C.buildings) if (b.far || dist(0, 0, b.m[0], b.m[1]) > K.r * .8) for (let k = 0; k < b.p.length; k++) { const u = b.p[k], v = b.p[(k + 1) % b.p.length]; block(X(q.x + u[0]), Y(q.y + u[1]), X(q.x + v[0]), Y(q.y + v[1]), 2); }
+      for (const f of C.farms) { const p = f.p.map(v => [X(q.x + v[0]), Y(q.y + v[1])]); fields.push(p); for (let k = 0; k < p.length; k++) { const v = p[(k + 1) % p.length]; block(p[k][0], p[k][1], v[0], v[1], 1); } }
+    }
+  }
+  // does a drawing of this size, standing here, touch any of them?
+  const clash = (wx, wy, sz, wide) => {
+    const x = X(wx), y = Y(wy), r = sz * wide;
+    for (const py of [y - r * .6, y - sz * .5, y - sz * .9 + r * .4]) { const l = blocks.get(Math.floor(py / BK) * 64 + Math.floor(x / BK)); for (const dx of [0, -BK, BK]) { const m = dx ? blocks.get(Math.floor(py / BK) * 64 + Math.floor((x + dx) / BK)) : l; if (m) for (const b of m) if (segDist(x, py, b[0], b[1], b[2], b[3]) < b[4] + r) return true; } }
+    return fields.some(p => inPoly(p, x, y)) || (s > 30 && built(wx, wy - sz * .9 / s));
+  };
   const scatter = (gp, pad, salt, fn) => { const st = gp / s, m = pad / s; for (let j = Math.floor((oy - m) / st); j <= (oy + span + m) / st; j++) for (let i = Math.floor((ox - m) / st); i <= (ox + span + m) / st; i++) { const x = (i + .5 + (hash01(salt, i, j) - .5) * .8) * st, y = (j + .5 + (hash01(salt + 1, i, j) - .5) * .8) * st; if (x < 0 || y < 0 || x >= WW || y >= WH) continue; fn(x, y, hash01(salt + 2, i, j), hash3(salt + 3, i, j)); } };
   const fuzzy = (x, y, h) => cellAt(x + ((h & 255) / 255 - .5) * 7, y + (((h >> 8) & 255) / 255 - .5) * 7);
   const land = (x, y, m) => shoreAt(T, x, y, 6 / s) > (m || .002);
   const bankW = s < .9 ? .12 : s < 3 ? .06 : 0;
   if (s < 70) {
     const fade = 1 - smooth(48, 70, s), mg = Math.max(26, 3.2 * s), msalt = s > 26 / 3.2 ? T.seed + 50 : tseed + 50;
-    scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
-    const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || p > .62 || !land(x, y, .006) || built(x, y)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
+    scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
+    const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
   const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * 1.4 / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
   for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {
@@ -151,8 +178,9 @@ function renderTile(world, z, tx, ty, dpr) {
     else if (b === B.SPECIAL) { if (p < .4) { k = SPECIAL_GLYPHS[theme][v % 3]; if (p < .02) k = SPECIAL_GLYPHS[theme].at(-1); sz *= 1.12; } }
     else if (p < .008 * roomy) k = 'leafy'; else if (p < .1 * roomy) { k = 'tuft'; sz *= .6; }   // open grass
     if (!k && r === 2 && p > .95) k = 'rock';
-    if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) continue; if (T.riverGap(x, y, bankW) < 5 / s) continue;
-    list.push([y, k, v % 4, sz * (.85 + (h >>> 24) / 255 * .3), x, 1]);
+    if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) continue; if ((s > 14 ? T.riverEdge(x, y) : T.riverGap(x, y, bankW)) < 5 / s) continue;
+    sz *= .85 + (h >>> 24) / 255 * .3; if (s > 2 && clash(x, y, k === 'tuft' || k === 'rock' || k === 'dune' || k === 'marsh' || k === 'drift' ? sz * .5 : sz, k === 'tuft' ? .4 : k === 'dune' || k === 'marsh' || k === 'drift' || k === 'rock' ? .8 : .34)) continue;
+    list.push([y, k, v % 4, sz, x, 1]);
   }
   list.sort((a, b) => a[0] - b[0]); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; stamp(g, glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
 
@@ -166,9 +194,10 @@ function renderTile(world, z, tx, ty, dpr) {
     if (s < .34) return;
     for (const pass of s > 14 ? [0, 1] : [0]) for (const R of world.roads) {
       const sea = R.k === 'sea'; if ((seaOnly && !sea) || (R.k === 'trail' && s < .75)) continue; if (sea && pass) continue;
-      seg(R, 30, (a0, b0) => {
+      seg(R, 30 + (s > 14 ? s * 2 : 0), (a0, b0) => {
+        a0 = Math.max(0, a0 - 2); b0 = Math.min(R.x.length - 1, b0 + 2);   // start well outside, so the curve is the same in every tile
         // leave the last stretch into a town to the town itself
-        const near = s > 12 ? world.towns.filter(q => q.x > ox - 3 && q.x < ox + span + 3 && q.y > oy - 3 && q.y < oy + span + 3) : []; let st = -1; const put = (a, b) => {
+        const near = s > 12 ? world.towns.filter(q => q.x > ox - 6 && q.x < ox + span + 6 && q.y > oy - 6 && q.y < oy + span + 6) : []; let st = -1; const put = (a, b) => {
           if (sea) { g.strokeStyle = INK.ink; g.globalAlpha = .5; g.lineWidth = 1.2; g.setLineDash([2, 6]); g.lineDashOffset = R.d[a] * s; curve(R, a, b); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; return; }
           const major = R.k === 'road';
           if (s > 14) { const w = Math.max(major ? 4.6 : 3.2, (major ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; curve(R, a, b); g.stroke(); }
@@ -204,7 +233,7 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
   if (s > 60) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
     if (p.ship && s > 160) { const a = Math.atan2(p.y2 - p.y, p.x2 - p.x), l = .026 * s; g.save(); g.translate(cx + lerp(p.x, p.x2, .62) * s - Math.sin(a) * .017 * s * p.ship, cy + lerp(p.y, p.y2, .62) * s + Math.cos(a) * .017 * s * p.ship); g.rotate(a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(-l, -l * .3); g.quadraticCurveTo(l * .3, -l * .42, l, 0); g.quadraticCurveTo(l * .3, l * .42, -l, l * .3); g.closePath(); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.beginPath(); g.moveTo(-l * .1, -l * .3); g.lineTo(-l * .1, l * .3); g.moveTo(l * .4, -l * .2); g.lineTo(l * .4, l * .2); g.stroke(); g.restore(); } }
   // parks
-  for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && inPoly(p, x, y)) stamp(g, glyph(theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : 'leafy', (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
+  for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && C.dry(x, y) && [[0, 0], [-.3, -.4], [.3, -.4], [0, -.9]].every(o => inPoly(p, x + o[0] * Math.min(k, 90) / s, y + o[1] * Math.min(k, 90) / s))) stamp(g, glyph(theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : 'leafy', (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
   // houses: solid blocks from afar, roofs close up
   const far = s < 260, batch = new Path2D(); g.lineWidth = clamp(s / 420, .7, 2);
   for (const b of C.buildings) {
@@ -217,7 +246,12 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
     if (b.deco && s > 500) { const k = { steam: 'stack', magi: 'shard', norse: null, dark: null }[theme]; if (k) stamp(g, glyph(k, 1, clamp(.018 * s, 10, 70), dpr), cx + b.m[0] * s, cy + (b.m[1] + .004) * s); }
   }
   if (far) { g.fillStyle = INK.roofs ? INK.roofs[0] : INK.ink; g.globalAlpha = ruined ? .45 : INK.roofs ? 1 : .88; g.fill(batch); if (INK.roofs && s > 110) { g.lineWidth = .6; g.stroke(batch); } g.globalAlpha = 1; }
-  // temple, castle, square
+  // the big buildings, then temple, castle and square
+  for (const k of C.marks) if (!k.own && vis(k.m, .12 * s)) {
+    poly(k.p); if (s > 260) { g.save(); g.translate(.003 * s, .003 * s); g.fillStyle = INK.ink; g.globalAlpha = .8; g.fill(); g.restore(); } g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 170, 1.4, 4); if (ruined) g.setLineDash([6, 4]); g.stroke(); g.setLineDash([]);
+    if (k.court) { poly(k.court); g.fillStyle = INK.street || INK.sea; g.fill(); g.lineWidth = clamp(s / 320, 1, 2.5); g.stroke(); }
+    else if (s > 200) { g.lineWidth = 1.1; g.globalAlpha = .7; g.save(); poly(k.p); g.clip(); g.beginPath(); for (const v of k.p) { g.moveTo(cx + k.m[0] * s, cy + k.m[1] * s); g.lineTo(cx + v[0] * s, cy + v[1] * s); } if (k.kind === 'barracks' || k.kind === 'guild') { g.beginPath(); k.p.forEach((v, i) => { const x = cx + lerp(v[0], k.m[0], .12) * s, y = cy + lerp(v[1], k.m[1], .12) * s; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); } g.stroke(); g.restore(); g.globalAlpha = 1; }
+  }
   if (C.temple && vis(C.temple.m, .3 * s)) { poly(C.temple.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 160, 1.4, 4); g.stroke(); if (s > 200) { const q = C.temple.p, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], l = (a, b) => { g.moveTo(cx + a[0] * s, cy + a[1] * s); g.lineTo(cx + b[0] * s, cy + b[1] * s); }; g.lineWidth = 1.2; g.beginPath(); l(mid(q[0], q[1]), mid(q[6], q[7])); l(mid(q[3], q[4]), mid(q[9], q[10])); g.stroke(); } }
   if (C.castle && vis(C.castle.m, .5 * s)) {
     const K = C.castle; poly(K.wall); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(.009 * s, 2, 12); g.stroke(); if (s > 250) { g.strokeStyle = INK.paper; g.lineWidth *= .4; g.stroke(); g.strokeStyle = INK.ink; }
@@ -278,7 +312,7 @@ class MapView {
     c.addEventListener('contextmenu', e => { if (!this.on.menu) return; e.preventDefault(); pts.clear(); c.classList.remove('drag'); this.vel = null; const p = pos(e), w = this.toWorld(p[0], p[1]); this.on.menu(w[0], w[1], e.clientX, e.clientY); });
     c.addEventListener('pointerdown', e => { if (e.button) return; c.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; last = pos(e); this.vel = null; this.anim = null; this.zoomTo = null; pinch = 0; });
     c.addEventListener('pointermove', e => {
-      const p = pos(e); if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; return; } pts.set(e.pointerId, p);
+      const p = pos(e); if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; if (this.trip && this.mode) this.dirty = true; return; } pts.set(e.pointerId, p);
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); this.x = w[0] - (m[0] - this.w / 2) / this.s; this.y = w[1] - (m[1] - this.h / 2) / this.s; } pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
       const dx = p[0] - last[0], dy = p[1] - last[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 4) { this.x -= dx / this.s; this.y -= dy / this.s; this.vel = [dx, dy, performance.now()]; this.autoHome = false; c.classList.add('drag'); this.dirty = true; } last = p;
     });
@@ -291,7 +325,7 @@ class MapView {
   hitAt(p) { for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (p[0] >= h.b[0] && p[0] <= h.b[2] && p[1] >= h.b[1] && p[1] <= h.b[3]) return h; } return null; }
   click(p) { const w = this.toWorld(p[0], p[1]); if (this.mode) { this.on.place && this.on.place(w[0], w[1]); return; } const h = this.hitAt(p) || this.houseAt(w); this.on.pick && this.on.pick(h); }
   buildingAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; for (const b of getCity(this.world, q).buildings) if (inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, b }; } return null; }
-  houseAt(w) { if (this.s < 260) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const b of C.buildings) if (b.shop && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, shop: b.shop }; } return null; }
+  houseAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const k of C.marks) if (inPoly(k.p, w[0] - q.x, w[1] - q.y)) return { poi: q, mark: k }; if (this.s >= 260) for (const b of C.buildings) if ((b.shop || b.home) && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return b.shop ? { poi: q, shop: b.shop } : { poi: q, home: b.home }; } return null; }
 
   loop(now) {
     requestAnimationFrame(this.loop); const dt = Math.min(.05, (now - (this.t0 || now)) / 1000); this.t0 = now; if (!this.world) return;
@@ -301,7 +335,7 @@ class MapView {
     }
     if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } this.x = w[0] - (z.px - this.w / 2) / this.s; this.y = w[1] - (z.py - this.h / 2) / this.s; this.dirty = true; }
     if (this.vel && !this.c.classList.contains('drag')) { this.x -= this.vel[0] / this.s; this.y -= this.vel[1] / this.s; const f = Math.exp(-dt * 7); this.vel[0] *= f; this.vel[1] *= f; if (Math.abs(this.vel[0]) + Math.abs(this.vel[1]) < .4) this.vel = null; this.dirty = true; }
-    if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode ? 'crosshair' : h && (h.poi || (h.label && !this.viewer)) ? 'pointer' : ''; }
+    if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.memo ? h.memo.id : h.home ? h.poi.id + h.home.id : h.mark ? h.poi.id + h.mark.id : h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode ? 'crosshair' : h && (h.poi || h.memo || (h.label && !this.viewer)) ? 'pointer' : ''; }
     if (this.dirty || this.pending) this.draw();
   }
   draw() {
@@ -349,6 +383,16 @@ class MapView {
       jobs.push(() => { drawMarker(g, q.kind, p[0], p[1], hot ? sz * 1.2 : sz, { hot, secret: q.secret, ruined: q.ruined }); if (nm) this.text(g, q.name + (q.secret ? ' (secret)' : ''), p[0], ly, { size: fs, weight: T && T.rank < 2 ? 700 : 600, style: T ? '' : 'italic' }); });
     }
     const underline = b => { g.strokeStyle = INK.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(b[0], b[3]); g.lineTo(b[2], b[3]); g.stroke(); };
+    // names of the big buildings
+    if (s > 210 && this.show.towns) for (const q of W.towns) { if (q.secret && this.viewer || !onScreen(this.toScreen(q.x, q.y), TOWN_KINDS[q.kind].r * s * 1.5)) continue; for (const k of getCity(W, q).marks) {
+      const a = this.toScreen(q.x + k.m[0], q.y + k.m[1]); if (!onScreen(a, 90)) continue; const hot = this.hover === q.id + k.id || this.selShop === q.id + k.id, fs = s > 500 ? 15 : 13, w = this.measure(g, k.name, fs, 700);
+      // under the building, or over it if something is in the way; a castle is big enough to write on
+      let y0 = 1e9, y1 = -1e9; for (const v of k.p) { y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); } const up = (y0 - k.m[1]) * s - fs * .8, dn = (y1 - k.m[1]) * s + fs * .8, at = d => [a[0] - w / 2 - 4, a[1] + d - fs * .7, a[0] + w / 2 + 4, a[1] + d + fs * .7];
+      const b = (k.kind === 'castle' ? [0, dn, up] : [dn, up, 0]).map(at).find(free) || (hot ? at(dn) : null); if (!b) continue; a[1] = (b[1] + b[3]) / 2; boxes.push(b); hits.push({ b, poi: q, mark: k }); jobs.push(() => { this.text(g, k.name, a[0], a[1], { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); } }
+    // houses with a name or a resident
+    if (s > 420 && this.show.towns) for (const q of W.towns) { if (!q.homes || !q.homes.length || q.secret && this.viewer) continue; for (const h of getCity(W, q).homes) {
+      const a = this.toScreen(q.x + h.at[0], q.y + h.at[1]); if (!onScreen(a, 90)) continue; const hot = this.hover === q.id + h.id || this.selShop === q.id + h.id, t = homeTitle(h), w = this.measure(g, t, 13, 600), b = [a[0] - w / 2 - 3, a[1] + .012 * s, a[0] + w / 2 + 3, a[1] + .012 * s + 17]; if (!hot && !free(b)) continue;
+      boxes.push(b); hits.push({ b, poi: q, home: h }); jobs.push(() => { this.text(g, t, a[0], b[1] + 8, { size: 13, weight: 600, style: 'italic' }); if (hot) underline(b); }); } }
     // shops
     if (s > 420) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
       jobs.push(() => { g.beginPath(); g.arc(a[0], a[1], 11, 0, 7); g.fillStyle = hot ? INK.paper : INK.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(); g.save(); g.translate(a[0] - 7, a[1] - 7); g.scale(14 / 24, 14 / 24); g.lineWidth = 2.6; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(icon2d('shop')); g.restore(); if (nm) this.text(g, sh.name, a[0], a[1] + 20, { size: fs, weight: 600 }); }); } }
@@ -360,6 +404,7 @@ class MapView {
       g.save(); g.translate(p[0], p[1]); g.rotate(l.ang); this.text(g, str, 0, off, { size: fs, weight: nat ? 700 : 500, style: nat ? '' : 'italic', space, halo: l.kind === 'sea' || l.kind === 'bay' ? INK.sea : INK.paper, hw: 5, alpha: nat ? .82 : .92 }); g.restore();
     }
     for (let i = jobs.length - 1; i >= 0; i--) jobs[i]();
+    if (!this.viewer) drawMemos(this, g, hits); drawMeasure(this, g);
     this.hits = hits; this.scaleBar(g);
   }
   measure(g, t, fs, w) { const k = t + '|' + w; this.mw = this.mw || new Map(); let v = this.mw.get(k); if (!v) { g.font = `${w} 20px ${SERIF}`; v = g.measureText(t).width / 20; this.mw.set(k, v); } return v * fs; }

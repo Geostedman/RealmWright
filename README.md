@@ -11,7 +11,11 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Clocks** under a dungeon's pin show roughly how long it takes to play, from 1 (about an hour) to 5 (three evenings or more). Edit the place to set your own
 - **New layout**, inside an encounter map, redraws it with the number of floors, length and size you choose
 - **Right-click the map** (or long-press on an Android device) to add a road encounter there: an ambush, toll blockade, monster attack, broken-down wagon, caravan, washed-out bridge or strange traveler. New ones start hidden from players
-- **Right-click a building** when zoomed in on a town to open a shop there, picked from a list
+- The same menu adds a **storyteller note**, or **measures a journey** along the roads with travel time on foot and riding. Right-click a place to reveal or hide it
+- **Towns** have different street plans (winding, grid, rings, mixed or one long street) and named big buildings. Edit a town to choose its street plan
+- **Right-click a room** on an encounter map to add a monster, trap or treasure
+- **Encounters** list each trap's rolls and a simple stat block for every creature, scaled to the party level you set
+- **Right-click a building** when zoomed in on a town to open a shop there, picked from a list, name the building, or make up who lives there
 - **Map colors**, the palette button at the bottom right, switches between line art and full color palettes such as Storybook, Grim moor and Arcane night. Shared copies open in the colors you chose
 - **Add place**: put new towns, dungeons or landmarks on the map at any time
 - **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser

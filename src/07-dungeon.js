@@ -23,6 +23,25 @@ const FOLK = {
   lair: /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|kraken|linnorm|hound|rat|eater|stalker|beast|thing|crocodile|constrictor|leech|jotun/i
 };
 const TRAPS = L('Pit under a false floor, 10 ft deep|Darts from the wall when the third tile is pressed|Swinging blade at neck height|Net drop that rings a bell|Sleeping gas from the keyhole|Door that locks behind the last person in|Tripwire tied to a stack of shields|Floor that tips towards a spiked trench|Glyph that shouts for the guards|Ceiling that lowers, slowly');
+// what each trap asks for, and what happens to whoever fails. {d} is damage for the party's level
+const TRAP_ROLLS = {
+  'Snare loop under the leaves': ['Dexterity', 'hoisted up by one leg until cut down'],
+  'Covered pit with sharpened stakes': ['Dexterity', 'falls in and takes {d} piercing damage'],
+  'Tripwire tied to a string of tin cups': ['Dexterity', 'every creature nearby hears it'],
+  'Deadfall log on a frayed rope': ['Dexterity', 'takes {d} bludgeoning damage and is knocked flat'],
+  'Net hidden in the branches': ['Dexterity', 'tangled in the net until cut free'],
+  'Bear trap under loose earth': ['Dexterity', 'takes {d} piercing damage and is stuck until it is pried open'],
+  'Pit under a false floor, 10 ft deep': ['Dexterity', 'falls in and takes 1d6 bludgeoning damage'],
+  'Darts from the wall when the third tile is pressed': ['Dexterity', 'takes {d} piercing damage'],
+  'Swinging blade at neck height': ['Dexterity', 'takes {d} slashing damage'],
+  'Net drop that rings a bell': ['Dexterity', 'tangled in the net, and the bell warns the next room'],
+  'Sleeping gas from the keyhole': ['Constitution', 'falls asleep for 1 minute, or until hurt or shaken awake'],
+  'Door that locks behind the last person in': ['Dexterity', 'the door shuts and the party is locked in until someone picks or breaks the lock'],
+  'Tripwire tied to a stack of shields': ['Dexterity', 'the crash warns the next room'],
+  'Floor that tips towards a spiked trench': ['Dexterity', 'slides in and takes {d} piercing damage'],
+  'Glyph that shouts for the guards': ['Wisdom', 'the glyph shouts, and the next room comes running'],
+  'Ceiling that lowers, slowly': ['Strength', 'cannot hold it up, and takes {d} bludgeoning damage each round until out of the room']
+};
 const TREASURE = L('a purse of {g} {c}|{g} {c} under a loose stone|a jewelled comb worth {g} {c}|two healing potions|a fine dagger that hums near danger|a sealed letter that names a traitor|a key that fits nothing here|a map to another site nearby|a cloak that stays dry|a ring worth {g} {c}|a book of spells with three pages missing|a silver idol worth {g} {c}|a locked strongbox holding {g} {c}|boots that leave no prints');
 const BOSS_TREASURE = L('a hoard of {G} {c} and gems|a blade with a name and a temper|a crown that two kingdoms would fight over|{G} {c}, and the deed to a castle|a staff that remembers its last owner|a chest of {G} {c} with a very polite curse');
 const FURNITURE = { dungeon: L('table|barrel|crate|brazier|bars|rubble'), crypt: L('tomb|tomb|urn|brazier|statue|rubble'), ruin: L('rubble|rubble|table|barrel|statue|tree'), temple: L('pillar|pillar|altar|brazier|statue|pool'), tower: L('table|shelf|shelf|bed|brazier|crate'), cave: L('spike|spike|rubble|shroom|bones'), mine: L('crate|cart|rubble|barrel|spike'), lair: L('bones|bones|spike|rubble|nest'), camp: L('tent|tent|fire|crate|barrel'), stones: L('menhir|menhir|rubble|tree'), wreck: L('crate|barrel|rubble|mast'), battlefield: L('bones|rubble|cart|tree|spike'), portal: L('menhir|spike|rubble|brazier') };
@@ -35,7 +54,7 @@ function genDungeon(doc, poi, level) {
   const D = { kind, layout, depth, level, size: plan.size || 'medium', busy: plan.busy == null ? 1 : plan.busy, rooms: [], doors: [], items: [], shapes: [], stairs: [] };
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
-  stock(D, doc, poi, r, kind);
+  stock(D, doc, poi, r, kind); addExtras(D, doc, poi);
   return D;
 }
 const bySize = (D, small, medium, large) => D.size === 'small' ? small : D.size === 'large' ? large : medium;
@@ -186,6 +205,7 @@ function furnish(D, r, kind) {
 const MORE_ROOMS = L('Side passage|Empty chamber|Long gallery|Low chamber|Old camp|Crossing|Sunken floor|Quiet corner|Blocked stair|Forgotten store');
 const MORE_AREAS = L('Old path|Thicket|Rocky rise|Quiet corner');
 
+const trapFor = (name, dc, level) => { const [save, fail] = TRAP_ROLLS[name]; return { name, spot: dc, save, dc: dc + 1, fail: fail.replace('{d}', level < 5 ? '1d10' : level < 11 ? '2d10' : '4d10') }; };
 function stock(D, doc, poi, r, kind) {
   const theme = doc.params.theme, t = THEMES[theme], party = doc.party || { level: 3, size: 4 }, hab = D.layout === 'cave' ? 'c' : D.layout === 'field' ? 'w' : 'u';
   // names and places come from the seed; only the numbers follow the party's level
@@ -202,13 +222,13 @@ function stock(D, doc, poi, r, kind) {
     o.sight = sights[k % sights.length]; o.foes = [];
     const roll = r(), r1 = r(), r2 = r(), trapRoll = r(), lootRoll = r(), trap = r.pick(field ? FIELD_TRAPS : TRAPS), dc = 10 + r.int(0, 3) + Math.floor(party.level / 4);
     if (road && !road.fight && boss) o.npc = roadNpc(kind, theme, r);
-    else if (road && road.fight === 'gang' && boss) { const m = monster(tier, r1); o.foes.push({ n: m.n + ' leader', c: 1, lead: 1 }, { n: m.n, c: Math.max(2, Math.round(party.size * (.7 + r2 * .5))) }); o.threat = 'Hard'; }
-    else if (boss) { const m = monster(Math.min(5, road ? tier : tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: 1 }); if (g !== m) o.foes.push({ n: g.n, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = road ? 'Hard' : 'Deadly'; }
+    else if (road && road.fight === 'gang' && boss) { const m = monster(tier, r1); o.foes.push({ n: m.n + ' leader', c: 1, lead: 'gang', t: m.t }, { n: m.n, t: m.t, c: Math.max(2, Math.round(party.size * (.7 + r2 * .5))) }); o.threat = 'Hard'; }
+    else if (boss) { const m = monster(Math.min(5, road ? tier : tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: road ? 'road' : 'boss', t: m.t }); if (g !== m) o.foes.push({ n: g.n, t: g.t, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = road ? 'Hard' : 'Deadly'; }
     else if (roll < .55 * D.busy * (road && !road.fight ? .4 : 1) && !(k === 0 && roll > .25 * D.busy)) {
       const tt = clamp(tier + (r2 < .3 ? -1 : 0), 1, 5), m = monster(tt, r1), step = (party.level - (m.t - 1) * 4) / 4, n = clamp(Math.round(party.size * (.35 + .6 * step) * (.7 + r2 * .6)), 1, 8);
-      o.foes.push({ n: m.n, c: n }); const load = n / party.size / (.35 + .6 * step); o.threat = load > 1.1 ? 'Hard' : load > .75 ? 'Fair' : 'Easy';
+      o.foes.push({ n: m.n, c: n, t: m.t }); const load = n / party.size / (.35 + .6 * step); o.threat = load > 1.1 ? 'Hard' : load > .75 ? 'Fair' : 'Easy';
     }
-    if (trapRoll < Math.min(.6, .2 * D.busy) && k && (!road || road.fight === 'gang')) { const c = spot(o); o.trap = `${trap} (notice ${dc}, avoid ${dc + 1})`; D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
+    if (trapRoll < Math.min(.6, .2 * D.busy) && k && (!road || road.fight === 'gang')) { const c = spot(o); o.trap = trapFor(trap, dc, party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
     if (boss || lootRoll < .42) { const c = spot(o); o.loot = loot(boss && !road ? prizes.b : prizes.a, k + D.level * 3); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); } else loot(prizes.a, k);
     if (o.foes.length) { const c = spot(o); o.mark = c; }
   });
@@ -218,7 +238,7 @@ const plural = (n, c) => c === 1 ? n : /swarm$|pack$|flock$|crew$/.test(n) ? n +
 // ---------- how long a place takes to play, as 1-5 clocks ----------
 const LENGTHS = ['', 'A quick stop, about an hour', 'Half an evening, about 2 hours', 'A full evening, 3 to 4 hours', 'A long one, about 2 evenings', 'An expedition, 3 evenings or more'];
 const lengthCache = new Map();
-const lengthKey = (doc, poi) => [poi.seed, poi.reroll || 0, poi.kind, doc.params.theme, JSON.stringify(poi.plan || 0)].join();
+const lengthKey = (doc, poi) => [poi.seed, poi.reroll || 0, poi.kind, doc.params.theme, JSON.stringify(poi.plan || 0), JSON.stringify(poi.extras || 0)].join();
 const lengthKnown = (doc, poi) => !!poi.clocks || lengthCache.has(lengthKey(doc, poi));
 function placeClocks(doc, poi) {
   if (!PLACE_KINDS[poi.kind]) return 0;
@@ -229,7 +249,7 @@ function placeClocks(doc, poi) {
     let min = 0, depth = 1;
     for (let l = 0; l < depth; l++) {
       const D = genDungeon(doc, poi, l); depth = D.depth;
-      for (const o of D.rooms) min += 5 + (o.foes.length ? (o.boss ? 45 : 25) : o.npc ? 20 : 0) + (o.trap ? 10 : 0);
+      for (const o of D.rooms) min += 5 + (o.foes.length ? (o.boss ? 45 : 25) : o.npc ? 20 : 0) + (o.trap ? 10 : 0) + (o.moreTraps ? o.moreTraps.length * 10 : 0);
     }
     lengthCache.set(key, min <= 75 ? 1 : min <= 150 ? 2 : min <= 270 ? 3 : min <= 480 ? 4 : 5);
   }
@@ -254,7 +274,7 @@ function planLayout(doc, poi, want) {
   tries.sort((a, b) => a.score - b.score);
   let best = null; const stop = performance.now() + 1500;
   for (let k = 0; k < 40 && (!best || performance.now() < stop); k++) {
-    const q = { ...poi, clocks: 0, plan: tries[k % Math.min(tries.length, 14)].plan, reroll: (poi.reroll || 0) + 1 + k }, n = placeClocks(doc, q), off = want.clocks ? Math.abs(n - want.clocks) : 0;
+    const q = { ...poi, extras: undefined, clocks: 0, plan: tries[k % Math.min(tries.length, 14)].plan, reroll: (poi.reroll || 0) + 1 + k }, n = placeClocks(doc, q), off = want.clocks ? Math.abs(n - want.clocks) : 0;
     if (!best || off < best.off) best = { off, clocks: n, plan: q.plan, reroll: q.reroll }; if (!off) break;
   }
   return best;
