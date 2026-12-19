@@ -159,6 +159,7 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 .front { display: flex; gap: 8px; align-items: center; font-weight: 600; } .front svg { flex: none; } .warnbox { border: 2px solid var(--ink); border-left-width: 8px; border-radius: 8px; padding: 10px 14px; background: var(--shade); } .warnbox ul { margin: 6px 0 0; padding-left: 18px; } .warnbox li { margin: 5px 0; }
 #tool-help { margin: 8px 0 14px; } #forge label.check { margin-top: 10px; }
 @media (max-width: 760px) { body.drawing #forge { top: auto; height: 260px; } body.drawing #forge .head { padding-top: 8px; padding-bottom: 8px; } }
+#dun .plot { padding: 12px 18px; border-bottom: 1.5px solid var(--ink); background: var(--shade); } #dun .plot p { margin: 0; }
 </style>
 </head>
 <body>
@@ -1726,6 +1727,7 @@ const BOSS_TREASURE = L('a hoard of {G} {c} and gems|a blade with a name and a t
 const FURNITURE = { dungeon: L('table|barrel|crate|brazier|bars|rubble'), crypt: L('tomb|tomb|urn|brazier|statue|rubble'), ruin: L('rubble|rubble|table|barrel|statue|tree'), temple: L('pillar|pillar|altar|brazier|statue|pool'), tower: L('table|shelf|shelf|bed|brazier|crate'), cave: L('spike|spike|rubble|shroom|bones'), mine: L('crate|cart|rubble|barrel|spike'), lair: L('bones|bones|spike|rubble|nest'), camp: L('tent|tent|fire|crate|barrel'), stones: L('menhir|menhir|rubble|tree'), wreck: L('crate|barrel|rubble|mast'), battlefield: L('bones|rubble|cart|tree|spike'), portal: L('menhir|spike|rubble|brazier') };
 
 function genDungeon(doc, poi, level) {
+  if (poi.inside) return genInside(doc, poi, level);
   const kind = PLACE_KINDS[poi.kind] ? poi.kind : 'stones', layout = PLACE_KINDS[kind].layout, base = hashStr(poi.seed + ':' + (poi.reroll || 0));
   const meta = makeRng(base), plan = poi.plan || {}, depth = layout === 'field' ? 1 : plan.floors || (layout === 'tower' ? meta.int(3, 5) : meta.int(1, 3));
   level = clamp(level || 0, 0, depth - 1);
@@ -2047,6 +2049,249 @@ function roadPeople(kind, who, party) {
   return out;
 }
 
+// ---------- inside the buildings of a town ----------
+// Every shop, big building and house opens as a small encounter map. The plan comes from the kind of
+// building, the furniture and finds from the mood and the people who live there.
+// A "site" stands in for a place: { inside, of: the town, ref: 's3' | 'm-temple' | 'h12' | 'b:x,y' }.
+// What the storyteller changes is kept on the town as insides: { ref: { reroll, plan, extras } }.
+
+// size: squares, before the town's own scale. g: ground floor, u: upstairs, d: cellar. Rooms are "Name/floor/furniture".
+// The first room of each floor is the one all the others open from; # makes it a corridor.
+// floors: w wood, s stone, t tile, d dirt, g grass. Furniture is "thing*how many".
+const INSIDE = {
+  tavern: { size: [15, 12], g: 'Common room/w/bar,hearth,rtable*7,keg*2|Kitchen/s/oven,table,shelf*2,sack*2|Pantry/w/barrel*3,crate*2,sack', u: '#Landing/w/|Guest room/w/bed,wardrobe|Guest room/w/bed,table|Guest room/w/bed*2|Best room/w/bed,desk,rug,wardrobe', d: 'Beer cellar/s/keg*5,barrel*3,crate*2|Old tunnel/d/rubble*2,crate' },
+  cafe: { size: [13, 10], g: 'Front room/t/counter,rtable*7,plant*2|Kitchen/s/oven,table*2,shelf,sack|Private booth/w/rtable,rug,shelf', u: 'Owner\'s rooms/w/bed,wardrobe,desk,rug|Store/w/crate*3,sack*2' },
+  bakery: { size: [12, 10], g: 'Shop/t/counter,shelf*2,rtable|Bakehouse/s/oven*2,table*2,sack*2|Flour store/w/sack*5,barrel', u: 'Family room/w/table,hearth,rug|Bedroom/w/bed*2,wardrobe' },
+  butcher: { size: [12, 9], g: 'Shop/t/counter,table*3,hook*3,barrel*2|Cutting room/s/table*2,hook*4|Smokehouse/s/hook*4,hearth', d: 'Cold cellar/s/hook*4,barrel*3,crate|Drain/s/rubble*2' },
+  smith: { size: [13, 11], g: 'Forge floor/s/counter,forge,anvil*3,workbench*2,rack*4,barrel,dummy*2|Finished goods store/s/rack*4,crate|Coal store/d/rubble*2,sack*2,crate', u: 'Family room/w/table,hearth,rug|Bedroom/w/bed*2,wardrobe', d: 'Strongroom/s/rack*3,crate*2|Old vault/s/rubble,crate' },
+  workshop: { size: [13, 10], g: 'Showroom/w/counter,shelf*3,table*3,aisle*2|Workshop/w/workbench*3,crate,table,barrel|Store/w/crate*4,shelf', u: 'Living room/w/table,hearth,rug|Bedroom/w/bed,wardrobe,desk' },
+  works: { size: [16, 12], g: 'Work floor/s/golem*3,workbench*3,gear*2,crate*2|Office/w/desk,shelf*2|Parts store/s/crate*4,gear,shelf', d: 'Scrap cellar/s/gear*3,rubble*3,golem' },
+  potions: { size: [12, 10], g: 'Shop/t/counter,aisle*3,shelf*4,plant|Still room/s/cauldron*2,workbench,shelf*2|Treatment room/w/bed*2,table,shelf', u: 'Study/w/desk,shelf*3,rug|Bedroom/w/bed,wardrobe', d: 'Ingredient cellar/s/shelf*3,barrel*2,crate|Locked store/s/shelf*2,cauldron' },
+  still: { size: [15, 11], g: 'Still room/s/still*2,keg*3,barrel*3|Tasting bar/w/bar,rtable*3|Office/w/desk,shelf', d: 'Barrel cellar/s/keg*7,barrel*4|Hidden dock/s/crate*3,rubble' },
+  crystals: { size: [14, 11], g: 'Cutting floor/t/crystal*5,workbench*4,crate,gear|Trade counter/t/counter,shelf*2|Strongroom/s/crystal*2,crate*2', d: 'Charging vault/s/crystal*5,gear*2|Waste store/s/rubble*3,crystal' },
+  stable: { size: [17, 12], g: 'Stable hall/d/stall*8,sack*2,cart|Tack room/w/rack*2,shelf,table|Hay store/d/sack*5,crate', u: 'Loft/w/sack*4,bed*2,crate|Groom\'s room/w/bed,table' },
+  pets: { size: [13, 10], g: 'Shop/w/counter,cage*6,aisle*2,shelf,plant|Back room/s/cage*6,sack*2|Quarantine/s/cage*2,table', u: 'Owner\'s rooms/w/bed,wardrobe,cage,rug|Nursery/w/cage*3,hearth' },
+  books: { size: [13, 11], g: 'Reading room/w/counter,aisle*3,shelf*5,rtable*2|Copying room/w/desk*4,shelf|Locked stacks/w/shelf*6', u: 'Study/w/desk,shelf*3,rug,globe|Bedroom/w/bed,wardrobe', d: 'Archive/s/shelf*6,crate*2|Sealed room/s/shelf*2,lectern' },
+  bank: { size: [13, 10], g: 'Front hall/t/counter,rtable*3,plant*2,bench*3,strongbox|Office/w/desk,shelf*2,rug|Strongroom/s/strongbox*4,shelf', u: 'Parlour/w/rtable,hearth,rug,shelf|Bedroom/w/bed,wardrobe', d: 'Vault/s/strongbox*5,crate|Guard room/s/rack,table' },
+  cloth: { size: [12, 10], g: 'Shop/w/counter,rug,aisle*2,roll*3,dummy*3|Sewing room/w/workbench*2,table*2,roll*2|Fitting room/w/mirror*2,bench,rug', u: 'Family room/w/table,hearth|Bedroom/w/bed*2,wardrobe' },
+  mystic: { size: [11, 9], g: 'Parlour/w/rtable*2,rug,shelf*2,mirror,candles*2|Back room/w/altar,candles*3,shelf,urn*2|Bedroom/w/bed,wardrobe', d: 'Circle room/s/circle,candles*4,shelf|Bone store/s/bones*2,urn*3' },
+  undertaker: { size: [13, 10], g: 'Viewing room/w/coffin,bench*4,candles*2,plant|Workshop/w/coffin*2,workbench*2,crate|Preparation room/s/table*2,shelf*2,barrel', u: 'Family room/w/table,hearth,rug|Bedroom/w/bed*2,wardrobe', d: 'Cold room/s/coffin*5,candles|Old crypt/s/tomb*2,bones' },
+  ship: { size: [18, 13], g: 'Slipway/w/hull,barrel*2,crate*3,workbench|Chandlery/w/counter,shelf*2,coil*2|Pattern loft/w/desk,roll*2,shelf', u: 'Office/w/desk,shelf*2,globe|Bunks/w/bed*3,crate' },
+  powder: { size: [14, 11], g: 'Warehouse/s/crate*7,barrel*5|Counter/w/counter,shelf|Locked store/s/crate*4,strongbox,rack', d: 'Hidden cellar/s/crate*5,barrel*2|Smugglers\' tunnel/d/rubble*2,crate' },
+  inkden: { size: [10, 9], g: 'Parlour/w/bed*2,table*2,mirror,shelf|Back room/w/table,shelf*2,crate', u: 'Bedroom/w/bed,wardrobe,rug|Store/w/crate*2' },
+  stage: { size: [15, 12], g: 'Hall/w/stage,bench*8,keg|Dressing room/w/mirror*2,wardrobe*2,rug|Props store/w/crate*3,dummy*2,throne' },
+  guild: { size: [17, 13], g: 'Guild hall/w/hearth,longtable*3,board,keg,rug|Guildmaster\'s office/w/desk,shelf*2,rug|Trophy room/w/statue*2,rack*2,bones|Kitchen/s/oven,table,barrel', u: '#Gallery/w/|Bunk room/w/bed*4|Map room/w/table*2,globe,shelf|Archive/w/shelf*4,desk|Training loft/w/dummy*3,rack', d: 'Vault/s/strongbox*4,shelf|Practice cellar/s/dummy*2,rack*2' },
+  general: { size: [13, 10], g: 'Shop/w/counter,aisle*4,shelf*4,crate*2,barrel*2|Store room/w/crate*4,sack*2,barrel|Office/w/desk,shelf', u: 'Family room/w/table,hearth,rug|Bedroom/w/bed*2,wardrobe', d: 'Cellar/s/barrel*2,crate*3,sack*2|Walled-off corner/d/rubble*2' },
+  shrine: { size: [12, 13], g: 'Prayer hall/s/altar,pew*6,candles*2|Vestry/w/wardrobe,desk,shelf|Healer\'s cell/s/bed*2,table', d: 'Crypt/s/tomb*4,candles*2|Sealed vault/s/tomb,urn*2,statue' },
+  house: { size: [10, 8], g: 'Living room/w/hearth,table,rug,shelf|Kitchen/s/oven,table,barrel', u: 'Bedroom/w/bed,wardrobe,rug|Small bedroom/w/bed,crate', d: 'Root cellar/d/sack*3,barrel*2,shelf' },
+  mill: { size: [13, 11], g: 'Grinding floor/w/millstone,sack*6,gear|Grain store/w/sack*6,crate|Miller\'s room/w/bed,table,hearth', u: 'Upper floor/w/gear*2,sack*4|Bin loft/w/sack*4,crate' },
+  castle: { size: [23, 17], g: 'Great hall/s/throne,longtable*4,hearth*2,statue*2,rug|Guard room/s/rack*2,table,bed*2|Kitchen/s/oven*2,table*2,barrel*2|Chapel/s/altar,pew*2,candles*2|Armory/s/rack*5,dummy|Steward\'s office/w/desk,shelf*2,rug', u: '#Long gallery/s/|Ruler\'s chamber/w/bed,wardrobe,rug,hearth|Council room/w/longtable,shelf,globe|Library/w/shelf*6,desk|Guest chamber/w/bed,table,rug|Treasury/s/strongbox*4,statue', d: '#Cell passage/s/|Cell/s/bed|Cell/s/bed,bones|Gaoler\'s room/s/table,rack|Wine cellar/s/keg*4,barrel*2|Forgotten cell/s/bones*2,rubble' },
+  temple: { size: [18, 19], g: 'Nave/s/altar,pew*10,candles*4,statue*2|Vestry/w/wardrobe*2,desk|Side chapel/s/altar,candles*2,bench|Infirmary/s/bed*4,table|Library/w/shelf*4,desk', d: 'Undercroft/s/tomb*5,candles*2,statue|Reliquary/s/strongbox*2,altar|Bone room/s/bones*3,urn*3' },
+  chapel: { size: [13, 13], g: 'Meeting hall/w/lectern,pew*8,hearth|Back room/w/table,shelf,barrel|Bell room/s/bell,crate', d: 'Storm cellar/d/barrel*3,bench*2,sack*2' },
+  civic: { size: [19, 14], g: 'Public hall/t/counter,bench*5,board,statue*2|Clerks\' office/w/desk*4,shelf*2|Court room/w/lectern,pew*4,desk|Records room/w/shelf*6|Tax office/w/desk,strongbox*2', u: '#Upper hall/w/|Council chamber/w/longtable*2,rug,statue|Ruler\'s office/w/desk,shelf*2,rug,globe|Map room/w/table*2,shelf*2|Clerk\'s bedroom/w/bed,wardrobe', d: 'Deep archive/s/shelf*8,crate*2|Holding cell/s/bed*2' },
+  market: { size: [22, 16], g: 'Market floor/s/mstall*9,crate*3,barrel*3|Weights office/w/desk,shelf,strongbox|Cold store/s/barrel*3,hook*3,crate*2|Porters\' room/w/table,bench*2', d: 'Under-market/s/mstall*3,crate*4|Sealed arch/d/rubble*3' },
+  barracks: { size: [20, 15], g: 'Muster hall/s/longtable*2,rack*3,dummy*3,board|Armory/s/rack*6|Captain\'s office/w/desk,shelf,bed|Mess kitchen/s/oven,table*2,barrel*2|Holding cell/s/bed*2', u: '#Corridor/w/|Bunk room/w/bed*6|Bunk room/w/bed*6|Sergeants\' room/w/bed*2,table|Washroom/s/barrel*3,bench' },
+  academy: { size: [21, 16], g: 'Lecture hall/w/lectern,pew*10,globe,board|Library/w/shelf*8,desk*2|Laboratory/s/cauldron,workbench*3,shelf*2|Dean\'s office/w/desk,shelf*2,rug|Specimen room/s/cage*3,shelf*2,bones', u: '#Corridor/w/|Dormitory/w/bed*5|Dormitory/w/bed*5|Observatory/w/telescope,desk,globe|Study/w/desk*3,shelf', d: 'Restricted stacks/s/shelf*8|Summoning room/s/circle,candles*4' },
+  arena: { size: [25, 19], g: 'The ring/d/pit,bench*10|Fighters\' room/s/bench*3,rack*2,dummy|Beast pens/d/cage*5,bones|Betting office/w/counter,strongbox|Surgeon/s/bed*2,table', d: 'Tunnels/s/crate*3,rack|Deep pens/d/cage*4,bones*2' },
+  prison: { size: [19, 17], g: '#Cell row/s/|Guard room/s/table,rack*2,bench|Warden\'s office/w/desk,shelf,strongbox|Cell/s/bed,barrel|Cell/s/bed|Cell/s/bed,bones|Cell/s/bed,barrel', d: '#Lower cells/s/|Solitary/s/bones|Interrogation room/s/table,rack,brazier|Flooded cell/s/rubble|Cell/s/bed' }
+};
+// which plan a kind of shop uses; the first match wins, and anything unknown is a general store
+const INSIDE_FOR = [
+  [/distill|brewer|rum\b/i, 'still'], [/stable|camel|livery/i, 'stable'], [/\binn\b|tavern|mead|\bpub\b|alehouse/i, 'tavern'], [/tea room|coffee|noodle|restaurant|cafe/i, 'cafe'], [/baker/i, 'bakery'], [/butcher|fish/i, 'butcher'],
+  [/crystal/i, 'crystals'], [/golem|rune mechanic|clockwork|foundry/i, 'works'], [/shipw|shipb|airship|skyship|ferry|boat/i, 'ship'], [/smith|monster hunter|armou?r|weapon/i, 'smith'], [/potion|apothec|heal|poison|perfum|implant|blood|herb/i, 'potions'],
+  [/familiar|pets|menagerie/i, 'pets'], [/book|scribe|patent|chart|archive|name dealer|librar/i, 'books'], [/money|jewel|pawn|bank|favor/i, 'bank'], [/tailor|furrier|carpet|\bhat\b|cloth/i, 'cloth'], [/undertak|tomb|mourner|coffin/i, 'undertaker'],
+  [/fortune|seer|voodoo|enchant|relic|spell|mirror|dream/i, 'mystic'], [/tattoo|barber/i, 'inkden'], [/powder|fence|warehouse|smuggl/i, 'powder'], [/guild/i, 'guild'], [/skald|theat|playhouse|music hall/i, 'stage'], [/temple|shrine|church|chapel/i, 'shrine'],
+  [/\bmill\b/i, 'mill'], [/carpent|tinker|clock|prosthet|wand|rune|music box|fletch|workshop/i, 'workshop']
+];
+const planOf = (text, other) => (INSIDE_FOR.find(q => q[0].test(text)) || [0, other])[1];
+
+// ----- what the mood and the people add. rooms get one or two of these -----
+const MOOD_DECOR = { dark: 'candles|coffin|candles|bones', high: 'plant|rug|candles|shelf', steam: 'gear|pipes|gear|pipes', magi: 'crystal|pipes|crystal|plant', pirate: 'coil|barrel|crate|cannon', norse: 'rug|keg|rack|hearth', desert: 'rug|urn|cushions|brazier', shadow: 'mirror|candles|web|web', fey: 'shroom|plant|vines|vines' };
+const FOLK_DECOR = { elf: 'plant|vines|plant', dwarf: 'anvil|keg|statue', halfling: 'sack|plant|barrel', gnome: 'gear|workbench|gear', orc: 'rack|bones|rug', goblin: 'rubble|crate|bones', dragonkin: 'brazier|statue|brazier' };
+const MOOD_SIGHTS = {
+  dark: 'Salt has been poured along every windowsill.|A row of black candles has burned down to stubs.|Somebody has nailed the shutters closed from the inside.|Crows scratch at the roof and will not be shooed away.',
+  high: 'A small charm over the door chimes when strangers come in.|Bunches of drying herbs hang from the beams.|A cat watches from the highest shelf and misses nothing.|A framed quest notice hangs here, marked "Done, mostly".',
+  steam: 'A pipe in the wall knocks in a regular pattern.|Everything wears a thin coat of soot, except one drawer handle.|A brass gauge on the wall creeps towards the red.|Gaslight hisses, dims and recovers.',
+  magi: 'A rune lamp follows whoever is talking.|Dust hangs in the air here and never lands.|The ward on the door is three years out of date.|A hum in the floor makes teeth itch.',
+  pirate: 'A ship\'s bell hangs here, with the name filed off.|The floor slopes like a deck in a light swell.|Sand, rope ends and one gold tooth lie under the furniture.|A parrot repeats half of somebody\'s secret.',
+  norse: 'Shields hang along the beams, each with a story and a dent.|A draught brings in snow under the door.|The doorposts are carved with a very long argument.|Furs are piled so deep that something could sleep in them.',
+  desert: 'A carved screen throws patterns across the floor.|A jug of water stands by the door, free to anyone.|Sand has been swept into a neat spiral.|The room is cool, dim and smells of cardamom.',
+  shadow: 'The shadows in here point the wrong way.|Every clock has stopped at a different hour.|There is dust on everything but the mirror.|The room is the exact opposite of warm.',
+  fey: 'The furniture grew here, and is still growing.|Every chair has been set for a guest of a different size.|A moth the size of a hand reads over people\'s shoulders.|The door was blue on the way in.'
+};
+const FOLK_SIGHTS = {
+  elf: 'The beams are living wood, and have been trained, not cut.|There is no lock on the door, and everyone knows why.', dwarf: 'The stonework is older and better than the rest of the street.|Family names are cut into the hearthstone, nine deep.', halfling: 'The door handles are at waist height, and the beams are at eye level.|There is food on every flat surface.', gnome: 'A small machine in the corner does something, slowly.|A sign reads "Do not", and nothing more.',
+  orc: 'A painted circle on the floor is for settling arguments.|Tusks over the door count three generations of owners.', goblin: 'Nothing in here was bought, and nothing matches.|There are three ways out, and two of them are hidden.', dragonkin: 'A brazier burns for the ancestors and must not go out.|The doors are broad enough for wings nobody has.'
+};
+const INSIDE_SIGHTS = L('A floorboard creaks in the same place every time.|There is a fresh scrape where something heavy was dragged.|Voices carry badly through this wall, or very well through that one.|Somebody left in a hurry and did not finish their drink.|A window here opens onto an easy climb down.|One shelf is much cleaner than the others.|A trapdoor shape shows under the dust, but it is only a stain.|The furniture has been moved to keep the door in view.|A ledger lies open, and the last page is torn out.|A child\'s drawing shows the building with one room too many.|The lamp here is never lit, says everyone, quickly.|Two sets of muddy footprints, and one set goes nowhere.');
+const RUIN_SIGHTS = L('The roof has gone, and grass grows between the boards.|Everything worth taking was taken long ago.|The walls are black with old smoke.|Half the floor has fallen in.|Someone has camped here, and not long ago.|A name is scratched into the plaster, over and over.');
+
+// ----- what could go wrong: [text, who, where]. who is gang, beast or strange. where is hub, back, low (the cellar) or high (upstairs) -----
+const TROUBLES = {
+  any: [['A gang has come for its protection money, and tonight the price has gone up', 'gang', 'hub'], ['Burglars are already inside, and they were told the place would be empty', 'gang', 'back'], ['Something has moved in below and is picking off whoever goes down for supplies', 'beast', 'low'], ['One of the people here is not who they say they are, and has friends close by', 'gang', 'hub'], ['A delivery arrived this morning, and the thing inside has just woken up', 'strange', 'back']],
+  tavern: [['A card game has gone wrong, and the losers brought friends', 'gang', 'hub'], ['A guest upstairs has been dead for two days, and will not lie still', 'strange', 'high']],
+  smith: [['Raiders want the finished weapons, and mean to test them on the way out', 'gang', 'hub'], ['The last thing forged here moves on its own', 'strange', 'back']],
+  potions: [['A bad batch has boiled over, and what climbed out of it is hungry', 'strange', 'back']],
+  works: [['A machine has misread its orders and locked the doors', 'strange', 'hub']], crystals: [['A cracked crystal is letting something through', 'strange', 'hub']],
+  stable: [['Something has got in among the animals, and the doors are barred from outside', 'beast', 'hub']], pets: [['Every cage is open, and the biggest one was never on the price list', 'beast', 'back']],
+  books: [['A book that should have stayed shut has been read aloud', 'strange', 'back']], bank: [['It is a robbery, and they have already taken hostages', 'gang', 'hub']],
+  undertaker: [['This week\'s customers have started to sit up', 'strange', 'back']], mystic: [['The last question was answered by something that has not left', 'strange', 'hub']],
+  powder: [['Smugglers have come early for their goods and want no witnesses', 'gang', 'back']], guild: [['A rival company has come to settle a contract with knives', 'gang', 'hub']],
+  castle: [['Assassins came in with the kitchen deliveries', 'gang', 'hub'], ['A prisoner nobody remembers has broken out of the lowest cell', 'strange', 'low']],
+  temple: [['The dead below have stopped resting', 'strange', 'low'], ['Robbers are after the relic, and one of them wears the robes', 'gang', 'back']], shrine: [['The dead below have stopped resting', 'strange', 'low']],
+  barracks: [['Half the guard has been bought, and tonight they find out which half', 'gang', 'hub']], academy: [['A student\'s project has got loose and is marking its own work', 'strange', 'back']],
+  arena: [['The beast for the main event has broken its chain', 'beast', 'hub']], prison: [['The prisoners have the keys, and somebody gave them up willingly', 'gang', 'hub']],
+  market: [['Pickpockets have cornered a guard, and the crowd is turning into a riot', 'gang', 'hub']], civic: [['Armed men are burning the records, starting with one name', 'gang', 'back']]
+};
+const RUIN_TROUBLES = [['Something has made its nest in here', 'beast', 'hub'], ['The people who died here have not gone', 'strange', 'hub'], ['Looters have claimed the place and do not share', 'gang', 'hub']];
+const TROUBLE_WHO = {
+  gang: /bandit|cultist|raider|pirate$|deckhand|thug|scavenger|goblin|robber|cutthroat|marine|berserker|gunner|engineer|hunter|knight|captain/i,
+  beast: /rat|spider|snake|constrictor|hound|moth|pixie|scarab|scorpion|crab|wolf|bear|panther|boar|leech|stalker|jackal/i,
+  strange: /corpse|skelet|dead|ghoul|shade|construct|golem|automaton|armour|double|mephit|draugr|drowned|mummy|wight|sprite|drone|hag|guardian/i
+};
+const FLOOR_OF = { low: 'Cellar', high: 'Upstairs' };
+const INSIDE_PLANS = Object.keys(INSIDE);
+const troublesFor = site => site.of.ruined ? RUIN_TROUBLES : [...(TROUBLES[site.about.plan] || []), ...TROUBLES.any].filter(q => !FLOOR_OF[q[2]] || INSIDE[site.about.plan][q[2] === 'low' ? 'd' : 'u']);
+const GUARDED = { castle: 'guard', barracks: 'guard', prison: 'guard', bank: 'guard', civic: 'guard', arena: 'fighter' };
+
+// ----- finding the building -----
+const hintOf = s => /cellar|beneath|basement|underground/i.test(s || '') ? 'low' : /upstairs|attic|loft/i.test(s || '') ? 'high' : '';
+function siteOf(world, poi, ref) {
+  const C = getCity(world, poi), theme = world.doc.params.theme; let key = ref, a = null, name = '', at = [0, 0];
+  if (ref[0] === 's') { const s = C.shops.find(q => q.id === ref); if (s) { name = s.name; at = s.at; a = { plan: planOf(s.type, 'general'), label: s.type, who: { name: s.owner, folk: s.folk, does: s.trait, job: 'runs the place' }, secret: s.secret, hint: s.hint }; } }
+  if (ref[0] === 'x') { const s = C.shops.find(q => q.id === ref); if (s) { name = s.name; at = s.at; a = { plan: planOf(s.type, 'general'), label: s.type, who: { name: s.owner, folk: s.folk, does: s.trait, job: 'runs the place' }, secret: s.secret, hint: s.hint }; } }
+  if (ref[0] === 'm') { const k = C.marks.find(q => q.id === ref); if (k) { const w = k.keeper.split(', '); name = k.name; at = k.m; a = { plan: INSIDE[k.kind] ? k.kind : 'civic', label: k.label, who: { name: w[0], folk: w[1], job: `is the ${k.role.toLowerCase()} here` } }; } }
+  if (ref[0] === 'h') { const h = C.homes.find(q => q.id === ref); if (h) { name = homeTitle(h); at = h.at; key = houseRef({ m: at }); /* the same house as before anyone was named in it */ a = { plan: planOf(h.name || '', 'house'), label: h.who ? 'Home' : 'Building', who: h.who && { name: h.who.name, folk: h.who.folk, does: h.who.trait, job: `is ${h.who.job}` }, secret: h.who && h.who.secret, hint: h.who && h.who.hint }; } }
+  if (ref[0] === 'b') { const r = makeRng(poi.seed + hashStr(ref)), w = person(theme, r, poi), job = r.pick(JOBS); at = ref.slice(2).split(',').map(Number); name = `${w.sur} house`; a = { plan: 'house', label: 'Ordinary house', who: { name: w.name, folk: w.folk, does: r.pick(COMMON_TRAITS), work: job, job: `is ${job}` } }; }
+  if (!a) return null; if (poi.ruined) a.who = null;
+  return { ...((poi.insides || {})[key] || {}), inside: true, of: poi, ref, key, id: poi.id + '/' + ref, kind: 'inside', name, about: a, seed: poi.seed + hashStr(key), x: poi.x + at[0], y: poi.y + at[1] };
+}
+const houseRef = b => `b:${b.m[0].toFixed(3)},${b.m[1].toFixed(3)}`;
+
+// ----- the plan: rooms on every floor, then furniture on the one being looked at -----
+function splitEven(total, n, r) { const w = Array.from({ length: n }, () => r.range(.8, 1.25)), sum = w.reduce((a, b) => a + b, 0), out = []; let acc = 0, used = 0; w.forEach((v, i) => { acc += v; const to = i === n - 1 ? total : Math.round(total * acc / sum); out.push(to - used); used = to; }); return out; }
+function floorPlan(list, W, H, r, low) {
+  const rooms = list.map(t => { const [name, floor, set] = t.split('/'); return { name: name.replace('#', ''), hall: name[0] === '#', floor, set: set ? set.split(',') : [] }; }), n = rooms.length - 1, hub = rooms[0], rest = rooms.slice(1), put = (o, x, y, w, h) => Object.assign(o, { x, y, w, h });
+  if (hub.hall) {
+    const up = low !== 0 && W >= H, long = up ? W : H, cross = up ? H : W, half = Math.ceil(n / 2), c0 = Math.floor((cross - 2) / 2);
+    const lay = (l, from, size) => { let p = 0; splitEven(long, l.length, r).forEach((v, i) => { up ? put(l[i], p, from, v, size) : put(l[i], from, p, size, v); p += v; }); };
+    up ? put(hub, 0, c0, W, 2) : put(hub, c0, 0, 2, H); lay(rest.slice(0, half), 0, c0); if (n > half) lay(rest.slice(half), c0 + 2, cross - c0 - 2);
+  } else {
+    const back = clamp(Math.round(H * r.range(.3, .4)), 3, 6), side = clamp(Math.round(W * r.range(.28, .36)), 3, 7), beside = n > 3 ? Math.floor(n / 2) : n && n < 3 && r.chance(.4) ? n : 0, behind = n - beside, top = behind ? back : 0, wide = beside ? side : 0;
+    put(hub, 0, top, W - wide, H - top); let p = 0; if (behind) splitEven(W, behind, r).forEach((v, i) => { put(rest[i], p, 0, v, back); p += v; });
+    p = top; if (beside) splitEven(H - top, beside, r).forEach((v, i) => { put(rest[behind + i], W - wide, p, wide, v); p += v; });
+  }
+  if (r.chance(.5)) rooms.forEach(o => { o.x = W - o.x - o.w; }); return rooms;
+}
+function genInside(doc, site, level) {
+  const A = INSIDE[site.about.plan] || INSIDE.general, base = hashStr(site.seed + ':' + (site.reroll || 0)), meta = makeRng(base + 5), plan = site.plan || {}, poi = site.of, theme = doc.params.theme, party = doc.party || { level: 3, size: 4 }, hint = site.about.hint || hintOf(site.about.secret), asked = plan.trouble != null && troublesFor(site)[plan.trouble], need = plan.need || asked && asked[2], deep = need === 'low';
+  const k = { small: .82, large: 1.22 }[plan.size] || { village: .9, town: 1, city: 1.05, capital: 1.1 }[poi.kind] || 1, [W, H] = A.size.map(v => Math.max(8, Math.round(v * k * meta.range(.94, 1.1)))), upper = meta() < .65, lower = meta() < .5;
+  const floors = [['Ground floor', A.g, 0, 0, W, H]]; if (A.u && (upper || need === 'high' || hint === 'high' || plan.floors === 3)) floors.push(['Upstairs', A.u, 0, 0, W, H]);
+  if (A.d && (lower || deep || hint === 'low' || plan.floors === 3 || floors.length < 2 && plan.floors === 2)) { const w = Math.max(8, Math.round(W * .74)), h = Math.max(7, Math.round(H * .74)); floors.push(['Cellar', A.d, Math.floor((W - w) / 2), Math.floor((H - h) / 2), w, h]); }
+  if (plan.floors === 1) floors.length = 1; if (plan.floors === 2 && floors.length > 2) floors.splice(deep ? 1 : 2, 1);
+  level = clamp(level || 0, 0, floors.length - 1);
+  const O = 2, all = floors.map((f, i) => floorPlan(f[1].split('|'), f[4], f[5], makeRng(base + i * 131 + 9), i).map(o => ({ ...o, x: o.x + f[2] + O, y: o.y + f[3] + O }))), f = floors[level], rooms = all[level], r = makeRng(base + level * 7919 + 1);
+  const D = { kind: 'inside', house: true, layout: 'house', names: floors.map(q => q[0]), depth: floors.length, level, cellar: f[0] === 'Cellar', ruined: !!poi.ruined, big: W * H > 300, w: W + O * 2, h: H + O * 2, rooms, doors: [], items: [], shapes: [], stairs: [], size: plan.size || 'medium' };
+  D.cell = new Uint8Array(D.w * D.h); D.own = new Int16Array(D.w * D.h).fill(-1); D.windows = [];
+  rooms.forEach((o, i) => { o.cells = []; o.foes = []; o.folks = []; o.n = i + 1; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) { S(D, x, y, 1); D.own[y * D.w + x] = i; o.cells.push([x, y]); } D.shapes.push({ r: [o.x, o.y, o.w, o.h] }); });
+  // doors: from the main room outwards, until every room can be reached
+  const own = (x, y) => x < 0 || y < 0 || x >= D.w || y >= D.h ? -1 : D.own[y * D.w + x], joined = new Set([0]), keep = new Set(), hold = (x, y) => keep.add(y * D.w + x);
+  const door = (x, y, v, t, i) => { D.doors.push({ x, y, v, side: 1, t, room: i }); hold(x, y); hold(x + (v ? 1 : 0), y + (v ? 0 : 1)); };
+  const border = (a, b) => { const l = []; for (const [x, y] of rooms[a].cells) { if (own(x + 1, y) === b) l.push([x, y, true]); if (own(x - 1, y) === b) l.push([x - 1, y, true]); if (own(x, y + 1) === b) l.push([x, y, false]); if (own(x, y - 1) === b) l.push([x, y - 1, false]); } return l; };
+  for (let more = true; more && joined.size < rooms.length;) { more = false; for (const a of [...joined]) for (let b = 1; b < rooms.length; b++) if (!joined.has(b)) { const l = border(a, b); if (!l.length) continue; const m = l.length > 2 ? l.slice(1, -1) : l, q = r.pick(m), nm = rooms[b].name; door(q[0], q[1], q[2], /^(cell|holding|forgotten cell|solitary|flooded cell)/i.test(nm) ? 'gate' : /vault|strong|treasury|armory|locked|sealed|restricted/i.test(nm) ? 'locked' : /walled|hidden|smuggler|tunnel/i.test(nm) ? 'secret' : r.chance(.18) ? 'open' : 'door', b); joined.add(b); more = true; } }
+  if (!level) { const o = rooms[0], x = o.x + Math.floor(o.w / 2) - (o.hall ? 1 : r.int(0, 1)), y = o.y + o.h - 1; for (let q = 0; q < (D.big || o.hall ? 2 : 1); q++) { door(x + q, y, false, 'door', -1); } D.entry = [x, y]; hold(x, y - 1); const back = rooms.slice(1).find(q => q.y === O && !/vault|strong|cell|locked|stacks|treasury/i.test(q.name)); if (back && r.chance(.55)) door(back.x + Math.floor(back.w / 2), O - 1, false, 'door', -1); }
+  // stairs sit in the same square on both floors they join, when the rooms allow it
+  const stair = i => { const g = makeRng(base + i * 17), edge = fl => all[fl][0].cells || cellsOf(all[fl][0]), B = new Set(edge(i).map(c => c.join())), rim = (fl, c) => { const o = all[fl][0]; return c[0] === o.x || c[0] === o.x + o.w - 1 || c[1] === o.y; }, mid = fl => { const o = all[fl][0]; return Math.abs(c2(o.x, o.w)); }, ok = edge(0).filter(c => rim(0, c) && c[1] < all[0][0].y + all[0][0].h - 1); const both = ok.filter(c => B.has(c.join())); return both.length ? [g.pick(both)] : [g.pick(ok), g.pick(edge(i))]; };
+  const c2 = (x, w) => x + w / 2, addStair = (c, dir, to) => { let q = c; if (keep.has(q[1] * D.w + q[0]) || D.stairs.some(s => s.x === q[0] && s.y === q[1])) q = rooms[0].cells.filter(p => !keep.has(p[1] * D.w + p[0]) && !D.stairs.some(s => Math.abs(s.x - p[0]) + Math.abs(s.y - p[1]) < 2)).sort((a, b) => dist(a[0], a[1], c[0], c[1]) - dist(b[0], b[1], c[0], c[1]))[0] || c; D.stairs.push({ x: q[0], y: q[1], dir, to }); D.items.push({ t: 'stairs', x: q[0], y: q[1], dir, rot: 0, v: 0 }); hold(q[0], q[1]); };
+  if (!level) floors.forEach((q, i) => { if (i) addStair(stair(i)[0], q[0] === 'Cellar' ? 'down' : 'up', i); }); else addStair(stair(level).at(-1), D.cellar ? 'up' : 'down', 0);
+  fitOut(D, r, keep, theme, poi); stockInside(D, doc, site, party, makeRng(base + level * 271 + 3), makeRng(base + 77));
+  addExtras(D, doc, site); return D;
+}
+const cellsOf = o => { const l = []; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) l.push([x, y]); return l; };
+
+// where each thing stands: w against a wall, c in the open, f facing the door at the far end, rows in lines, u on the floor under the rest
+const STANDS = { aisle: 'c', crystal: 'c', bar: 'f', counter: 'f', altar: 'f', throne: 'f', stage: 'f', lectern: 'f', rtable: 'c', table: 'c', longtable: 'c', pit: 'm', hull: 'm', circle: 'm', pew: 'rows', mstall: 'c', rug: 'u', anvil: 'c', golem: 'c', cauldron: 'c', millstone: 'm', dummy: 'c', coffin: 'c', tomb: 'c', statue: 'w', cart: 'c', rubble: 'c', bones: 'c', telescope: 'm', bell: 'm', still: 'w' };
+const WIDE = { aisle: [3, 1], longtable: [3, 1], mstall: [2, 1], hull: [3, 6], pit: [9, 7], millstone: [3, 3], circle: [3, 3], stage: [5, 2], cannon: [1, 1] };
+function fitOut(D, r, keep, theme, poi) {
+  const W = D.w, used = new Set(), at = (x, y) => y * W + x, mood = L(MOOD_DECOR[theme] || 'plant'), own = FOLK_DECOR[poi.folk] ? L(FOLK_DECOR[poi.folk]) : null;
+  D.rooms.forEach((o, i) => {
+    const inside = (x, y) => x >= o.x && y >= o.y && x < o.x + o.w && y < o.y + o.h, open = (x, y) => inside(x, y) && !used.has(at(x, y)), gates = o.cells.filter(c => keep.has(at(c[0], c[1])));
+    const mid = [Math.floor(o.x + o.w / 2), Math.floor(o.y + o.h / 2)]; let lab = mid;
+    const reach = () => { const s = gates[0] || o.cells.find(c => open(c[0], c[1])); if (!s) return false; const seen = new Set([at(...s)]), st = [s]; while (st.length) { const [x, y] = st.pop(); for (const [X, Y] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) if (open(X, Y) && !seen.has(at(X, Y))) { seen.add(at(X, Y)); st.push([X, Y]); } } return gates.every(c => seen.has(at(c[0], c[1]))) && o.cells.filter(c => open(c[0], c[1])).length - seen.size <= Math.max(0, o.slack || 0); };
+    const put = (t, x, y, w, h, rot, more) => { const l = []; for (let Y = y; Y < y + h; Y++) for (let X = x; X < x + w; X++) { if (!open(X, Y) || keep.has(at(X, Y))) return false; l.push(at(X, Y)); } l.forEach(v => used.add(v)); if (!reach()) { l.forEach(v => used.delete(v)); return false; } D.items.push({ t, x: x + (w - 1) / 2, y: y + (h - 1) / 2, w, h, rot: rot || 0, v: r.int(0, 3), ...more }); return true; };
+    const turn = (x, y) => y === o.y ? 0 : x === o.x + o.w - 1 ? 1 : y === o.y + o.h - 1 ? 2 : 3, lone = (x, y, w, h) => { for (let Y = y - 1; Y <= y + h; Y++) for (let X = x - 1; X <= x + w; X++) if (inside(X, Y) && used.has(at(X, Y))) return false; return true; };
+    const place = t => {
+      const how = STANDS[t] || 'w', [w, h] = WIDE[t] || [1, 1];
+      if (how === 'u') { const w2 = Math.min(o.w - 2, r.int(2, 4)), h2 = Math.min(o.h - 2, r.int(2, 3)); if (w2 > 0 && h2 > 0) D.items.push({ t, x: mid[0], y: mid[1], w: w2, h: h2, rot: 0, v: r.int(0, 3), under: 1 }); return; }
+      if (how === 'f') {
+        if (t === 'counter' || t === 'bar') { const y = o.y + (o.h > 4 ? 1 : 0), left = r.chance(.5), n = Math.min(8, o.w - 2); for (let len = n; len > 1; len--) for (const x of left ? [o.x, o.x + 1, o.x + 2] : [o.x + o.w - len, o.x + o.w - len - 1, o.x + o.w - len - 2]) if (x >= o.x && put('counter', x, y, len, 1, 0)) { if (t === 'bar') for (let q = x; q < x + len; q += 2) if (inside(q, y + 1)) D.items.push({ t: 'stool', x: q, y: y + 1, rot: 0, v: 0 }); o.staff = [x + (len >> 1), Math.max(o.y, y - 1)]; return; } return place('table'); }
+        const x = Math.floor(o.x + (o.w - w) / 2); for (const d of [0, 1, -1, 2, -2, 3]) if (put(t, x + d, o.y + (h > 1 || o.h < 5 ? 0 : 1), w, h, 0)) return; return;
+      }
+      if (how === 'm') { const W2 = t === 'pit' ? Math.min(13, o.w - 4) : w, H2 = t === 'pit' ? Math.min(10, o.h - 4) : h; if (t === 'pit' && W2 > 3 && H2 > 3) { D.items.push({ t, x: o.x + (o.w - 1) / 2, y: o.y + (o.h - 1) / 2, w: W2, h: H2, rot: 0, v: 0, under: 1 }); o.pit = [W2, H2]; return; } for (const d of [0, 1, -1]) for (const e of [0, 1, -1]) if (put(t, Math.floor(o.x + (o.w - w) / 2) + d, Math.floor(o.y + (o.h - h) / 2) + e, w, h, 0)) return; return; }
+      const spots = r.shuffle(o.cells.slice());
+      if (how === 'c') { for (const tight of [false, true]) for (const [x, y] of spots) { const X = x + w - 1, Y = y + h - 1; if (!inside(X, Y) || (!tight && (x === o.x || y === o.y || X === o.x + o.w - 1 || Y === o.y + o.h - 1)) || !lone(x, y, w, h)) continue; if (Math.abs(x - mid[0]) < 1 && y === mid[1]) continue; if (put(t, x, y, w, h, w > 1 ? 0 : r.int(0, 1))) return; } return; }
+      for (const [x, y] of spots) if ((x === o.x || y === o.y || x === o.x + o.w - 1 || y === o.y + o.h - 1) && !(o.pit && y > o.y + 1 && y < o.y + o.h - 2 && 0) && put(t, x, y, 1, 1, turn(x, y))) return;
+    };
+    for (const q of o.set) {
+      const [t, n] = q.split('*'); let c = Math.max(1, Math.round((+n || 1) * (n ? clamp(o.cells.length / 55, .6, 1.6) : 1))); if (/^(cell|solitary)/i.test(o.name)) c = 1;
+      if (t === 'pew') { const lane = mid[0], len = Math.min(5, Math.floor((o.w - 4) / 2)); if (len > 0) for (let y = o.y + 4; y < o.y + o.h - 2 && c > 0; y += 2) for (const x of [lane - len - (o.w % 2 ? 0 : 1), lane + 1]) if (put('pew', x, y, len, 1, 0)) c--; continue; }
+      if (o.pit && t === 'bench') { for (let x = o.x + 1; x < o.x + o.w - 2; x += 3) for (const y of [o.y, o.y + o.h - 1]) put('pew', x, y, 2, 1, 0); continue; }
+      while (c-- > 0) place(t);
+    }
+    if (!o.hall && o.cells.length > 11 && !/^cell/i.test(o.name)) { const extra = r.chance(.85) ? r.pick(mood) : null, mine = own && r.chance(.6) ? r.pick(own) : null; for (const t of [extra, mine]) if (t && !(t === 'circle' && o.cells.length < 40) && !(t === 'rug' && o.set.includes('rug')) && !(t === 'hearth' && o.set.some(q => /hearth|oven|forge/.test(q)))) place(t); }
+    if (D.ruined) { D.items = D.items.filter(it => !(inside(Math.round(it.x), Math.round(it.y)) && it.t !== 'stairs' && r.chance(.5))); for (let q = 0; q < Math.ceil(o.cells.length / 14); q++) place('rubble'); }
+    const blocked = new Set(); for (const it of D.items) if (!it.under) for (let Y = 0; Y < (it.h || 1); Y++) for (let X = 0; X < (it.w || 1); X++) blocked.add(at(Math.round(it.x - ((it.w || 1) - 1) / 2) + X, Math.round(it.y - ((it.h || 1) - 1) / 2) + Y));
+    o.free = o.cells.filter(c => !blocked.has(at(c[0], c[1]))); const tidy = o.free.filter(c => !keep.has(at(c[0], c[1]))); lab = (tidy.length ? tidy : o.free.length ? o.free : o.cells).slice().sort((a, b) => dist(a[0], a[1], ...mid) - dist(b[0], b[1], ...mid))[0]; o.cx = lab[0] + .5; o.cy = lab[1] + .5; o.lab = lab;
+  });
+  // windows on the outer walls, away from the doors
+  if (!D.cellar) for (const o of D.rooms) if (!/cell|vault|strong|treasury|tunnel/i.test(o.name)) for (const [x, y] of o.cells) for (const [dx, dy, v, s] of [[1, 0, 1, 1], [-1, 0, 1, 0], [0, 1, 0, 1], [0, -1, 0, 0]]) if (!G(D, x + dx, y + dy) && (v ? y : x) % 3 === 1 && !D.doors.some(d => Math.abs(d.x - x) + Math.abs(d.y - y) < 2) && r.chance(.75)) D.windows.push([x, y, v, s]);
+}
+
+// who and what is in there. `w` is shared by all floors, so each of them agrees on what is going on
+function stockInside(D, doc, site, party, r, w) {
+  const theme = doc.params.theme, t = THEMES[theme], poi = site.of, a = site.about, tier = clamp(Math.ceil(party.level / 4), 1, 5), ruin = poi.ruined, list = troublesFor(site), roll = w(), which = w(), want = (site.plan || {}).trouble;
+  const tr = want === 'none' ? null : want != null && list[want] ? list[want] : roll < (ruin ? .85 : .6) ? (l => l[Math.floor(which * l.length)])(list.filter(q => !FLOOR_OF[q[2]] || D.names.includes(FLOOR_OF[q[2]]))) : null, sights = r.shuffle(L(MOOD_SIGHTS[theme] || '').slice()), plain = r.shuffle((ruin ? RUIN_SIGHTS : INSIDE_SIGHTS).slice()), folk = FOLK_SIGHTS[poi.folk] && !ruin ? r.pick(L(FOLK_SIGHTS[poi.folk])) : '', R1 = w(), R2 = w();
+  const free = o => { const l = (o.free || o.cells).filter(c => dist(c[0], c[1], o.lab[0], o.lab[1]) > 1 && !(o.mark && o.mark[0] === c[0] && o.mark[1] === c[1]) && !D.items.some(i => i.t === 'trap' && i.x === c[0] && i.y === c[1])); return l.length ? r.pick(l) : o.lab; }, gold = () => Math.round(r.range(8, 30) * (1 + party.level * 1.1));
+  D.rooms.forEach((o, i) => { o.sight = folk && i === Math.min(1, D.rooms.length - 1) ? folk : (i + D.level) % 2 || ruin ? plain[(i + D.level * 3) % plain.length] : sights[((i >> 1) + D.level) % sights.length] || plain[i % plain.length]; });
+  const hub = D.rooms[0], safe = { ...PEOPLE_STATS.plain, attacks: [{ ...PEOPLE_STATS.plain.attacks[0], name: 'Whatever is to hand' }] };
+  if (!D.level && a.who) { hub.folks.push({ text: `${a.who.name}${a.who.folk ? ', ' + a.who.folk : ''}, who ${a.who.job}${a.who.does ? ' and ' + a.who.does : ''}`, c: 1, b: { ...safe, name: a.who.name } }); if (GUARDED[a.plan]) { const c = Math.max(2, Math.round(party.size * (D.big ? .8 : .5))); hub.folks.push({ text: `${c} ${GUARDED[a.plan]}s on duty`, c, b: { ...statBlock({ n: 'guard captain', t: tier }, party), name: GUARDED[a.plan] } }); } }
+  if (a.secret) { const lv = FLOOR_OF[a.hint || hintOf(a.secret)], here = lv && D.names.includes(lv) ? D.names[D.level] === lv : !D.level; if (here) D.rooms[lv ? 0 : D.rooms.length - 1].secret = a.secret; }
+  if (tr) {
+    const [text, who, where] = tr, lv = Math.max(0, D.names.indexOf(FLOOR_OF[where])); D.trouble = text; D.troubleOn = lv;
+    if (D.level === lv) {
+      const o = where === 'hub' || D.rooms.length < 2 ? hub : where === 'low' ? D.rooms[0] : D.rooms[1 + Math.floor(R2 * (D.rooms.length - 1))], fit = t.mon.filter(m => TROUBLE_WHO[who].test(m.n)), near = fit.filter(m => m.t <= tier).sort((p, q) => q.t - p.t), best = near.filter(m => m.t === near[0].t), pool = best.length ? best : fit.length ? fit : t.mon.filter(m => m.t === 1), m = pool[Math.floor(R1 * pool.length)];
+      if (who === 'gang') o.foes.push({ n: m.n + ' leader', c: 1, lead: 'gang', t: m.t }); const alone = /swarm|pack|golem|construct|bear|boar|hag|guardian/i.test(m.n); o.foes.push({ n: m.n, t: m.t, c: Math.max(1, Math.round(party.size * (alone ? .4 : .7) * (m.t < tier ? 1.4 : 1))) }); o.threat = threatOf(o.foes, party); o.mark = free(o);
+    }
+  }
+  const goods = D.rooms.filter(o => /vault|strong|office|store|treasury|cellar|stacks|reliquary|locked|chamber|bedroom|best room/i.test(o.name) || ruin), o = goods.length && r.chance(D.level ? .7 : .55) ? r.pick(goods) : null;
+  if (o) { const c = free(o); o.loot = r.pick([`a cash box holding ${gold()} ${t.coin}`, `${gold()} ${t.coin} in a sock`, r.pick(TREASURE).replace('{g}', gold()).replace('{c}', t.coin)]); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); }
+  const risky = D.rooms.filter(q => /vault|strong|treasury|locked|sealed|tunnel|hidden|restricted/i.test(q.name)); if (risky.length && r.chance(.6)) { const q = r.pick(risky), c = free(q); q.trap = trapFor(r.pick(TRAPS.filter(n => !/trench|Pit under|Ceiling/.test(n))), 10 + r.int(0, 3) + Math.floor(party.level / 4), party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
+}
+
+// ----- drawing: floors, then walls with their windows. Doors and furniture use the same code as everywhere else -----
+const FLOOR_STUFF = { w: 'wood', s: 'stone', t: 'pale', d: null, g: null };
+function houseGround(g, D, P, opt) {
+  g.fillStyle = INK.ground ? INK.ground[opt.ground || 0] : INK.paper; g.fillRect(-P, -P, (D.w + 2) * P, (D.h + 2) * P); if (!D.level) { const e = D.entry, y = (e[1] + 1) * P; g.fillStyle = INK.street || INK.paper; g.fillRect(-P, (D.h - .4) * P, (D.w + 2) * P, 2 * P); g.fillRect((e[0] - .3) * P, y, (D.big ? 2.6 : 1.6) * P, (D.h - .3) * P - y); g.strokeStyle = INK.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(-P, (D.h - .4) * P); g.lineTo((e[0] - .3) * P, (D.h - .4) * P); g.moveTo((e[0] + (D.big ? 2.3 : 1.3)) * P, (D.h - .4) * P); g.lineTo((D.w + 1) * P, (D.h - .4) * P); g.stroke(); }
+  for (let k = 0; k < 46; k++) { const x = hash01(41, k, D.w) * (D.w + 1), y = hash01(42, k, D.h) * (D.h - .8); if (!G(D, Math.round(x - .5), Math.round(y - .4)) && !G(D, Math.floor(x), Math.floor(y)) && !(D.entry && Math.abs(x - D.entry[0] - .5) < 2 && y > D.entry[1])) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
+}
+function houseFloors(g, D, P) {
+  for (const o of D.rooms) {
+    g.save(); g.beginPath(); g.rect(o.x * P, o.y * P, o.w * P, o.h * P); g.clip(); const m = FLOOR_STUFF[o.floor]; g.fillStyle = INK.street || INK.paper; g.fillRect(o.x * P, o.y * P, o.w * P, o.h * P); if (m && INK.ground) { g.globalAlpha = o.floor === 'w' ? .5 : .75; g.fillStyle = stuff(m); g.fillRect(o.x * P, o.y * P, o.w * P, o.h * P); }
+    g.strokeStyle = INK.ink; g.lineWidth = 1; g.globalAlpha = .22; g.beginPath(); const X0 = o.x * P, Y0 = o.y * P, X1 = X0 + o.w * P, Y1 = Y0 + o.h * P;
+    if (o.floor === 'w') for (let y = Y0, k = 0; y < Y1; y += P / 3, k++) { g.moveTo(X0, y); g.lineTo(X1, y); for (let x = X0 + hash01(51, k, o.x) * P * 3; x < X1; x += P * 3) { g.moveTo(x, y); g.lineTo(x, y + P / 3); } }
+    if (o.floor === 's') for (let y = Y0, k = 0; y < Y1; y += P / 2, k++) { g.moveTo(X0, y); g.lineTo(X1, y); for (let x = X0 + (k % 2) * P * .5; x < X1; x += P) { g.moveTo(x, y); g.lineTo(x, y + P / 2); } }
+    g.stroke(); if (o.floor === 't') { g.fillStyle = INK.ink; g.globalAlpha = .09; for (let y = 0; y < o.h * 2; y++) for (let x = y % 2; x < o.w * 2; x += 2) g.fillRect(X0 + x * P / 2, Y0 + y * P / 2, P / 2, P / 2); }
+    if (o.floor === 'd') { g.fillStyle = INK.ink; g.globalAlpha = .3; for (let k = 0; k < o.cells.length * 2; k++) g.fillRect(X0 + hash01(52, k, o.x) * o.w * P, Y0 + hash01(53, k, o.y) * o.h * P, 2, 1.5); } g.restore();
+  }
+}
+function houseWalls(g, D, P) {
+  const own = (x, y) => x < 0 || y < 0 || x >= D.w || y >= D.h ? -1 : D.own[y * D.w + x], gone = new Set(D.doors.map(d => [d.x, d.y, d.v ? 1 : 0].join())); g.save(); g.lineCap = 'square'; g.strokeStyle = INK.ink;
+  for (const out of [0, 1]) { g.lineWidth = out ? 10 : 6; g.beginPath(); for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) for (const v of [1, 0]) { const a = own(x, y), b = v ? own(x + 1, y) : own(x, y + 1); if (a === b || (a < 0 || b < 0 ? 1 : 0) !== out || gone.has([x, y, v].join()) || D.ruined && out && hash01(61, x * 3 + v, y) < .16) continue; if (v) { g.moveTo((x + 1) * P, y * P); g.lineTo((x + 1) * P, (y + 1) * P); } else { g.moveTo(x * P, (y + 1) * P); g.lineTo((x + 1) * P, (y + 1) * P); } } g.stroke(); }
+  if (!D.ruined) { g.lineCap = 'butt'; g.strokeStyle = INK.ground ? INK.shallow || INK.sea : INK.paper; g.lineWidth = 4; g.beginPath(); for (const [x, y, v, s] of D.windows) { const X = (x + (v ? s : 0)) * P, Y = (y + (v ? 0 : s)) * P; if (v) { g.moveTo(X, Y + P * .16); g.lineTo(X, Y + P * .84); } else { g.moveTo(X + P * .16, Y); g.lineTo(X + P * .84, Y); } } g.stroke(); }
+  if (D.entry) { const d = D.entry, x = (d[0] + (D.doors.some(q => q.room === -1 && q.x === d[0] + 1 && q.y === d[1]) ? 1 : .5)) * P, y = (d[1] + 1.62) * P; g.font = `italic 700 ${P * .5}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 5; g.strokeStyle = INK.street || INK.paper; g.lineJoin = 'round'; g.strokeText('Way in', x, y); g.fillStyle = INK.ink; g.fillText('Way in', x, y); }
+  g.restore();
+}
+
 // ---------- things that happen on the road ----------
 // Each kind is a small outdoor map with a road through it. fight: 'gang' or 'beast' puts the
 // danger at the centre; the others have someone to talk to there instead.
@@ -2265,13 +2510,14 @@ function madeOf(k, draw) { const was = INK; INK = { ...was, paper: stuff(k) }; t
 function drawDungeon(D, opt) {
   const P = CELLPX, pad = P, c = document.createElement('canvas'); c.width = D.w * P + pad * 2; c.height = D.h * P + pad * 2;
   const g = c.getContext('2d'), r = makeRng(D.w * 31 + D.rooms.length * 7 + D.level); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.translate(pad, pad); g.lineCap = g.lineJoin = 'round';
+  if (D.house && !D.cellar) houseGround(g, D, P, opt);
   const floor = !INK.ground ? INK.paper : D.field ? INK.ground[opt.ground || 0] : D.cave ? INK.rock[0] : INK.street;
   const shape = new Path2D();
   if (D.field) shape.rect(0, 0, D.w * P, D.h * P);
   else if (D.cave) caveLoops(D).forEach(l => { l.forEach((p, i) => i ? shape.lineTo(p[0] * P, p[1] * P) : shape.moveTo(p[0] * P, p[1] * P)); shape.closePath(); });
   else D.shapes.forEach(s => { if (s.r) shape.rect(s.r[0] * P, s.r[1] * P, s.r[2] * P, s.r[3] * P); else { shape.moveTo((s.c[0] + s.c[2]) * P, s.c[1] * P); shape.arc(s.c[0] * P, s.c[1] * P, s.c[2] * P, 0, 7); } });
 
-  if (!D.field) {
+  if (!D.field && (!D.house || D.cellar)) {
     // hatching in the rock around every open space
     g.strokeStyle = INK.ink; g.lineWidth = 1.5;
     const tower = D.layout === 'tower', T0 = tower && D.shapes[0].c;
@@ -2288,16 +2534,17 @@ function drawDungeon(D, opt) {
   }
   g.fillStyle = floor; g.fill(shape, D.cave ? 'evenodd' : 'nonzero');
   g.save(); g.clip(shape, D.cave ? 'evenodd' : 'nonzero');
-  wetCells(D, g, P, r);
+  if (D.house) houseFloors(g, D, P); wetCells(D, g, P, r);
   if (D.road != null) drawRoad(g, D, P);
   if (opt.grid !== false) { g.strokeStyle = INK.ink; g.globalAlpha = .32; g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); for (let x = 1; x < D.w; x++) { g.moveTo(x * P, 0); g.lineTo(x * P, D.h * P); } for (let y = 1; y < D.h; y++) { g.moveTo(0, y * P); g.lineTo(D.w * P, y * P); } g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
   if (D.field) for (let k = 0; k < 170; k++) { const x = r() * D.w, y = r() * D.h; if (G(D, x | 0, y | 0) === 1 && (D.road == null || Math.abs(y - roadY(D, x)) > 2)) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
   g.restore();
   if (D.inner) { g.fillStyle = INK.ink; for (const q of D.inner) g.fillRect(q[0] * P - .5, q[1] * P - .5, P + 1, P + 1); g.lineWidth = 9; g.strokeStyle = INK.ink; g.beginPath(); g.arc(D.shapes[0].c[0] * P, D.shapes[0].c[1] * P, D.shapes[0].c[2] * P, 0, 7); g.stroke(); }
   if (D.ship) madeOf('wood', () => shipwreck(g, D.ship, P));
+  if (D.house) houseWalls(g, D, P);
   for (const d of D.doors) drawDoor(g, d.t === 'secret' && !opt.gm ? { ...d, t: 'wall' } : d, P);   // players see plain wall
   if (D.field) { g.save(); g.beginPath(); g.rect(0, 0, D.w * P, D.h * P); g.clip(); }
-  const order = { tree: 2, tent: 1 }; D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => { if (i.gm && !opt.gm) return; if (i.t === 'chest' && !opt.gm) return; g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); madeOf(PROPS[i.t] ? PROP_STUFF[i.t] : 'stone', () => (PROPS[i.t] || PROPS.rubble)(g, P, i, r)); g.restore(); });
+  const order = { tree: 2, tent: 1, rug: -1, pit: -2 }; D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => { if (i.gm && !opt.gm) return; if (i.t === 'chest' && !opt.gm) return; g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); madeOf(PROPS[i.t] ? PROP_STUFF[i.t] : 'stone', () => (PROPS[i.t] || PROPS.rubble)(g, P, i, r)); g.restore(); });
   if (D.field) { g.restore(); g.strokeStyle = INK.ink; g.lineWidth = 5; g.strokeRect(0, 0, D.w * P, D.h * P); }
   if (opt.keys !== false) for (const o of D.rooms) {
     const x = o.cx * P, y = o.cy * P; g.font = `700 ${P * .62}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -2442,6 +2689,67 @@ ICON_SETS.fey = {
 };
 for (const set of Object.values(ICON_SETS)) for (const k in set) set[k] = set[k].replace(/\((\S+) (\S+) (\S+)\)/g, (_, x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0 ${r} ${r} 0 1 0 ${-2 * r} 0z`);
 
+// ---------- furniture for the maps inside buildings ----------
+// Drawn around the middle of the thing. Things that stand against a wall have their back at the top before turning.
+const PROP_MADE = { aisle: 'wood', counter: 'wood', stool: 'wood', rtable: 'wood', longtable: 'wood', keg: 'wood', wardrobe: 'wood', desk: 'wood', bench: 'wood', pew: 'wood', workbench: 'wood', stall: 'wood', mstall: 'cloth', hull: 'wood', stage: 'wood', coffin: 'wood', lectern: 'wood', board: 'pale', hearth: 'stone', oven: 'stone', forge: 'stone', anvil: 'stone', millstone: 'stone', golem: 'stone', strongbox: 'stone', gear: 'gold', still: 'gold', bell: 'gold', telescope: 'gold', candles: 'gold', cushions: 'cloth', rug: 'cloth', roll: 'cloth', dummy: 'cloth', sack: 'pale', rack: 'wood', cage: 'stone', globe: 'pale', pipes: 'stone', coil: 'pale', cannon: 'stone', web: 'pale', cauldron: 'stone', hook: 'pale', crystal: 'crystal', circle: 'pale', mirror: 'glass', plant: 'leaf', vines: 'leaf', pit: 'sand' };
+Object.assign(PROP_STUFF, PROP_MADE); Object.assign(STUFF, { crystal: ['roofs', 3], glass: ['shallow'], leaf: ['leaf', 0], sand: ['farm', 0] });
+const ring = (g, x, y, s, fill) => { g.beginPath(); g.arc(x, y, s, 0, 7); g.fillStyle = fill || INK.paper; g.fill(); g.strokeStyle = INK.ink; g.stroke(); };
+const dot = (g, x, y, s) => { g.beginPath(); g.arc(x, y, s, 0, 7); g.fillStyle = INK.ink; g.fill(); };
+const line = (g, ...p) => { g.strokeStyle = INK.ink; g.beginPath(); for (let i = 0; i < p.length; i += 4) { g.moveTo(p[i], p[i + 1]); g.lineTo(p[i + 2], p[i + 3]); } g.stroke(); };
+const turned = (g, i) => g.rotate(i.rot * 1.5708);
+Object.assign(PROPS, {
+  counter(g, P, i) { const w = i.w * P; g.lineWidth = 2.2; box(g, -w / 2 + 2, -P * .24, w - 4, P * .48); g.lineWidth = 1; line(g, -w / 2 + 2, P * .1, w / 2 - 2, P * .1); for (let k = 0; k < i.w; k++) if ((k + i.v) % 3 === 0) ring(g, -w / 2 + (k + .5) * P, -P * .06, P * .09); },
+  aisle(g, P, i) { const w = i.w * P; g.lineWidth = 2; box(g, -w / 2 + 3, -P * .24, w - 6, P * .48); g.lineWidth = 1; line(g, -w / 2 + 3, 0, w / 2 - 3, 0); for (let x = -w / 2 + P * .25; x < w / 2 - 4; x += P * .2) line(g, x, -P * .24, x, P * .24); },
+  stool(g, P) { g.lineWidth = 1.6; ring(g, 0, -P * .12, P * .15); },
+  rtable(g, P) { g.lineWidth = 1.5; for (const a of [.6, 2.2, 3.8, 5.3]) ring(g, Math.cos(a) * P * .48, Math.sin(a) * P * .48, P * .13); g.lineWidth = 2; ring(g, 0, 0, P * .36); g.lineWidth = 1; ring(g, -P * .1, -P * .06, P * .07); ring(g, P * .12, P * .08, P * .06); },
+  longtable(g, P, i) { const w = i.w * P; g.lineWidth = 1.5; for (let k = 0; k < i.w * 2; k++) for (const s of [-1, 1]) ring(g, -w / 2 + (k + .5) * P / 2, s * P * .42, P * .11); g.lineWidth = 2; box(g, -w / 2 + 3, -P * .28, w - 6, P * .56); g.lineWidth = 1; line(g, -w / 2 + 3, 0, w / 2 - 3, 0); },
+  keg(g, P, i) { turned(g, i); g.lineWidth = 2; g.beginPath(); g.ellipse(0, 0, P * .32, P * .42, 0, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.lineWidth = 1.2; line(g, -P * .28, -P * .18, P * .28, -P * .18, -P * .28, P * .18, P * .28, P * .18); dot(g, 0, P * .42, P * .06); },
+  wardrobe(g, P, i) { turned(g, i); g.lineWidth = 2; box(g, -P * .42, -P * .46, P * .84, P * .5); g.lineWidth = 1.2; line(g, 0, -P * .46, 0, P * .04); dot(g, -P * .07, P * .0, 1.8); dot(g, P * .07, P * .0, 1.8); },
+  desk(g, P, i) { turned(g, i); g.lineWidth = 1.6; ring(g, 0, P * .3, P * .15); g.lineWidth = 2; box(g, -P * .44, -P * .4, P * .88, P * .52); g.lineWidth = 1; g.strokeRect(-P * .2, -P * .28, P * .26, P * .3); line(g, P * .18, -P * .25, P * .3, -P * .05); },
+  bench(g, P, i) { turned(g, i); g.lineWidth = 2; box(g, -P * .44, -P * .36, P * .88, P * .28); },
+  pew(g, P, i) { const w = i.w * P; g.lineWidth = 2; box(g, -w / 2 + 3, -P * .2, w - 6, P * .34); g.lineWidth = 1.2; line(g, -w / 2 + 3, P * .03, w / 2 - 3, P * .03); },
+  workbench(g, P, i) { turned(g, i); g.lineWidth = 2.2; box(g, -P * .46, -P * .42, P * .92, P * .56); g.lineWidth = 1.5; line(g, -P * .3, -P * .3, -P * .08, -P * .02, P * .1, -P * .05, P * .32, -P * .05, P * .1, -P * .28, P * .1, -P * .05); dot(g, -P * .3, -P * .3, 2.6); },
+  stall(g, P, i) { turned(g, i); g.lineWidth = 3; line(g, -P * .5, -P * .5, -P * .5, P * .5, P * .5, -P * .5, P * .5, P * .5); g.lineWidth = 1.2; for (let k = 0; k < 7; k++) line(g, (hash01(7, k, i.x) - .5) * P * .8, -P * .2 + hash01(8, k, i.y) * P * .5, (hash01(9, k, i.x) - .5) * P * .8, -P * .2 + hash01(10, k, i.y) * P * .5); g.lineWidth = 1.6; box(g, -P * .4, -P * .46, P * .8, P * .18); },
+  mstall(g, P, i) { const w = i.w * P; g.lineWidth = 2; box(g, -w / 2 + 2, -P * .46, w - 4, P * .92); const n = 8, k = (w - 4) / n; g.fillStyle = INK.ink; g.globalAlpha = INK.ground ? .28 : .8; for (let q = i.v % 2; q < n; q += 2) g.fillRect(-w / 2 + 2 + q * k, -P * .46, k, P * .62); g.globalAlpha = 1; g.lineWidth = 1.3; line(g, -w / 2 + 2, P * .16, w / 2 - 2, P * .16); for (let q = 0; q < 5; q++) ring(g, -w / 2 + (q + .7) * w / 5.6, P * .3, P * .08); },
+  hull(g, P, i) { const w = i.w * P / 2, h = i.h * P / 2; g.lineWidth = 3; g.fillStyle = INK.paper; g.strokeStyle = INK.ink; g.beginPath(); g.moveTo(0, -h); g.quadraticCurveTo(w * 1.3, -h * .3, w * .7, h * .9); g.lineTo(-w * .7, h * .9); g.quadraticCurveTo(-w * 1.3, -h * .3, 0, -h); g.closePath(); g.fill(); g.stroke(); g.save(); g.clip(); g.lineWidth = 2; for (let y = -h * .7; y < h; y += P * .6) line(g, -w, y, w, y); g.restore(); g.lineWidth = 3; line(g, 0, -h, 0, h * .9); },
+  stage(g, P, i) { const w = i.w * P, h = i.h * P; g.lineWidth = 2.6; box(g, -w / 2 + 2, -h / 2 + 2, w - 4, h - 6); g.lineWidth = 1; for (let y = -h / 2 + P * .4; y < h / 2 - 6; y += P * .35) line(g, -w / 2 + 2, y, w / 2 - 2, y); g.lineWidth = 2; for (const s of [-1, 1]) for (let k = 0; k < 4; k++) ring(g, s * (w / 2 - P * .14), -h / 2 + P * (.25 + k * .4), P * .12); },
+  coffin(g, P, i) { turned(g, i); g.lineWidth = 2; g.fillStyle = INK.paper; g.strokeStyle = INK.ink; g.beginPath(); for (const q of [[-.14, -.46], [.14, -.46], [.28, -.2], [.16, .46], [-.16, .46], [-.28, -.2]]) g.lineTo(q[0] * P, q[1] * P); g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1.6; line(g, 0, -P * .34, 0, P * .1, -P * .1, -P * .2, P * .1, -P * .2); },
+  lectern(g, P) { g.lineWidth = 2.2; box(g, -P * .34, -P * .24, P * .68, P * .48); g.lineWidth = 1.2; line(g, 0, -P * .24, 0, P * .24, -P * .24, -P * .1, -P * .08, -P * .1, P * .08, -P * .1, P * .24, -P * .1, -P * .24, P * .04, -P * .08, P * .04, P * .08, P * .04, P * .24, P * .04); },
+  board(g, P, i) { turned(g, i); g.lineWidth = 2; box(g, -P * .46, -P * .48, P * .92, P * .3); g.lineWidth = 1; for (const x of [-.3, -.02, .22]) g.strokeRect(x * P, -P * .42, P * .18, P * .17); },
+  hearth(g, P, i) { turned(g, i); g.lineWidth = 2.4; box(g, -P * .5, -P * .5, P, P * .62); box(g, -P * .3, -P * .36, P * .6, P * .48, INK.ink); g.fillStyle = stuff('gold'); g.beginPath(); g.moveTo(-P * .2, P * .08); g.quadraticCurveTo(-P * .2, -P * .12, 0, -P * .28); g.quadraticCurveTo(P * .02, -P * .08, P * .12, -P * .16); g.quadraticCurveTo(P * .24, 0, P * .18, P * .08); g.closePath(); g.fill(); },
+  oven(g, P, i) { turned(g, i); g.lineWidth = 2.2; box(g, -P * .46, -P * .5, P * .92, P * .72); g.beginPath(); g.arc(0, P * .02, P * .24, Math.PI, 0); g.closePath(); g.fillStyle = INK.ink; g.fill(); g.lineWidth = 1.2; ring(g, -P * .22, -P * .34, P * .09); ring(g, P * .22, -P * .34, P * .09); },
+  forge(g, P, i) { turned(g, i); g.lineWidth = 2.6; box(g, -P * .5, -P * .5, P, P * .86); g.lineWidth = 1.6; ring(g, 0, -P * .08, P * .28, INK.ink); for (let k = 0; k < 6; k++) { g.beginPath(); g.arc(Math.cos(k * 1.05) * P * .14, -P * .08 + Math.sin(k * 1.05) * P * .14, P * .06, 0, 7); g.fillStyle = stuff('gold'); g.fill(); } },
+  anvil(g, P, i) { g.rotate(i.v * .4); g.lineWidth = 2; g.fillStyle = INK.ground ? INK.paper : INK.ink; g.strokeStyle = INK.ink; g.beginPath(); for (const q of [[-.4, -.14], [.2, -.14], [.42, 0], [.2, .14], [-.4, .14]]) g.lineTo(q[0] * P, q[1] * P); g.closePath(); g.fill(); g.stroke(); },
+  millstone(g, P) { g.lineWidth = 3; ring(g, 0, 0, P * 1.2); g.lineWidth = 1.4; for (let k = 0; k < 10; k++) { const a = k * .6283; line(g, Math.cos(a) * P * .3, Math.sin(a) * P * .3, Math.cos(a + .3) * P * 1.1, Math.sin(a + .3) * P * 1.1); } g.lineWidth = 2; ring(g, 0, 0, P * .26, INK.ink); },
+  golem(g, P) { g.lineWidth = 2; box(g, -P * .46, -P * .12, P * .18, P * .34); box(g, P * .28, -P * .12, P * .18, P * .34); box(g, -P * .3, -P * .22, P * .6, P * .46); box(g, -P * .14, -P * .3, P * .28, P * .28); dot(g, -P * .05, -P * .16, 2); dot(g, P * .06, -P * .16, 2); },
+  strongbox(g, P, i) { turned(g, i); g.lineWidth = 2.6; box(g, -P * .4, -P * .46, P * .8, P * .6); g.lineWidth = 1.6; ring(g, 0, -P * .16, P * .14); line(g, 0, -P * .28, 0, -P * .04, -P * .12, -P * .16, P * .12, -P * .16); },
+  gear(g, P, i) { const s = P * (.3 + i.v * .04); g.lineWidth = 1.8; g.fillStyle = INK.paper; g.strokeStyle = INK.ink; g.beginPath(); for (let k = 0; k < 32; k++) { const a = k * .19635, q = k % 4 < 2 ? s * 1.22 : s * .92; g.lineTo(Math.cos(a) * q, Math.sin(a) * q); } g.closePath(); g.fill(); g.stroke(); ring(g, 0, 0, s * .35); },
+  still(g, P, i) { turned(g, i); g.lineWidth = 2; ring(g, -P * .12, -P * .1, P * .32); ring(g, -P * .12, -P * .1, P * .12); g.beginPath(); g.moveTo(P * .04, -P * .1); g.bezierCurveTo(P * .5, -P * .5, P * .2, P * .2, P * .42, P * .24); g.stroke(); ring(g, P * .36, P * .32, P * .1); },
+  bell(g, P) { g.lineWidth = 2.4; ring(g, 0, 0, P * .42); g.lineWidth = 1.4; ring(g, 0, 0, P * .28); dot(g, 0, 0, P * .09); line(g, -P * .5, 0, P * .5, 0); },
+  telescope(g, P) { g.rotate(-.7); g.lineWidth = 2; line(g, 0, 0, -P * .2, P * .46, 0, 0, P * .2, P * .46); box(g, -P * .5, -P * .14, P * .5, P * .28); box(g, 0, -P * .1, P * .46, P * .2); },
+  candles(g, P) { g.lineWidth = 1.6; for (const q of [[-.2, .08, .1], [.02, -.14, .12], [.22, .1, .09]]) { ring(g, q[0] * P, q[1] * P, q[2] * P); dot(g, q[0] * P, q[1] * P, 2); } },
+  cushions(g, P, i) { g.lineWidth = 1.8; for (const q of [[-.24, -.1, .2], [.22, .14, -.3], [.16, -.28, .5]]) { g.save(); g.translate(q[0] * P, q[1] * P); g.rotate(q[2] + i.v); box(g, -P * .17, -P * .17, P * .34, P * .34); dot(g, 0, 0, 1.8); g.restore(); } },
+  rug(g, P, i) { const w = i.w * P, h = i.h * P; g.globalAlpha = INK.ground ? .75 : 1; g.lineWidth = 2; box(g, -w / 2, -h / 2, w, h); g.globalAlpha = 1; g.lineWidth = 1.2; g.strokeRect(-w / 2 + 5, -h / 2 + 5, w - 10, h - 10); g.beginPath(); g.moveTo(0, -h / 2 + 9); g.lineTo(w / 2 - 9, 0); g.lineTo(0, h / 2 - 9); g.lineTo(-w / 2 + 9, 0); g.closePath(); g.stroke(); for (let y = -h / 2 + 3; y < h / 2; y += 6) line(g, -w / 2 - 5, y, -w / 2, y, w / 2, y, w / 2 + 5, y); },
+  roll(g, P, i) { turned(g, i); g.lineWidth = 1.8; for (const x of [-.3, 0, .3]) { box(g, (x - .12) * P, -P * .46, P * .24, P * .56); ring(g, x * P, P * .1, P * .12); dot(g, x * P, P * .1, 1.8); } },
+  dummy(g, P) { g.lineWidth = 2; g.beginPath(); g.ellipse(0, 0, P * .34, P * .18, 0, 0, 7); g.fillStyle = INK.paper; g.fill(); g.strokeStyle = INK.ink; g.stroke(); ring(g, 0, 0, P * .13); },
+  sack(g, P, i) { g.lineWidth = 1.9; for (const q of i.v % 2 ? [[-.16, -.1, .2], [.17, .02, .22]] : [[-.17, .1, .2], [.14, .14, .19], [0, -.16, .2]]) { ring(g, q[0] * P, q[1] * P, q[2] * P); line(g, (q[0] - .06) * P, (q[1] - .05) * P, (q[0] + .06) * P, (q[1] + .04) * P); } },
+  rack(g, P, i) { turned(g, i); g.lineWidth = 2; box(g, -P * .46, -P * .48, P * .92, P * .16); g.lineWidth = 2.2; for (const x of [-.32, 0, .32]) { line(g, x * P, -P * .4, x * P, P * .22, (x - .08) * P, -P * .2, (x + .08) * P, -P * .2); } },
+  cage(g, P, i) { turned(g, i); g.lineWidth = 2; box(g, -P * .42, -P * .42, P * .84, P * .84); g.lineWidth = 1.5; for (let k = -2; k <= 2; k++) line(g, k * P * .16, -P * .42, k * P * .16, P * .42); if (i.v % 2) { ring(g, 0, 0, P * .13); dot(g, -P * .04, -P * .03, 1.6); dot(g, P * .04, -P * .03, 1.6); } },
+  globe(g, P) { g.lineWidth = 2; ring(g, 0, 0, P * .3); g.lineWidth = 1.1; g.beginPath(); g.ellipse(0, 0, P * .12, P * .3, .4, 0, 7); g.stroke(); line(g, -P * .28, -P * .08, P * .28, P * .1); },
+  pipes(g, P, i) { turned(g, i); g.lineWidth = 1.8; for (const y of [-.42, -.22]) box(g, -P * .5, y * P, P, P * .13); box(g, -P * .2, -P * .48, P * .12, P * .46); g.lineWidth = 1.6; ring(g, P * .2, -P * .1, P * .15); line(g, P * .2, -P * .1, P * .28, -P * .18); },
+  coil(g, P) { g.lineWidth = 1.7; ring(g, 0, 0, P * .36); for (const s of [.27, .18]) ring(g, 0, 0, P * s); g.beginPath(); g.moveTo(P * .34, P * .1); g.quadraticCurveTo(P * .5, P * .3, P * .3, P * .44); g.stroke(); },
+  cannon(g, P, i) { turned(g, i); g.lineWidth = 2; for (const x of [-.34, .22]) box(g, x * P, P * .02, P * .12, P * .3, INK.ink); box(g, -P * .16, -P * .46, P * .32, P * .8); g.lineWidth = 1.4; line(g, -P * .16, -P * .3, P * .16, -P * .3, -P * .16, P * .12, P * .16, P * .12); dot(g, 0, -P * .46, P * .07); },
+  web(g, P, i) { turned(g, i); g.translate(-P * .5, -P * .5); g.lineWidth = 1.1; g.strokeStyle = INK.ink; for (let k = 0; k < 4; k++) { const a = k * .5236; line(g, 0, 0, Math.cos(a) * P * .95, Math.sin(a) * P * .95); } for (const s of [.3, .55, .8]) { g.beginPath(); for (let k = 0; k < 4; k++) { const a = k * .5236, x = Math.cos(a) * P * s, y = Math.sin(a) * P * s; k ? g.quadraticCurveTo(Math.cos(a - .26) * P * s * .88, Math.sin(a - .26) * P * s * .88, x, y) : g.moveTo(x, y); } g.stroke(); } },
+  cauldron(g, P) { g.lineWidth = 2.6; ring(g, 0, 0, P * .36); g.lineWidth = 1.5; ring(g, 0, 0, P * .27, INK.leaf ? INK.leaf[0] : INK.paper); for (const q of [[-.08, .04, .06], [.1, -.06, .08], [.04, .13, .04]]) ring(g, q[0] * P, q[1] * P, q[2] * P); },
+  hook(g, P, i) { turned(g, i); g.lineWidth = 2; line(g, -P * .48, -P * .4, P * .48, -P * .4); for (const x of [-.25, .22]) { g.beginPath(); g.ellipse(x * P, -P * .06, P * .13, P * .28, 0, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); line(g, x * P, -P * .2, x * P, P * .06); } },
+  crystal(g, P, i) { g.rotate(i.v * .3 - .4); g.lineWidth = 1.8; g.strokeStyle = INK.ink; for (const q of [[-.2, .1, .7], [.2, .12, .65], [0, -.04, 1]]) { const x = q[0] * P, y = q[1] * P, s = q[2] * P * .42; g.fillStyle = INK.paper; g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s * .42, y - s * .3); g.lineTo(x + s * .3, y + s * .8); g.lineTo(x - s * .3, y + s * .8); g.lineTo(x - s * .42, y - s * .3); g.closePath(); g.fill(); g.stroke(); line(g, x, y - s, x, y + s * .7); } },
+  circle(g, P, i) { const s = Math.min(i.w || 1, i.h || 1) * P * .46; g.lineWidth = 2; g.strokeStyle = INK.mark || INK.ink; for (const k of [1, .84]) { g.beginPath(); g.arc(0, 0, s * k, 0, 7); g.stroke(); } g.beginPath(); for (let k = 0; k <= 8; k++) { const a = k * 2.35619 - 1.5708; g.lineTo(Math.cos(a) * s * .84, Math.sin(a) * s * .84); } g.stroke(); },
+  mirror(g, P, i) { turned(g, i); g.lineWidth = 2.2; box(g, -P * .4, -P * .48, P * .8, P * .2); g.lineWidth = 1.2; line(g, -P * .2, -P * .3, -P * .08, -P * .46, P * .04, -P * .3, P * .16, -P * .46); },
+  plant(g, P, i) { g.lineWidth = 1.6; g.strokeStyle = INK.ink; g.fillStyle = INK.paper; for (let k = 0; k < 6; k++) { g.save(); g.rotate(k * 1.047 + i.v * .3); g.beginPath(); g.ellipse(0, -P * .25, P * .1, P * .2, 0, 0, 7); g.fill(); g.stroke(); g.restore(); } ring(g, 0, 0, P * .13, stuff('wood')); },
+  vines(g, P, i) { turned(g, i); g.lineWidth = 1.8; g.strokeStyle = INK.ink; g.beginPath(); g.moveTo(-P * .5, -P * .42); g.bezierCurveTo(-P * .2, -P * .1, P * .1, -P * .6, P * .5, -P * .3); g.moveTo(-P * .1, -P * .36); g.quadraticCurveTo(-P * .2, 0, P * .05, P * .2); g.stroke(); g.lineWidth = 1.2; for (const q of [[-.34, -.26], [-.12, -.12], [.12, -.38], [.34, -.3], [-.06, .12], [.06, .22]]) { g.beginPath(); g.ellipse(q[0] * P, q[1] * P, P * .1, P * .06, q[0] * 3, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } },
+  pit(g, P, i) { g.lineWidth = 5; g.beginPath(); g.ellipse(0, 0, i.w * P / 2, i.h * P / 2, 0, 0, 7); g.fillStyle = INK.paper; g.globalAlpha = .8; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; g.stroke(); g.lineWidth = 1.4; g.beginPath(); g.ellipse(0, 0, i.w * P / 2 - 7, i.h * P / 2 - 7, 0, 0, 7); g.stroke(); g.globalAlpha = .4; for (let k = 0; k < 60; k++) { const a = hash01(71, k, 1) * 6.283, s = Math.sqrt(hash01(72, k, 1)) * .88; dot(g, Math.cos(a) * s * i.w * P / 2, Math.sin(a) * s * i.h * P / 2, 1.3); } g.globalAlpha = 1; }
+});
+
 // ---------- factions: who owns what, who is fighting whom ----------
 // Land starts out divided by distance from each capital (claimLand). What the storyteller paints is kept in
 // doc.claims, one value per 8-mile cell: 0 as it was, 1 nobody's, k + 2 faction k. doc.ties holds 'ally' or 'war' for "a-b".
@@ -2475,6 +2783,8 @@ function layTerritory(world) {
     const xs = c.map(i => i % HW), ys = c.map(i => (i / HW) | 0), wide = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys), l = c.slice().sort((a, b) => wide ? a % HW - b % HW : a - b);
     return [.5, .35, .65, .2, .8].map(q => { const m = l[Math.floor(q * l.length)], o = orient(c.filter(i => dist(i % HW, (i / HW) | 0, m % HW, (m / HW) | 0) < 9)); return { x: o.x, y: o.y, ang: o.ang }; });
   });
+  // squares spread over each faction's land, where its name could go when there is little room
+  world.seats = doc.nations.map(() => []); for (let y = 3; y < HH; y += 5) for (let x = 3; x < HW; x += 5) { const i = y * HW + x, k = zones[i]; if (k < WAR_ZONE && !wet(i) && world.seats[k]) world.seats[k].push([(x + .5) * HC, (y + .5) * HC]); }
   world.borders = traceBorders(world); world.tint = null;
 }
 const fightAt = (world, x, y) => world.fights.get(landCell(x, y)) || null;
@@ -2505,6 +2815,18 @@ function drawBorders(world, g, s, X, Y, seg, curve) {
     });
   }
   g.setLineDash([]); g.globalAlpha = 1;
+}
+// zoomed far out, a faction's name goes on two short lines wherever its land has the most room
+function squeezeName(v, g, l, boxes, hits) {
+  const k = v.world.doc.nations.findIndex((n, i) => !n.gone && factionLabel(v.world.doc, i) === l), seats = k < 0 ? [] : v.world.seats[k]; if (!seats.length) return;
+  const words = l.name.toUpperCase().split(' '), fs = clamp(l.size * v.s * .11, 10.5, 15), wide = t => v.measure(g, t, fs, 700) + t.length * fs * .06; let lines = [words.join(' ')], w = wide(lines[0]);
+  for (let i = 1; i < words.length; i++) { const two = [words.slice(0, i).join(' '), words.slice(i).join(' ')], m = Math.max(...two.map(wide)); if (m < w) { w = m; lines = two; } }
+  const h = lines.length * fs * 1.15, left = v.inset[0], right = v.w - v.inset[1]; let best = null, low = 1e9;
+  for (const q of [[l.x, l.y], ...seats]) {
+    const p = v.toScreen(q[0], q[1]), b = [p[0] - w / 2 - 2, p[1] - h / 2, p[0] + w / 2 + 2, p[1] + h / 2]; if (b[0] < left || b[2] > right || b[1] < 0 || b[3] > v.h) continue;
+    let bad = dist(q[0], q[1], l.x, l.y) * v.s * .4; for (const o of boxes) { const x = Math.min(b[2], o[2]) - Math.max(b[0], o[0]), y = Math.min(b[3], o[3]) - Math.max(b[1], o[1]); if (x > 0 && y > 0) bad += 120 + x * y; } if (bad < low) { low = bad; best = { p, b }; }
+  }
+  if (!best) return; boxes.push(best.b); hits.unshift({ b: best.b, label: l }); lines.forEach((t, i) => v.text(g, t, best.p[0], best.p[1] + (i - (lines.length - 1) / 2) * fs * 1.15, { size: fs, weight: 700, space: fs * .06, hw: 4, alpha: .92 }));
 }
 // diagonal strokes over no man's land
 function hatchFronts(world, g, s, ox, oy, span, X, Y) {
@@ -3018,8 +3340,8 @@ class MapView {
       if (!bs.every(free)) continue; boxes.push(...bs); g.save(); g.translate(p[0], p[1]); g.rotate(f.ang); this.text(g, t, 0, 0, { size: fs, weight: 700, style: 'italic', hw: 5 }); g.restore(); break;
     }
     // names of realms, seas, ranges...
-    if (this.show.labels) for (const l of W.doc.labels) {
-      const nat = l.kind === 'nation'; if (nat && !this.show.realms) continue; const p = this.toScreen(l.x, l.y), len = l.size * s; if (!onScreen(p, len / 2) || len < (nat ? 90 : 62) || len > Math.max(this.w, 700) * (nat ? 1 : 1.5)) continue;
+    if (this.show.labels) for (const l of W.doc.labels.slice().sort((a, b) => (b.kind === 'nation') - (a.kind === 'nation'))) {
+      const nat = l.kind === 'nation'; if (nat && !this.show.realms) continue; if (nat && l.size * s < 340) { squeezeName(this, g, l, boxes, hits); continue; } const p = this.toScreen(l.x, l.y), len = l.size * s; if (!onScreen(p, len / 2) || len < (nat ? 90 : 62) || len > Math.max(this.w, 700) * (nat ? 1 : 1.5)) continue;
       const wet = l.kind === 'sea' || l.kind === 'bay' || l.kind === 'lake' || l.kind === 'river', str = nat ? l.name.toUpperCase() : l.name; let fs = nat ? clamp(len * .052, 11, 34) : clamp(len * .085, 11, 26), space = nat ? fs * .22 : wet ? fs * .06 : fs * .1; let w = this.measure(g, str, fs, nat ? 700 : 500) + space * str.length; if (w > len * 1.35) { const k = len * 1.35 / w; fs *= k; space *= k; w *= k; } if (fs < 9.5) continue;
       const ca = Math.cos(l.ang), sa = Math.sin(l.ang), off = l.kind === 'river' ? -fs * .8 : l.kind === 'range' ? fs * .2 : 0; const bs = []; let ok = true; for (let k = 0, n = Math.ceil(w / 34); k <= n; k++) { const u = (k / n - .5) * w, b = [p[0] + ca * u - 10, p[1] + sa * u + off - fs * .6, p[0] + ca * u + 10, p[1] + sa * u + off + fs * .6]; if (!free(b)) { ok = false; break; } bs.push(b); } if (!ok && l.id !== this.hover) continue; boxes.push(...bs); bs.forEach(b => hits.unshift({ b, label: l }));
       g.save(); g.translate(p[0], p[1]); g.rotate(l.ang); this.text(g, str, 0, off, { size: fs, weight: nat ? 700 : 500, style: nat ? '' : 'italic', space, halo: l.kind === 'sea' || l.kind === 'bay' ? INK.sea : INK.paper, hw: 5, alpha: nat ? .82 : .92 }); g.restore();
@@ -3222,10 +3544,10 @@ function nameHome(poi, h, spot) {
   const spare = h && h.who;
   dialog(`<h2>Name this building</h2><label>Name on the map<input name="name" value="${esc(h ? h.name || '' : '')}" maxlength="80" placeholder="The old mill" ${spare ? '' : 'required'}></label>${spare ? '<p class="note">Leave it empty to use the resident\'s family name.</p>' : ''}${dlgEnd('Save')}`, v => { const name = v.name.trim(); if (!name && !spare) return false; putHome(poi, h, spot, { name }); });
 }
-function moveIn(poi, h, spot) { const who = makeResident(poi); putHome(poi, h, spot, { who }); toast(`${who.name} lives here`); }
+function moveIn(poi, h, spot) { const who = makeResident(poi), w = !h && !poi.ruined && siteOf(world, poi, houseRef({ m: spot })).about.who; if (w) Object.assign(who, { name: w.name, folk: w.folk, trait: w.does, job: w.work }); putHome(poi, h, spot, { who }); toast(`${who.name} lives here`); }
 function dropHome(poi, h) { change(() => { poi.homes = poi.homes.filter(q => q.id !== h.id); }); openTown(poi, null, true); }
 function homesHtml(homes, openId) {
-  return homes.length ? `<h3>Homes and other buildings</h3><div class="shops">${homes.map(h => `<details data-mark="${h.id}" ${h.id === openId ? 'open' : ''}><summary><b>${esc(homeTitle(h))}</b><span>${h.who ? 'Home' : 'Building'}</span></summary>${h.who ? `<p><b>${esc(h.who.name)}</b>, ${esc(h.who.folk)}, is ${esc(h.who.job)} who ${esc(h.who.trait)}.</p>${PLAYER || !h.who.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(h.who.secret)}</p>`}` : PLAYER ? '' : '<p>Nobody has been introduced here yet.</p>'}<div class="acts"><button class="btn small" data-hgo="${h.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-hname="${h.id}">Rename</button><button class="btn small" data-hwho="${h.id}">${h.who ? 'Someone else' : 'Who lives here?'}</button><button class="btn small" data-hdel="${h.id}">Remove</button>`}</div></details>`).join('')}</div>` : '';
+  return homes.length ? `<h3>Homes and other buildings</h3><div class="shops">${homes.map(h => `<details data-mark="${h.id}" ${h.id === openId ? 'open' : ''}><summary><b>${esc(homeTitle(h))}</b><span>${h.who ? 'Home' : 'Building'}</span></summary>${h.who ? `<p><b>${esc(h.who.name)}</b>, ${esc(h.who.folk)}, is ${esc(h.who.job)} who ${esc(h.who.trait)}.</p>${PLAYER || !h.who.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(h.who.secret)}</p>`}` : PLAYER ? '' : '<p>Nobody has been introduced here yet.</p>'}<div class="acts">${enterBtn(h.id)}<button class="btn small" data-hgo="${h.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-hname="${h.id}">Rename</button><button class="btn small" data-hwho="${h.id}">${h.who ? 'Someone else' : 'Who lives here?'}</button><button class="btn small" data-hdel="${h.id}">Remove</button>`}</div></details>`).join('')}</div>` : '';
 }
 function homeClicks(b, poi, homes) {
   const d = b.dataset, h = homes.find(q => q.id === (d.hgo || d.hname || d.hwho || d.hdel)); if (!h) return false;
@@ -3251,7 +3573,7 @@ function addExtras(D, doc, poi) {
 function roomAt(D, x, y) { let i = D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y)), bd = 1e9; if (i < 0 && G(D, x, y)) D.rooms.forEach((o, k) => { const d = dist(x + .5, y + .5, o.cx, o.cy); if (d < bd) { bd = d; i = k; } }); return i; }
 // change the encounter without losing the spot being looked at
 function changeRoom(fn) {
-  const k = dun, poi = k.poi; change(() => fn(poi), { light: true }); if (!$('#info').hidden) openPlace(poi);
+  const k = dun; let poi = k.poi; if (poi.inside) poi = editSite(poi, fn); else { change(() => fn(poi), { light: true }); if (!$('#info').hidden) openPlace(poi); }
   openDungeon(poi, k.level); Object.assign(dun, { x: k.x, y: k.y, s: k.s, hot: k.hot }); dunDraw(); const li = $(`#dun li[data-r="${k.hot}"]`); if (li) { li.classList.add('on'); li.scrollIntoView({ block: 'nearest' }); }
 }
 function addToRoom(q) { const l = dun.level; changeRoom(p => { p.extras = { ...(p.extras || {}) }; p.extras[l] = [...(p.extras[l] || []), { ...q, id: 'e' + world.doc.nextId++ }]; }); }
@@ -3287,14 +3609,28 @@ function mapMenu(x, y, sx, sy) {
   const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (b.dataset.realm != null) goRealm(b.dataset.realm, p && p.id); else if (acts[a]) acts[a](); else if (a === 'gate') addGate(x, y); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
   const held = top && top.label && top.label.kind === 'nation' ? world.doc.nations.findIndex((n, k) => factionLabel(world.doc, k) === top.label) : world.realm[landCell(x, y)];
   if (under.memo) return menu('Note', 'Your note', item('edit', 'edit', 'Read or edit note') + item('del', 'trash', 'Remove note') + item('measure', 'measure', 'Measure distance from here'), { edit: () => editMemo(under.memo), del: () => dropMemo(under.memo) });
-  if (under.shop) return menu('Shop', under.shop.name, `${item('open', 'shop', 'Show details')}${item('edit', 'edit', 'Edit shop')}<hr>${spot}`, { open: () => openTown(p, under.shop.id, true), edit: () => editShop(p, under.shop) });
-  if (under.mark) return menu('Building', under.mark.name, `${item('open', 'city', 'Show details')}${item('name', 'edit', 'Rename')}<hr>${spot}`, { open: () => openTown(p, null, true, under.mark.id), name: () => renameMark(p, under.mark) });
-  if (under.home) { const h = under.home; return menu('Building', homeTitle(h), `${item('open', 'village', 'Show details')}${item('name', 'edit', h.name ? 'Rename' : 'Name this building')}${item('who', 'person', h.who ? 'Someone else lives here' : 'Who lives here?')}${item('del', 'trash', 'Make it an ordinary house')}<hr>${spot}`, { open: () => openTown(p, null, true, h.id), name: () => nameHome(p, h), who: () => moveIn(p, h), del: () => dropHome(p, h) }); }
+  if (under.shop) return menu('Shop', under.shop.name, `${item('open', 'shop', 'Show details')}${item('in', 'dungeon', 'Open encounter map')}${item('edit', 'edit', 'Edit shop')}<hr>${spot}`, { in: () => enterSite(p, under.shop.id), open: () => openTown(p, under.shop.id, true), edit: () => editShop(p, under.shop) });
+  if (under.mark) return menu('Building', under.mark.name, `${item('open', 'city', 'Show details')}${item('in', 'dungeon', 'Open encounter map')}${item('name', 'edit', 'Rename')}<hr>${spot}`, { in: () => enterSite(p, under.mark.id), open: () => openTown(p, null, true, under.mark.id), name: () => renameMark(p, under.mark) });
+  if (under.home) { const h = under.home; return menu('Building', homeTitle(h), `${item('open', 'village', 'Show details')}${item('in', 'dungeon', 'Open encounter map')}${item('name', 'edit', h.name ? 'Rename' : 'Name this building')}${item('who', 'person', h.who ? 'Someone else lives here' : 'Who lives here?')}${item('del', 'trash', 'Make it an ordinary house')}<hr>${spot}`, { in: () => enterSite(p, h.id), open: () => openTown(p, null, true, h.id), name: () => nameHome(p, h), who: () => moveIn(p, h), del: () => dropHome(p, h) }); }
   if (p) return menu('Place', p.name, `${item('open', 'search', 'Show details')}${PLACE_KINDS[p.kind] ? item('enter', 'dungeon', 'Open encounter map') : isTown(p.kind) ? item('visit', 'town', 'Zoom to streets') + item('convert', 'person', 'Change its people or faction') : ''}${item('secret', p.secret ? 'eye' : 'hide', p.secret ? 'Reveal to players' : 'Hide from players')}${item('edit', 'edit', 'Edit')}<hr>${spot}`, { open: () => openPoi(p, true), enter: () => { openPlace(p); openDungeon(p); }, visit: () => { openTown(p, null, true); visit(p); }, secret: () => toggleSecret(p), edit: () => editPlace(p), convert: () => convertTown(p), measure: () => measureFrom(p.x, p.y, p.name) });
   const hit = map.buildingAt([x, y]), town = hit && !hit.poi.ruined ? hit.poi : null;
-  if (town) return menu('Building', 'This building', `${item('who', 'person', 'Who lives here?')}${item('name', 'edit', 'Name this building')}${spot}<hr><b>Create shop</b><button role="menuitem" data-t="">${svg('dice', 18)}Surprise me</button>${THEMES[th].allShops.map(s => s.type).sort((a, b) => a.localeCompare(b)).map(t => `<button role="menuitem" data-t="${esc(t)}">${svg('shop', 18)}${esc(t)}</button>`).join('')}`, { who: () => moveIn(town, null, hit.b.m), name: () => nameHome(town, null, hit.b.m), other: b => createShop(town, b.dataset.t, hit.b.m) });
+  if (town) return menu('Building', 'This building', `${item('in', 'dungeon', 'Open encounter map')}${item('who', 'person', 'Who lives here?')}${item('name', 'edit', 'Name this building')}${spot}<hr><b>Create shop</b><button role="menuitem" data-t="">${svg('dice', 18)}Surprise me</button>${THEMES[th].allShops.map(s => s.type).sort((a, b) => a.localeCompare(b)).map(t => `<button role="menuitem" data-t="${esc(t)}">${svg('shop', 18)}${esc(t)}</button>`).join('')}`, { in: () => enterSite(town, houseRef(hit.b)), who: () => moveIn(town, null, hit.b.m), name: () => nameHome(town, null, hit.b.m), other: b => createShop(town, b.dataset.t, hit.b.m) });
   menu('Map', 'This spot', `${spot}<hr><b>Add encounter</b>${Object.keys(ROAD).map(k => `<button role="menuitem" data-k="${k}">${svg(k, 18)}${esc(kindLabel(th, k))}</button>`).join('')}<button role="menuitem" data-k="any">${svg('dice', 18)}Surprise me</button><hr><button role="menuitem" data-k="place">${svg('plus', 18)}Add another kind of place</button>${item('factions', 'war', 'Edit factions and borders')}`, { factions: () => openFactions(held), other: b => { const k = b.dataset.k, ks = Object.keys(ROAD); k === 'place' ? placeAtSpot(x, y) : addEncounter(k === 'any' ? ks[Math.floor(Math.random() * ks.length)] : k, x, y); } });
 }
+// ----- inside buildings. Changes are kept on the town, under the building they belong to -----
+function editSite(site, fn) { const town = world.byId.get(site.of.id); change(() => { const all = { ...(town.insides || {}) }, mine = { ...(all[site.key] || {}) }; fn(mine); all[site.key] = mine; town.insides = all; }, { light: true }); return siteOf(world, town, site.ref); }
+const canEnter = () => !(PLAYER && world.doc.noDungeons);
+function enterSite(poi, ref) { const s = siteOf(world, poi, ref); if (s) openDungeon(s); }
+const enterBtn = ref => canEnter() ? `<button class="btn small solid" data-in="${ref}">${svg('dungeon', 15)}Encounter map</button>` : '';
+function newInside(site, done) {
+  const was = site.plan || {}, opt = (v, label, sel) => `<option value="${v}" ${String(v) === String(sel == null ? '' : sel) ? 'selected' : ''}>${esc(label)}</option>`;
+  dialog(`<h2>New layout</h2><label>What is going on?<select name="trouble">${opt('', 'Surprise me', was.trouble)}${opt('none', 'Nothing, all is quiet', was.trouble)}${troublesFor(site).map((t, i) => opt(i, t[0], was.trouble)).join('')}</select></label>
+  <label>Floors<select name="floors">${opt('', 'Any', was.floors)}${opt(1, 'Ground floor only', was.floors)}${opt(2, 'Up to two', was.floors)}${opt(3, 'As many as it can have', was.floors)}</select></label><label>Size<select name="size">${opt('', 'Usual for this town', was.size)}${opt('small', 'Small', was.size)}${opt('large', 'Large', was.size)}</select></label>
+  <label class="check"><input type="checkbox" name="same"> Keep the rooms as they are, where possible</label><p class="note">This replaces anything you added to the map. Undo brings it back.</p>${dlgEnd('Draw new layout')}`, v => {
+    const plan = {}; if (v.trouble) plan.trouble = v.trouble; if (v.floors) plan.floors = +v.floors; const t = v.trouble && troublesFor(site)[v.trouble]; if (t && FLOOR_OF[t[2]]) { plan.need = t[2]; if (plan.floors === 1) plan.floors = 2; } if (v.size) plan.size = v.size; done(editSite(site, m => { if (!v.same) m.reroll = (m.reroll || 0) + 1; m.plan = plan; delete m.extras; }));
+  });
+}
+
 function renameMark(poi, k) {
   dialog(`<h2>Rename</h2><label>Name of the ${esc(k.label.toLowerCase())}<input name="name" value="${esc(k.name)}" maxlength="80"></label><p class="note">Leave it empty to go back to the made-up name.</p>${dlgEnd('Save')}`, v => { change(() => { const n = { ...(poi.markNames || {}) }; if (v.name.trim()) n[k.kind] = v.name.trim(); else delete n[k.kind]; poi.markNames = n; }); openTown(poi, null, true, k.id); });
 }
@@ -3366,7 +3702,7 @@ function busy(fn, msg) {
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
 
 // ---------- changes, undo, autosave ----------
-const edited = () => { const d = world.doc; return !!(d.touched || d.claims || d.ties || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.folk || p.extras || p.extraShops)); };
+const edited = () => { const d = world.doc; return !!(d.touched || d.claims || d.ties || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.folk || p.insides || p.extras || p.extraShops)); };
 function snap() { undoStack.push({ s: JSON.stringify(root), at: hereId() }); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false; }
 function change(fn, opt = {}) {
   snap();
@@ -3374,7 +3710,7 @@ function change(fn, opt = {}) {
 }
 function undo() {
   const u = undoStack.pop(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), land = JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel; root = next;
-  if (same) { world.doc = doc; if (!$('#forge').hidden) drawForge(); drawRealms(); world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
+  if (same) { world.doc = doc; if (!$('#forge').hidden) drawForge(); drawRealms(); world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = dun.poi.inside ? world.byId.get(dun.poi.of.id) && siteOf(world, world.byId.get(dun.poi.of.id), dun.poi.ref) : world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
   else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
 }
 function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(root)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
@@ -3440,15 +3776,15 @@ function openTown(poi, shopId, still, markId) {
   <dl><div><dt>People</dt><dd>${poi.ruined ? 'Few, if any' : f.pop.toLocaleString('en')}</dd></div><div><dt>Ruled by</dt><dd>${esc(cap1(f.ruler))}</dd></div><div><dt>Speaks for the town</dt><dd>${esc(f.speaker)}, ${esc(f.speakerFolk)}</dd></div></dl>
   <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button>${PLAYER ? '' : `<button class="btn" data-do="convert">${svg('person', 18)}People and faction</button>`}</div>${crossHtml(poi)}${notesHtml(poi)}
   ${PLAYER ? '' : `<h3>What is going on</h3><ul class="hooks">${f.hooks.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`}
-  ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}<div class="acts"><button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
+  ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}<div class="acts">${enterBtn(k.id)}<button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
   ${homesHtml(homes, markId)}
-  ${poi.ruined ? '' : `<div class="h3row"><h3>Shops and services</h3>${PLAYER ? '' : `<button class="btn small" data-do="addshop">${svg('plus', 16)}Add shop</button>`}</div><div class="shops">${shops.map(s => `<details data-shop="${s.id}" ${s.id === shopId ? 'open' : ''}><summary><b>${esc(s.name)}</b><span>${esc(s.type)}</span></summary><p>${esc(s.purpose)}.</p><p>Run by <b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}${s.trait ? `, who ${esc(s.trait)}` : ''}.</p>${s.wares && s.wares.length ? `<table>${s.wares.map(w => `<tr><td>${esc(w[0])}</td><td>${w[1] ? `${w[1]} ${coin}` : 'free'}</td></tr>`).join('')}</table>` : ''}${PLAYER || !s.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(s.secret)}</p>`}<div class="acts"><button class="btn small" data-go="${s.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-edit="${s.id}">Edit</button>`}</div></details>`).join('')}</div>`}
+  ${poi.ruined ? '' : `<div class="h3row"><h3>Shops and services</h3>${PLAYER ? '' : `<button class="btn small" data-do="addshop">${svg('plus', 16)}Add shop</button>`}</div><div class="shops">${shops.map(s => `<details data-shop="${s.id}" ${s.id === shopId ? 'open' : ''}><summary><b>${esc(s.name)}</b><span>${esc(s.type)}</span></summary><p>${esc(s.purpose)}.</p><p>Run by <b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}${s.trait ? `, who ${esc(s.trait)}` : ''}.</p>${s.wares && s.wares.length ? `<table>${s.wares.map(w => `<tr><td>${esc(w[0])}</td><td>${w[1] ? `${w[1]} ${coin}` : 'free'}</td></tr>`).join('')}</table>` : ''}${PLAYER || !s.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(s.secret)}</p>`}<div class="acts">${enterBtn(s.id)}<button class="btn small" data-go="${s.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-edit="${s.id}">Edit</button>`}</div></details>`).join('')}</div>`}
   ${editBar(poi)}</div>`);
   if (markId) { map.selShop = poi.id + markId; const d = $(`[data-mark="${markId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
   if (shopId) { map.selShop = poi.id + shopId; const d = $(`[data-shop="${shopId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
   e.onclick = ev => {
     const b = ev.target.closest('button'); if (!b) return; if (common(b, poi)) return;
-    if (b.dataset.do === 'visit') visit(poi); if (b.dataset.do === 'convert') convertTown(poi); if (b.dataset.do === 'addshop') editShop(poi, null); if (b.dataset.edit) editShop(poi, shops.find(s => s.id === b.dataset.edit));
+    if (b.dataset.in) return enterSite(poi, b.dataset.in); if (b.dataset.do === 'visit') visit(poi); if (b.dataset.do === 'convert') convertTown(poi); if (b.dataset.do === 'addshop') editShop(poi, null); if (b.dataset.edit) editShop(poi, shops.find(s => s.id === b.dataset.edit));
     if (b.dataset.mgo) { const k = marks.find(q => q.id === b.dataset.mgo); map.selShop = poi.id + k.id; map.flyTo(poi.x + k.m[0], poi.y + k.m[1], 1100); }
     if (b.dataset.mname) renameMark(poi, marks.find(q => q.id === b.dataset.mname)); if (homeClicks(b, poi, homes)) return;
     if (b.dataset.go) { const s = shops.find(q => q.id === b.dataset.go); map.selShop = poi.id + s.id; map.flyTo(poi.x + s.at[0], poi.y + s.at[1], 1500); }
@@ -3543,11 +3879,11 @@ const statHtml = (b, c, id) => `<details class="stat"><summary><b>${esc(cap1(b.n
 function openDungeon(poi, level = 0) {
   const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false), party = world.doc.party || { level: 3, size: 4 }; level = D.level;
   dun = { poi, D, gm, grid, level, x: 0, y: 0, s: 1, hot: -1 };
-  const names = D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
-  el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
+  const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
+  el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
   <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label>${PLAYER ? '' : `<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party"><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div><ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.npc ? roadPeople(poi.kind, o.npc, party) : o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))).map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>Treasure:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party"><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : 'Nothing, all is quiet.'}</p></div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map(q => `<p><b>Who is here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>Treasure:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
   el.hidden = false; paintDungeon(); fitDungeon(); $('[data-d=close]', el).focus({ preventScroll: true });
 }
 const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
@@ -3570,7 +3906,7 @@ function wireDungeon() {
   const el = $('#dun'); let drag = null; const redo = l => { const k = dun; openDungeon(k.poi, l); };
   el.addEventListener('click', e => {
     const rm = e.target.closest('[data-rm]'); if (rm) return dropExtra(rm.dataset.rm); if (e.target.closest('.stat')) return; const b = e.target.closest('button'), li = e.target.closest('li[data-r]'); if (li) { dun.hot = +li.dataset.r; const o = dun.D.rooms[dun.hot], P = dun.img.P, r = $('.stage', el).getBoundingClientRect(); dun.s = Math.max(dun.s, .9); dun.x = r.width / 2 - (o.cx * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - (o.cy * P + dun.img.pad) * dun.s; mark(); dunDraw(); return; }
-    if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d; if (k === 'close') closeDungeon(); if (k === 'reroll') newLayout(dun.poi, () => redo(0));
+    if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d; if (k === 'close') closeDungeon(); if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => redo(0));
     if (k === 'png') dun.img.c.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
   });
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
@@ -3579,7 +3915,7 @@ function wireDungeon() {
   el.addEventListener('contextmenu', e => { if (e.target.tagName !== 'CANVAS' || !dun.gm) return; e.preventDefault(); drag = null; const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P; roomMenu(Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P), e.clientX, e.clientY); });
   el.addEventListener('pointerdown', e => { if (e.target.tagName === 'CANVAS' && !e.button) { drag = [e.clientX, e.clientY, 0]; e.target.setPointerCapture(e.pointerId); } });
   el.addEventListener('pointermove', e => { if (!drag) return; dun.x += e.clientX - drag[0]; dun.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY, drag[2] + Math.abs(e.clientX - drag[0]) + Math.abs(e.clientY - drag[1])]; dunDraw(); });
-  el.addEventListener('pointerup', e => { if (drag && drag[2] < 5) { const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P, x = Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), y = Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P); const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in'); drag = null; if (st) { const up = (st.dir === 'up') === (dun.D.layout === 'tower'); redo(dun.level + (up ? 1 : -1)); return; } dun.hot = dun.D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y)); mark(); const li = $(`li[data-r="${dun.hot}"]`, el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); dunDraw(); } drag = null; });
+  el.addEventListener('pointerup', e => { if (drag && drag[2] < 5) { const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P, x = Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), y = Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P); const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in'); drag = null; if (st && st.to != null) { redo(st.to); return; } if (st) { const up = (st.dir === 'up') === (dun.D.layout === 'tower'); redo(dun.level + (up ? 1 : -1)); return; } dun.hot = dun.D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y)); mark(); const li = $(`li[data-r="${dun.hot}"]`, el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); dunDraw(); } drag = null; });
 }
 
 // ---------- files ----------
@@ -3593,8 +3929,8 @@ function openText(t) {
 }
 // The player copy really lacks the hidden things: they are removed, not just not shown
 function playerDoc(doc, dungeons, dangers = true) {
-  const d = JSON.parse(JSON.stringify({ ...doc, realms: undefined })), bye = d.pois.filter(p => p.secret && isTown(p.kind)); d.pois = d.pois.filter(p => !p.secret && (dangers || !PLACE_KINDS[p.kind])); const strip = s => { delete s.secret; return s; };
-  for (const p of d.pois) { delete p.notes; delete p.user; delete p.extras; if (p.homes) p.homes.forEach(h => { if (h.who) strip(h.who); }); if (p.extraShops) p.extraShops.forEach(strip); if (p.shopEdits) Object.values(p.shopEdits).forEach(strip); }
+  const d = JSON.parse(JSON.stringify({ ...doc, realms: undefined })), bye = d.pois.filter(p => p.secret && isTown(p.kind)); d.pois = d.pois.filter(p => !p.secret && (dangers || !PLACE_KINDS[p.kind])); const strip = s => { const h = hintOf(s.secret); if (h) s.hint = h; delete s.secret; return s; };
+  for (const p of d.pois) { delete p.notes; delete p.user; delete p.extras; if (p.insides) for (const q of Object.values(p.insides)) { delete q.extras; if (q.plan) delete q.plan.trouble; } if (p.homes) p.homes.forEach(h => { if (h.who) strip(h.who); }); if (p.extraShops) p.extraShops.forEach(strip); if (p.shopEdits) Object.values(p.shopEdits).forEach(strip); }
   // a road ending in empty wilderness would give a hidden town away
   d.roads = d.roads.filter(r => !bye.some(p => [r.pts[0], r.pts[r.pts.length - 1]].some(q => dist(q[0], q[1], p.x, p.y) < .01)));
   d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; const rs = playerRealms(doc, dungeons, dangers); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
@@ -3642,7 +3978,7 @@ function wire() {
   F.addEventListener('change', e => { const t = e.target; if (facChange(t)) return; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
   if (MODE === 'gm') addEventListener('beforeunload', e => { if (dirtyDoc) e.preventDefault(); });
 }
-window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, goRealm, genDungeon, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, goRealm, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();
 
 })();

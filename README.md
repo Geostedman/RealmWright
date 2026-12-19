@@ -14,6 +14,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Right-click the map** (or long-press on an Android device) to add a road encounter there: an ambush, toll blockade, monster attack, broken-down wagon, caravan, washed-out bridge or strange traveler. New ones start hidden from players
 - The same menu adds a **storyteller note**, or **measures a journey** along the roads with travel time on foot and riding. Right-click a place to reveal or hide it
 - **Towns** have different street plans (winding, grid, rings, mixed or one long street) and named big buildings. Edit a town to choose its street plan
+- **Go inside any building**: shops, big buildings and houses open as small encounter maps, furnished for their trade, the world's mood and the people who live there, with a hook for what is going wrong
 - **Right-click a room** on an encounter map to add a monster, trap or treasure
 - **Encounters** list each trap's rolls and a simple stat block for every creature, scaled to the party level you set
 - **Right-click a building** when zoomed in on a town to open a shop there, picked from a list, name the building, or make up who lives there
@@ -43,7 +44,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `08-icons.js` | the map icons for each mood |
 | `04-names.js` | name, shop and description writers |
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
-| `06-city.js`, `07-dungeon.js`, `07-road.js` | street plans, encounter maps and road encounters |
+| `06-city.js`, `07-dungeon.js`, `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
 | `04-races.js`, `09-factions.js` | peoples, and faction land and relations |
 | `09-realms.js` | mirror realms and the doorways between them |
 | `08-art.js`, `09-map.js` | ink drawings, and the zoomable map |

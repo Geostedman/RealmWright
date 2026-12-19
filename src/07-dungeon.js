@@ -47,6 +47,7 @@ const BOSS_TREASURE = L('a hoard of {G} {c} and gems|a blade with a name and a t
 const FURNITURE = { dungeon: L('table|barrel|crate|brazier|bars|rubble'), crypt: L('tomb|tomb|urn|brazier|statue|rubble'), ruin: L('rubble|rubble|table|barrel|statue|tree'), temple: L('pillar|pillar|altar|brazier|statue|pool'), tower: L('table|shelf|shelf|bed|brazier|crate'), cave: L('spike|spike|rubble|shroom|bones'), mine: L('crate|cart|rubble|barrel|spike'), lair: L('bones|bones|spike|rubble|nest'), camp: L('tent|tent|fire|crate|barrel'), stones: L('menhir|menhir|rubble|tree'), wreck: L('crate|barrel|rubble|mast'), battlefield: L('bones|rubble|cart|tree|spike'), portal: L('menhir|spike|rubble|brazier') };
 
 function genDungeon(doc, poi, level) {
+  if (poi.inside) return genInside(doc, poi, level);
   const kind = PLACE_KINDS[poi.kind] ? poi.kind : 'stones', layout = PLACE_KINDS[kind].layout, base = hashStr(poi.seed + ':' + (poi.reroll || 0));
   const meta = makeRng(base), plan = poi.plan || {}, depth = layout === 'field' ? 1 : plan.floors || (layout === 'tower' ? meta.int(3, 5) : meta.int(1, 3));
   level = clamp(level || 0, 0, depth - 1);

@@ -136,13 +136,14 @@ function madeOf(k, draw) { const was = INK; INK = { ...was, paper: stuff(k) }; t
 function drawDungeon(D, opt) {
   const P = CELLPX, pad = P, c = document.createElement('canvas'); c.width = D.w * P + pad * 2; c.height = D.h * P + pad * 2;
   const g = c.getContext('2d'), r = makeRng(D.w * 31 + D.rooms.length * 7 + D.level); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.translate(pad, pad); g.lineCap = g.lineJoin = 'round';
+  if (D.house && !D.cellar) houseGround(g, D, P, opt);
   const floor = !INK.ground ? INK.paper : D.field ? INK.ground[opt.ground || 0] : D.cave ? INK.rock[0] : INK.street;
   const shape = new Path2D();
   if (D.field) shape.rect(0, 0, D.w * P, D.h * P);
   else if (D.cave) caveLoops(D).forEach(l => { l.forEach((p, i) => i ? shape.lineTo(p[0] * P, p[1] * P) : shape.moveTo(p[0] * P, p[1] * P)); shape.closePath(); });
   else D.shapes.forEach(s => { if (s.r) shape.rect(s.r[0] * P, s.r[1] * P, s.r[2] * P, s.r[3] * P); else { shape.moveTo((s.c[0] + s.c[2]) * P, s.c[1] * P); shape.arc(s.c[0] * P, s.c[1] * P, s.c[2] * P, 0, 7); } });
 
-  if (!D.field) {
+  if (!D.field && (!D.house || D.cellar)) {
     // hatching in the rock around every open space
     g.strokeStyle = INK.ink; g.lineWidth = 1.5;
     const tower = D.layout === 'tower', T0 = tower && D.shapes[0].c;
@@ -159,16 +160,17 @@ function drawDungeon(D, opt) {
   }
   g.fillStyle = floor; g.fill(shape, D.cave ? 'evenodd' : 'nonzero');
   g.save(); g.clip(shape, D.cave ? 'evenodd' : 'nonzero');
-  wetCells(D, g, P, r);
+  if (D.house) houseFloors(g, D, P); wetCells(D, g, P, r);
   if (D.road != null) drawRoad(g, D, P);
   if (opt.grid !== false) { g.strokeStyle = INK.ink; g.globalAlpha = .32; g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); for (let x = 1; x < D.w; x++) { g.moveTo(x * P, 0); g.lineTo(x * P, D.h * P); } for (let y = 1; y < D.h; y++) { g.moveTo(0, y * P); g.lineTo(D.w * P, y * P); } g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
   if (D.field) for (let k = 0; k < 170; k++) { const x = r() * D.w, y = r() * D.h; if (G(D, x | 0, y | 0) === 1 && (D.road == null || Math.abs(y - roadY(D, x)) > 2)) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
   g.restore();
   if (D.inner) { g.fillStyle = INK.ink; for (const q of D.inner) g.fillRect(q[0] * P - .5, q[1] * P - .5, P + 1, P + 1); g.lineWidth = 9; g.strokeStyle = INK.ink; g.beginPath(); g.arc(D.shapes[0].c[0] * P, D.shapes[0].c[1] * P, D.shapes[0].c[2] * P, 0, 7); g.stroke(); }
   if (D.ship) madeOf('wood', () => shipwreck(g, D.ship, P));
+  if (D.house) houseWalls(g, D, P);
   for (const d of D.doors) drawDoor(g, d.t === 'secret' && !opt.gm ? { ...d, t: 'wall' } : d, P);   // players see plain wall
   if (D.field) { g.save(); g.beginPath(); g.rect(0, 0, D.w * P, D.h * P); g.clip(); }
-  const order = { tree: 2, tent: 1 }; D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => { if (i.gm && !opt.gm) return; if (i.t === 'chest' && !opt.gm) return; g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); madeOf(PROPS[i.t] ? PROP_STUFF[i.t] : 'stone', () => (PROPS[i.t] || PROPS.rubble)(g, P, i, r)); g.restore(); });
+  const order = { tree: 2, tent: 1, rug: -1, pit: -2 }; D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => { if (i.gm && !opt.gm) return; if (i.t === 'chest' && !opt.gm) return; g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); madeOf(PROPS[i.t] ? PROP_STUFF[i.t] : 'stone', () => (PROPS[i.t] || PROPS.rubble)(g, P, i, r)); g.restore(); });
   if (D.field) { g.restore(); g.strokeStyle = INK.ink; g.lineWidth = 5; g.strokeRect(0, 0, D.w * P, D.h * P); }
   if (opt.keys !== false) for (const o of D.rooms) {
     const x = o.cx * P, y = o.cy * P; g.font = `700 ${P * .62}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';

@@ -31,6 +31,8 @@ function layTerritory(world) {
     const xs = c.map(i => i % HW), ys = c.map(i => (i / HW) | 0), wide = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys), l = c.slice().sort((a, b) => wide ? a % HW - b % HW : a - b);
     return [.5, .35, .65, .2, .8].map(q => { const m = l[Math.floor(q * l.length)], o = orient(c.filter(i => dist(i % HW, (i / HW) | 0, m % HW, (m / HW) | 0) < 9)); return { x: o.x, y: o.y, ang: o.ang }; });
   });
+  // squares spread over each faction's land, where its name could go when there is little room
+  world.seats = doc.nations.map(() => []); for (let y = 3; y < HH; y += 5) for (let x = 3; x < HW; x += 5) { const i = y * HW + x, k = zones[i]; if (k < WAR_ZONE && !wet(i) && world.seats[k]) world.seats[k].push([(x + .5) * HC, (y + .5) * HC]); }
   world.borders = traceBorders(world); world.tint = null;
 }
 const fightAt = (world, x, y) => world.fights.get(landCell(x, y)) || null;
@@ -61,6 +63,18 @@ function drawBorders(world, g, s, X, Y, seg, curve) {
     });
   }
   g.setLineDash([]); g.globalAlpha = 1;
+}
+// zoomed far out, a faction's name goes on two short lines wherever its land has the most room
+function squeezeName(v, g, l, boxes, hits) {
+  const k = v.world.doc.nations.findIndex((n, i) => !n.gone && factionLabel(v.world.doc, i) === l), seats = k < 0 ? [] : v.world.seats[k]; if (!seats.length) return;
+  const words = l.name.toUpperCase().split(' '), fs = clamp(l.size * v.s * .11, 10.5, 15), wide = t => v.measure(g, t, fs, 700) + t.length * fs * .06; let lines = [words.join(' ')], w = wide(lines[0]);
+  for (let i = 1; i < words.length; i++) { const two = [words.slice(0, i).join(' '), words.slice(i).join(' ')], m = Math.max(...two.map(wide)); if (m < w) { w = m; lines = two; } }
+  const h = lines.length * fs * 1.15, left = v.inset[0], right = v.w - v.inset[1]; let best = null, low = 1e9;
+  for (const q of [[l.x, l.y], ...seats]) {
+    const p = v.toScreen(q[0], q[1]), b = [p[0] - w / 2 - 2, p[1] - h / 2, p[0] + w / 2 + 2, p[1] + h / 2]; if (b[0] < left || b[2] > right || b[1] < 0 || b[3] > v.h) continue;
+    let bad = dist(q[0], q[1], l.x, l.y) * v.s * .4; for (const o of boxes) { const x = Math.min(b[2], o[2]) - Math.max(b[0], o[0]), y = Math.min(b[3], o[3]) - Math.max(b[1], o[1]); if (x > 0 && y > 0) bad += 120 + x * y; } if (bad < low) { low = bad; best = { p, b }; }
+  }
+  if (!best) return; boxes.push(best.b); hits.unshift({ b: best.b, label: l }); lines.forEach((t, i) => v.text(g, t, best.p[0], best.p[1] + (i - (lines.length - 1) / 2) * fs * 1.15, { size: fs, weight: 700, space: fs * .06, hw: 4, alpha: .92 }));
 }
 // diagonal strokes over no man's land
 function hatchFronts(world, g, s, ox, oy, span, X, Y) {
