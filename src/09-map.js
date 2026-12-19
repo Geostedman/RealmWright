@@ -1,12 +1,56 @@
 // ---------- map: tiles drawn on demand, labels and markers on top ----------
 const TILE = 384, S0 = .22, ZMAX = 15, SMAX = 5200;
 
+// Color palettes wash the land by climate and the sea by depth: one pixel per terrain cell, stretched smoothly
+const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function washFor(world) {
+  const T = world.T; if (T.wash && T.wash.ink === INK) return T.wash; const N = GW * GH, ground = INK.ground.map(rgbOf), rock = INK.rock.map(rgbOf), deep = rgbOf(INK.sea), shallow = rgbOf(INK.shallow);
+  const image = px => { const c = document.createElement('canvas'); c.width = GW; c.height = GH; const g = c.getContext('2d'), im = g.createImageData(GW, GH); for (let i = 0; i < N; i++) { for (let k = 0; k < 3; k++) im.data[i * 4 + k] = px[i * 3 + k]; im.data[i * 4 + 3] = 255; } g.putImageData(im, 0, 0); return c; };
+  // distance to the other side of the coast, in cells, remembering the nearest land
+  const from = new Int32Array(N).fill(-1), far = new Uint16Array(N), q = new Int32Array(N); let a = 0, b = 0;
+  for (let i = 0; i < N; i++) if (!T.water[i]) { from[i] = i; q[b++] = i; }
+  while (a < b) { const i = q[a++], x = i % GW; for (const j of [x ? i - 1 : -1, x < GW - 1 ? i + 1 : -1, i - GW, i + GW]) if (j >= 0 && j < N && from[j] < 0) { from[j] = from[i]; far[j] = far[i] + 1; q[b++] = j; } }
+  let px = new Float32Array(N * 3); const sea = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const l = from[i] < 0 ? i : from[i], c = ground[Math.max(0, T.biome[l] - 2)], r = T.relief[l], m = r ? .55 : 0, t = from[i] < 0 ? 1 : smooth(0, 9, far[i]);
+    for (let k = 0; k < 3; k++) { px[i * 3 + k] = r ? lerp(c[k], rock[r - 1][k], m) : c[k]; sea[i * 3 + k] = lerp(shallow[k], deep[k], t); }
+  }
+  for (let n = 0; n < 2; n++) { const o = px.slice(); for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) { const i = (y * GW + x) * 3; for (let k = 0; k < 3; k++) { let s = 0; for (const d of [0, -3, 3, -GW * 3, GW * 3, -GW * 3 - 3, -GW * 3 + 3, GW * 3 - 3, GW * 3 + 3]) s += px[i + d + k]; o[i + k] = s / 9; } } px = o; }
+  return T.wash = { ink: INK, land: image(px), sea: image(sea) };
+}
+
+// Woods as a soft-edged region: 1 deep inside, 0 outside, .5 at the edge of the trees
+const isWood = b => b === B.FOREST || b === B.TAIGA || b === B.JUNGLE;
+function woodsOf(T) {
+  if (T.woods) return T.woods; const N = GW * GH; let w = new Float32Array(N); for (let i = 0; i < N; i++) w[i] = isWood(T.biome[i]) && T.relief[i] < 2 ? 1 : 0;
+  const o = w.slice();                            // average over land only, so woods reach right down to the shore
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { let s = 0, n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= GW || Y >= GH || T.water[Y * GW + X]) continue; s += w[Y * GW + X]; n++; } o[y * GW + x] = n ? s / n : 0; }
+  return T.woods = o;
+}
+const woodAt = (T, x, y) => { const v = sampleGrid(woodsOf(T), x, y); return v < .06 || v > .97 ? v : v + .3 * T.detail(x / 5.3 + 40, y / 5.3) + .15 * T.detail(x / 1.9, y / 1.9 + 40) + .06 * T.detail(x / .5, y / .5); };
+
+// Plants keep their place while you zoom. Each step in may halve the spacing: every old plant stays
+// and new ones fill the gaps. Where the step is held instead, the plants simply grow.
+const PLANT_STEP = [0, 1, 2, 3, 3, 4, 5, 5, 6, 7, 8, 9, 10, 10, 11, 11], PLANT_PX = 11.5, plantStep = z => PLANT_STEP[clamp(z, 0, 15)];
+const plantGap = z => PLANT_PX / S0 / 2 ** plantStep(z);   // miles between plants
+const plantSize = gap => clamp(gap * (gap < 14 ? 1.22 : gap < 30 ? 1 : .84), 13, 150);
+function plantIn(seed, step, i, j) {               // the one plant in this square, as [x, y, chance, hash]
+  const st = PLANT_PX / S0;
+  for (let l = 0; l <= step; l++) {                // the oldest plant standing in the square wins
+    const d = step - l, I = i >> d, J = j >> d, g = st / 2 ** l, x = (I + .1 + .8 * hash01(seed + l * 5, I, J)) * g, y = (J + .1 + .8 * hash01(seed + l * 5 + 1, I, J)) * g, G2 = st / 2 ** step;
+    if (Math.floor(x / G2) !== i || Math.floor(y / G2) !== j) continue;
+    return [x, y, hash01(seed + l * 5 + 2, I, J), hash3(seed + l * 5 + 3, I, J)];
+  }
+  return null;
+}
+
 function renderTile(world, z, tx, ty, dpr) {
   const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr);
   const g = c.getContext('2d'), s = S0 * 2 ** z, T = world.T, ox = tx * TILE / s, oy = ty * TILE / s, span = TILE / s;
   g.scale(dpr, dpr); g.fillStyle = INK.paper; g.fillRect(0, 0, TILE, TILE); g.lineCap = g.lineJoin = 'round';
   if (ox > WW || oy > WH || ox + span < 0 || oy + span < 0) { g.fillStyle = INK.sea; g.fillRect(0, 0, TILE, TILE); return c; }
   const X = x => (x - ox) * s, Y = y => (y - oy) * s;
+  const wash = INK.ground && washFor(world), spread = c => { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'; g.drawImage(c, X(0), Y(0), WW * s, WH * s); };
 
   // --- shoreline field on a 4px lattice with a margin for the ripple lines
   const Q = 4, M = 7, n = TILE / Q + 1 + M * 2, F = new Float32Array(n * n); let anyW = false, anyL = false;
@@ -23,6 +67,15 @@ function renderTile(world, z, tx, ty, dpr) {
     }
   };
   const linesOf = (A, lev) => { const p = new Path2D(); iso(A, lev, null, (a, b) => { p.moveTo(a[0], a[1]); p.lineTo(b[0], b[1]); }); return p; };
+
+  if (wash && anyL) spread(wash.land);
+  // --- woods: a toned patch with a drawn edge, so they read as woods at any zoom
+  if (anyL) {
+    const W = new Float32Array(n * n); let any = false;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = .5 - woodAt(T, ox + (i - M) * Q / s, oy + (j - M) * Q / s); W[j * n + i] = v; if (v < 0) any = true; }
+    if (any) { const p = new Path2D(); iso(W, 0, p, null); g.fillStyle = INK.woods; g.globalAlpha = wash ? .6 : 1; g.fill(p); g.globalAlpha = wash ? .5 : .4; g.strokeStyle = INK.ink; g.lineWidth = s < 2 ? .7 : 1.1; if (s > 1.2) g.stroke(linesOf(W, 0)); g.globalAlpha = 1; }
+    if (s > 60) for (const q of world.towns) { const m = TOWN_KINDS[q.kind].r * 1.4; if (q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const o = getCity(world, q).outline; if (!o) continue; g.beginPath(); o.forEach((p, i) => i ? g.lineTo(X(q.x + p[0]), Y(q.y + p[1])) : g.moveTo(X(q.x + p[0]), Y(q.y + p[1]))); g.closePath(); g.fillStyle = INK.street || INK.paper; g.fill(); }
+  }
 
   // --- contour lines take over from mountain drawings when very close
   if (s > 45 && anyL) {
@@ -49,8 +102,8 @@ function renderTile(world, z, tx, ty, dpr) {
   // --- sea, ripples, coast
   if (anyW) {
     const sea = new Path2D(), D = new Float32Array(n * n).fill(1e3); g.fillStyle = INK.sea;
-    if (!anyL) g.fillRect(0, 0, TILE, TILE); else {
-      iso(F, 0, sea, null); g.fill(sea);
+    if (!anyL) { if (wash) spread(wash.sea); else g.fillRect(0, 0, TILE, TILE); } else {
+      iso(F, 0, sea, null); g.fill(sea); if (wash) { g.save(); g.clip(sea); spread(wash.sea); g.restore(); }
       for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const q = j * n + i, v = F[q]; if (v >= 0) { D[q] = -2; continue; } for (const o of [1, -1, n, -n]) if (F[q + o] >= 0) D[q] = Math.min(D[q], Q * v / (v - F[q + o])); }
       for (let q = n + 1; q < n * n - n - 1; q++) if (D[q] > 0) D[q] = Math.min(D[q], Math.max(0, D[q - 1]) + Q, Math.max(0, D[q - n]) + Q, Math.max(0, D[q - n - 1]) + Q * 1.41, Math.max(0, D[q - n + 1]) + Q * 1.41);
       for (let q = n * n - n - 2; q > n; q--) if (D[q] > 0) D[q] = Math.min(D[q], Math.max(0, D[q + 1]) + Q, Math.max(0, D[q + n]) + Q, Math.max(0, D[q + n + 1]) + Q * 1.41, Math.max(0, D[q + n - 1]) + Q * 1.41);
@@ -81,21 +134,26 @@ function renderTile(world, z, tx, ty, dpr) {
     scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
     const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || p > .62 || !land(x, y, .006) || built(x, y)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
-  const tg = Math.max(11.5, .02 * s), tz = clamp(tg * 1.22, 13, 130);
-  scatter(tg, tz * 1.4, (tg > 11.5 ? T.seed : tseed) + 70, (x, y, p, h) => {
-    const i = fuzzy(x, y, h), b = T.biome[i], r = T.relief[cellAt(x, y)]; if (T.water[i]) return; let k = null, sz = tz;
-    const trees = (TREE_GLYPHS[theme] || {})[b], v = h >>> 5;
-    if (r === 2 && s < 70 && p > .1) return; const thin = r ? .55 : 1;
-    if (b === B.FOREST) { if (p < .66 * thin) k = trees ? trees[v % trees.length] : v % 5 ? 'leafy' : 'conifer'; }
-    else if (b === B.TAIGA) { if (p < .6 * thin) k = 'conifer'; } else if (b === B.JUNGLE) { if (p < .78 * thin) k = v % 5 < 2 ? 'palm' : 'leafy'; }
-    else if (b === B.GRASS) { if (p < .022) k = 'leafy'; else if (p < .09) { k = 'tuft'; sz *= .7; } } else if (b === B.SAVANNA) { if (p < .05) k = v % 3 ? 'leafy' : 'palm'; else if (p < .16) { k = 'tuft'; sz *= .75; } }
-    else if (b === B.DESERT) { if (p < .085) { k = 'dune'; sz *= 1.5; } else if (p < .1) k = 'cactus'; } else if (b === B.SWAMP) { if (p < .24) k = 'reed'; else if (p < .33) k = v % 2 ? 'dead' : 'leafy'; }
-    else if (b === B.TUNDRA) { if (p < .06) { k = 'tuft'; sz *= .7; } else if (p < .075) k = 'rock'; } else if (b === B.SNOW) { if (p < .08) { k = 'drift'; sz *= 1.2; } else if (p < .09) k = 'ice'; }
-    else if (b === B.SPECIAL) { if (p < .36) { k = SPECIAL_GLYPHS[theme][v % 3]; if (p < .02) k = SPECIAL_GLYPHS[theme].at(-1); sz *= 1.12; } }
-    if (!k && r === 2 && s >= 70 && p > .95) k = 'rock';
-    if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) return; if (T.riverGap(x, y, bankW) < 5 / s) return;
+  const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * 1.4 / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
+  for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {
+    const q = plantIn(T.seed + 70, step, I, J) || [(I + .5) * gap, (J + .5) * gap, hash01(T.seed + 69, I, J), hash3(T.seed + 68, I, J)], [x, y, p, h] = q; if (x < 0 || y < 0 || x >= WW || y >= WH) continue;
+    const c = cellAt(x, y), i = fuzzy(x, y, h), r = T.relief[c]; let b = T.biome[i]; if (T.water[i]) b = T.biome[c]; if (b < 2) continue; let k = null, sz = tz; const v = h >>> 5;
+    const wood = woodAt(T, x, y);
+    if (wood > .53) {
+      if (!isWood(b)) b = isWood(T.biome[c]) ? T.biome[c] : T.temp[c] < .44 ? B.TAIGA : B.FOREST; const trees = (TREE_GLYPHS[theme] || {})[b];
+      if (p < (b === B.JUNGLE ? .95 : .86) * (r ? .75 : 1)) k = b === B.TAIGA ? 'conifer' : b === B.JUNGLE ? (v % 5 < 2 ? 'palm' : 'leafy') : trees ? trees[v % trees.length] : v % 6 ? 'leafy' : 'conifer';
+    } else if (r === 2 && s < 70) continue;
+    else if (b === B.DESERT) { if (p < .09 * roomy) { k = 'dune'; sz *= 1.4; } else if (p < .42) { k = 'sand'; sz *= .8; } else if (p < .44) k = 'cactus'; }
+    else if (b === B.SWAMP) { if (p < .2 * roomy) k = 'reed'; else if (p < .5) { k = 'marsh'; sz *= .9; } else if (p < .55) k = 'dead'; }
+    else if (b === B.SAVANNA) { if (p < .03 * roomy) k = v % 3 ? 'leafy' : 'palm'; else if (p < .2 * roomy) { k = 'tuft'; sz *= .8; } }
+    else if (b === B.TUNDRA) { if (p < .06 * roomy) { k = 'tuft'; sz *= .6; } else if (p < .1 * roomy) { k = 'rock'; sz *= .6; } }
+    else if (b === B.SNOW) { if (p < .1 * roomy) { k = 'drift'; sz *= 1.2; } else if (p < .11 * roomy) k = 'ice'; }
+    else if (b === B.SPECIAL) { if (p < .4) { k = SPECIAL_GLYPHS[theme][v % 3]; if (p < .02) k = SPECIAL_GLYPHS[theme].at(-1); sz *= 1.12; } }
+    else if (p < .008 * roomy) k = 'leafy'; else if (p < .1 * roomy) { k = 'tuft'; sz *= .6; }   // open grass
+    if (!k && r === 2 && p > .95) k = 'rock';
+    if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) continue; if (T.riverGap(x, y, bankW) < 5 / s) continue;
     list.push([y, k, v % 4, sz * (.85 + (h >>> 24) / 255 * .3), x, 1]);
-  });
+  }
   list.sort((a, b) => a[0] - b[0]); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; stamp(g, glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
 
   // --- borders, roads, towns
@@ -135,7 +193,7 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
   const vis = (m, r) => { const x = cx + m[0] * s, y = cy + m[1] * s; return x > -r && y > -r && x < TILE + r && y < TILE + r; };
   const ruined = poi.ruined, theme = world.doc.params.theme; g.save(); g.lineJoin = 'round'; g.strokeStyle = INK.ink;
   // fields
-  for (const f of C.farms) { const m = polyMid(f.p); if (!vis(m, .6 * s)) continue; poly(f.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = s > 120 ? 1.2 : .8; g.globalAlpha = .75; g.stroke(); if (f.t && s > 34 && !ruined) { g.save(); g.clip(); g.globalAlpha = .42; g.lineWidth = .9; const st = Math.max(5, .011 * s), L2 = .42 * s * Math.max(1, C.R), ca = Math.cos(f.a), sa = Math.sin(f.a), mx = cx + m[0] * s, my = cy + m[1] * s; if (f.t === 2) g.setLineDash([2, 4]); g.beginPath(); const lim = Math.min(L2, 2600); for (let o = -lim; o < lim; o += st) { const px = mx - sa * o, py = my + ca * o; if (Math.abs((TILE / 2 - px) * -sa + (TILE / 2 - py) * ca) > TILE) continue; g.moveTo(px - ca * lim, py - sa * lim); g.lineTo(px + ca * lim, py + sa * lim); } g.stroke(); g.setLineDash([]); g.restore(); } g.globalAlpha = 1; }
+  for (const f of C.farms) { const m = polyMid(f.p); if (!vis(m, .6 * s)) continue; poly(f.p); g.fillStyle = INK.farm ? INK.farm[Math.floor(hash01(21, Math.round(m[0] * 999), Math.round(m[1] * 999)) * INK.farm.length)] : INK.paper; g.fill(); g.lineWidth = s > 120 ? 1.2 : .8; g.globalAlpha = .75; g.stroke(); if (f.t && s > 34 && !ruined) { g.save(); g.clip(); g.globalAlpha = .42; g.lineWidth = .9; const st = Math.max(5, .011 * s), L2 = .42 * s * Math.max(1, C.R), ca = Math.cos(f.a), sa = Math.sin(f.a), mx = cx + m[0] * s, my = cy + m[1] * s; if (f.t === 2) g.setLineDash([2, 4]); g.beginPath(); const lim = Math.min(L2, 2600); for (let o = -lim; o < lim; o += st) { const px = mx - sa * o, py = my + ca * o; if (Math.abs((TILE / 2 - px) * -sa + (TILE / 2 - py) * ca) > TILE) continue; g.moveTo(px - ca * lim, py - sa * lim); g.lineTo(px + ca * lim, py + sa * lim); } g.stroke(); g.setLineDash([]); g.restore(); } g.globalAlpha = 1; }
   // approach roads
   const ways = C.walled ? C.approach : C.approach.concat(C.mains.map(m => ({ pts: m, k: 'trail' })));
   for (const pass of [0, 1]) for (const a of ways) { g.lineCap = pass ? 'round' : 'butt'; const w = Math.max(a.k === 'road' ? 4.6 : 3.2, (a.k === 'road' ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; g.beginPath(); a.pts.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); }
@@ -154,11 +212,11 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
     if (ruined && b.t < .4) { if (s > 200) { g.globalAlpha = .5; g.setLineDash([3, 4]); poly(b.p); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; } continue; }
     if (far) { b.p.forEach((q, i) => i ? batch.lineTo(cx + q[0] * s, cy + q[1] * s) : batch.moveTo(cx + q[0] * s, cy + q[1] * s)); batch.closePath(); continue; }
     if (s > 420) { const o = .0022 * s; g.fillStyle = INK.ink; g.beginPath(); b.p.forEach((q, i) => i ? g.lineTo(cx + q[0] * s + o, cy + q[1] * s + o) : g.moveTo(cx + q[0] * s + o, cy + q[1] * s + o)); g.closePath(); g.globalAlpha = .85; g.fill(); g.globalAlpha = 1; }
-    poly(b.p); g.fillStyle = b.shop ? INK.sea : INK.paper; g.fill(); g.lineWidth = clamp(s / (b.shop ? 300 : 420), .7, 3); g.stroke(); if (ruined) { g.lineWidth *= .7; g.beginPath(); g.moveTo(cx + b.p[0][0] * s, cy + b.p[0][1] * s); g.lineTo(cx + b.m[0] * s, cy + b.m[1] * s); g.lineTo(cx + b.p[2][0] * s, cy + b.p[2][1] * s); g.stroke(); continue; }
+    poly(b.p); g.fillStyle = b.shop ? INK.shop || INK.sea : INK.roofs ? INK.roofs[Math.floor(hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * INK.roofs.length)] : INK.paper; g.fill(); g.lineWidth = clamp(s / (b.shop ? 300 : 420), .7, 3); g.stroke(); if (ruined) { g.lineWidth *= .7; g.beginPath(); g.moveTo(cx + b.p[0][0] * s, cy + b.p[0][1] * s); g.lineTo(cx + b.m[0] * s, cy + b.m[1] * s); g.lineTo(cx + b.p[2][0] * s, cy + b.p[2][1] * s); g.stroke(); continue; }
     roof(b);
     if (b.deco && s > 500) { const k = { steam: 'stack', magi: 'shard', norse: null, dark: null }[theme]; if (k) stamp(g, glyph(k, 1, clamp(.018 * s, 10, 70), dpr), cx + b.m[0] * s, cy + (b.m[1] + .004) * s); }
   }
-  if (far) { g.fillStyle = INK.ink; g.globalAlpha = ruined ? .45 : .88; g.fill(batch); g.globalAlpha = 1; }
+  if (far) { g.fillStyle = INK.roofs ? INK.roofs[0] : INK.ink; g.globalAlpha = ruined ? .45 : INK.roofs ? 1 : .88; g.fill(batch); if (INK.roofs && s > 110) { g.lineWidth = .6; g.stroke(batch); } g.globalAlpha = 1; }
   // temple, castle, square
   if (C.temple && vis(C.temple.m, .3 * s)) { poly(C.temple.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 160, 1.4, 4); g.stroke(); if (s > 200) { const q = C.temple.p, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], l = (a, b) => { g.moveTo(cx + a[0] * s, cy + a[1] * s); g.lineTo(cx + b[0] * s, cy + b[1] * s); }; g.lineWidth = 1.2; g.beginPath(); l(mid(q[0], q[1]), mid(q[6], q[7])); l(mid(q[3], q[4]), mid(q[9], q[10])); g.stroke(); } }
   if (C.castle && vis(C.castle.m, .5 * s)) {
@@ -217,7 +275,8 @@ class MapView {
   bind() {
     const c = this.c, pts = new Map(); let moved = 0, last = null, pinch = 0;
     const pos = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    c.addEventListener('pointerdown', e => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; last = pos(e); this.vel = null; this.anim = null; this.zoomTo = null; pinch = 0; });
+    c.addEventListener('contextmenu', e => { if (!this.on.menu) return; e.preventDefault(); pts.clear(); c.classList.remove('drag'); this.vel = null; const p = pos(e), w = this.toWorld(p[0], p[1]); this.on.menu(w[0], w[1], e.clientX, e.clientY); });
+    c.addEventListener('pointerdown', e => { if (e.button) return; c.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; last = pos(e); this.vel = null; this.anim = null; this.zoomTo = null; pinch = 0; });
     c.addEventListener('pointermove', e => {
       const p = pos(e); if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; return; } pts.set(e.pointerId, p);
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); this.x = w[0] - (m[0] - this.w / 2) / this.s; this.y = w[1] - (m[1] - this.h / 2) / this.s; } pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
@@ -231,6 +290,7 @@ class MapView {
   }
   hitAt(p) { for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (p[0] >= h.b[0] && p[0] <= h.b[2] && p[1] >= h.b[1] && p[1] <= h.b[3]) return h; } return null; }
   click(p) { const w = this.toWorld(p[0], p[1]); if (this.mode) { this.on.place && this.on.place(w[0], w[1]); return; } const h = this.hitAt(p) || this.houseAt(w); this.on.pick && this.on.pick(h); }
+  buildingAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; for (const b of getCity(this.world, q).buildings) if (inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, b }; } return null; }
   houseAt(w) { if (this.s < 260) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const b of C.buildings) if (b.shop && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, shop: b.shop }; } return null; }
 
   loop(now) {

@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Realmwright</title>
 <style id="app-css">:root { --ink: #141414; --paper: #fff; --shade: #efefee; --mute: #5c5c5c; --serif: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
-[data-ink=parchment] { --ink: #2a1d10; --paper: #fbf3e0; --shade: #efe2c4; --mute: #6b573a; }
-[data-ink=night] { --ink: #eceae4; --paper: #23262a; --shade: #32363b; --mute: #b0b3b5; color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { font: 16px/1.45 var(--serif); color: var(--ink); background: var(--paper); overflow: hidden; }
@@ -141,6 +139,11 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 @media (max-width: 1100px) { #dun header .btn[title] span { display: none; } }
 .clocks { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-weight: 600; } .clocks span { display: flex; gap: 3px; }
 #dun header .clocks { margin: 0; font-size: 0; }
+#colors { width: 268px; max-height: calc(100vh - 90px); overflow-y: auto; } #colors fieldset:first-child { border-top: 0; margin: 0; padding: 0; } #colors label span { flex: 1; } #colors label { cursor: pointer; }
+#colors i { display: flex; border: 1.5px solid var(--ink); border-radius: 5px; overflow: hidden; } #colors i b { width: 13px; height: 17px; }
+#menu { position: fixed; right: auto; bottom: auto; width: 262px; gap: 2px; padding: 10px; z-index: 8; } #menu b { padding: 2px 8px 6px; } #menu hr { border: 0; border-top: 1.5px solid var(--ink); margin: 6px 0; width: 100%; }
+#menu button { display: flex; gap: 10px; align-items: center; min-height: 34px; padding: 4px 8px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } #menu button:hover, #menu button:focus-visible { background: var(--shade); }
+#menu { max-height: min(540px, calc(100vh - 16px)); overflow-y: auto; align-content: start; }
 </style>
 </head>
 <body>
@@ -814,6 +817,7 @@ function nationName(theme, r, used) {
 }
 function placeName(theme, kind, r, used) {
   const t = THEMES[theme], label = kindLabel(theme, kind).replace(/^Old /, '');
+  if (isRoad(kind)) return `${label} at ${r.pick(ROAD_SPOTS)}`;
   for (let k = 0; ; k++) {
     const who = person(theme, r);
     const n = r.pick([
@@ -888,6 +892,7 @@ const PLACE_DESC = {
   custom: 'A place of note.'
 };
 function placeFacts(world, poi) {
+  if (isRoad(poi.kind)) return roadFacts(world, poi, nearestTown(world.doc, poi.x, poi.y, poi.id));
   const r = makeRng(poi.seed + 11), theme = world.doc.params.theme;
   const near = nearestTown(world.doc, poi.x, poi.y, poi.id), who = person(theme, r);
   const rumours = [
@@ -1407,7 +1412,7 @@ function genCity(world, poi) {
     }
   }
   // shops take the buildings nearest the main streets
-  const shops = townShops(world.doc, poi), score = b => { let d = 1e9; for (const l of C.mains) for (let k = 1; k < l.length; k++) d = Math.min(d, segDist(b.m[0], b.m[1], l[k - 1][0], l[k - 1][1], l[k][0], l[k][1])); return d + dist(0, 0, b.m[0], b.m[1]) * .05; };
+  const all = townShops(world.doc, poi), shops = all.filter(s => !s.spot), score = b => { let d = 1e9; for (const l of C.mains) for (let k = 1; k < l.length; k++) d = Math.min(d, segDist(b.m[0], b.m[1], l[k - 1][0], l[k - 1][1], l[k][0], l[k][1])); return d + dist(0, 0, b.m[0], b.m[1]) * .05; };
   const front = C.buildings.filter(b => !b.far).map(b => ({ b, s: score(b) })).sort((a, b) => a.s - b.s).slice(0, Math.max(60, shops.length * 5)).map(x => x.b);
   r.shuffle(front); const gapMin = R * .09, taken = [];
   for (const s of shops) {
@@ -1415,7 +1420,9 @@ function genCity(world, poi) {
     if (k < 0) { s.at = [r.range(-.4, .4) * R, r.range(-.4, .4) * R]; continue; }
     front[k].shop = s; taken.push(front[k]); s.at = front[k].m;
   }
-  C.shops = shops;
+  // shops the storyteller put in a particular building, last so that nobody else has to move
+  for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop) { const d = dist(q.m[0], q.m[1], s.spot[0], s.spot[1]); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
+  C.shops = all;
   for (const b of C.buildings) { b.t = r(); if (!b.shop && b.t < .035 && !village) b.deco = 1; }
   return C;
 }
@@ -1587,10 +1594,13 @@ function layTower(D, r, level) {
 function layField(D, r) {
   [D.w, D.h] = bySize(D, [30, 22], [40, 28], [56, 38]); D.cell = new Uint8Array(D.w * D.h).fill(1); D.field = true; const cx = D.w / 2, cy = D.h / 2, sx = v => Math.round(v * D.w / 40), sy = v => Math.round(v * D.h / 28);
   if (D.kind === 'wreck') { const sea = r.range(.3, .5); for (let x = 0; x < D.w; x++) { const e = Math.round(D.h * (1 - sea * .7) + Math.sin(x / 6 + r() * .2) * 2); for (let y = e; y < D.h; y++) S(D, x, y, 3); } D.ship = { x: cx, y: cy + 1, a: r.range(-.4, .4) }; }
-  else if (r.chance(.6)) { let y = r.int(4, D.h - 5); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, D.h - 5); } }
+  else if (isRoad(D.kind)) {
+    D.road = r() * 6.283; if (D.kind === 'bridge') { let x = cx - 2; for (let y = 0; y < D.h; y++) { for (let k = 0; k < 4; k++) S(D, Math.round(x) + k, y, 3); if (Math.abs(y - cy) > 4) x = clamp(x + r.int(-1, 1), cx - 5, cx + 2); else x = cx - 2; } }
+    dressRoad(D, r);
+  } else if (r.chance(.6)) { let y = r.int(4, D.h - 5); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, D.h - 5); } }
   if (D.kind === 'stones' || D.kind === 'portal') { const n = r.int(7, 11); for (let k = 0; k < n; k++) { const a = k / n * 6.283; D.items.push({ t: 'menhir', x: Math.round(cx + Math.cos(a) * 5.5), y: Math.round(cy + Math.sin(a) * 5.5) }); } D.items.push({ t: D.kind === 'portal' ? 'gateway' : 'altar', x: cx, y: cy }); }
   if (D.kind === 'camp') { D.items.push({ t: 'fire', x: cx, y: cy }); const n = r.int(4, 6); for (let k = 0; k < n; k++) { const a = k / n * 6.283 + r() * .3; D.items.push({ t: 'tent', x: Math.round(cx + Math.cos(a) * 6), y: Math.round(cy + Math.sin(a) * 5), big: k === 0 }); } }
-  for (let k = 0; k < bySize(D, 34, 60, 115); k++) { const x = r.int(0, D.w - 1), y = r.int(0, D.h - 1); if (dist(x, y, cx, cy) > 8 && G(D, x, y) === 1 && !near(D, x, y, 1.6)) D.items.push({ t: r.chance(.8) ? 'tree' : 'rubble', x, y }); }
+  for (let k = 0; k < bySize(D, 34, 60, 115); k++) { const x = r.int(0, D.w - 1), y = r.int(0, D.h - 1); if ((D.road == null ? dist(x, y, cx, cy) > 8 : Math.abs(y + .5 - roadY(D, x)) > (D.kind === 'ambush' ? 3.2 : 4.5) && dist(x, y, cx, cy) > 5) && G(D, x, y) === 1 && !near(D, x, y, 1.6)) D.items.push({ t: r.chance(.8) ? 'tree' : 'rubble', x, y }); }
   const pts = [[sx(5), cy], [cx, cy], [sx(r.int(26, 34)), sy(r.int(4, 8))], [sx(r.int(28, 35)), sy(r.int(18, 23))], [sx(13), sy(5)], [sx(13), sy(23)]].slice(0, r.int(...bySize(D, [2, 3], [3, 4], [5, 6])));
   D.rooms = pts.map(p => ({ cx: p[0] + .5, cy: p[1] + 2, cells: [] })); for (let y = 1; y < D.h - 1; y++) for (let x = 1; x < D.w - 1; x++) { const o = D.rooms.find(q => dist(q.cx, q.cy, x, y) < 5.5); if (o && G(D, x, y) === 1) o.cells.push([x, y]); }
   // the centre is where the trouble is
@@ -1618,25 +1628,27 @@ const MORE_AREAS = L('Old path|Thicket|Rocky rise|Quiet corner');
 function stock(D, doc, poi, r, kind) {
   const theme = doc.params.theme, t = THEMES[theme], party = doc.party || { level: 3, size: 4 }, hab = D.layout === 'cave' ? 'c' : D.layout === 'field' ? 'w' : 'u';
   // names and places come from the seed; only the numbers follow the party's level
-  const field = D.layout === 'field', names = r.shuffle((ROOM_KINDS[field ? 'field' : kind] || ROOM_KINDS.dungeon).slice()).filter(n => field ? !/Approach|Centre/.test(n) : !(D.cave && /pool|flooded/i.test(n))), sights = r.shuffle((field ? FIELD_SIGHTS : ROOM_SIGHTS).slice()), prizes = { a: r.shuffle(TREASURE.slice()), b: r.shuffle(BOSS_TREASURE.slice()) };
+  const field = D.layout === 'field', names = r.shuffle((ROAD[kind] ? ROAD_AREAS : ROOM_KINDS[field ? 'field' : kind] || ROOM_KINDS.dungeon).slice()).filter(n => field ? !/Approach|Centre/.test(n) : !(D.cave && /pool|flooded/i.test(n))), sights = r.shuffle((ROAD[kind] ? ROAD_SIGHTS : field ? FIELD_SIGHTS : ROOM_SIGHTS).slice()), prizes = { a: r.shuffle(TREASURE.slice()), b: r.shuffle(BOSS_TREASURE.slice()) };
   if (D.rooms.length > names.length && D.size === 'large') names.push(...r.shuffle((field ? MORE_AREAS : MORE_ROOMS).slice()));
-  const pool = t.mon.filter(m => m.h.includes(hab)), tier = clamp(Math.ceil(party.level / 4), 1, 5), last = D.level === D.depth - 1 || D.layout === 'field';
+  const road = ROAD[kind], wild = t.mon.filter(m => m.h.includes(hab)), folk = road && FOLK[kind] ? wild.filter(m => FOLK[kind].test(m.n)) : [], pool = folk.length ? folk : wild, tier = clamp(Math.ceil(party.level / 4), 1, 5), last = D.level === D.depth - 1 || D.layout === 'field';
   const gold = () => Math.round(r.range(8, 30) * (1 + party.level * 1.4)) , monster = (tt, roll) => { for (let d = 0; d < 5; d++) { let c = pool.filter(m => m.t === clamp(tt - d, 1, 5)); const own = FOLK[kind] ? c.filter(m => FOLK[kind].test(m.n)) : []; if (own.length) c = own; if (c.length) return c[Math.floor(roll * c.length)]; } return pool[0]; };
   const loot = (list, k) => list[k % list.length].replace('{g}', gold()).replace('{G}', Math.round(gold() * 14 / 10) * 10).replace('{c}', t.coin);
   const spot = o => { for (let k = 0; k < 30; k++) { const c = r.pick(o.cells); if (c && !near(D, c[0], c[1], 1) && dist(c[0] + .5, c[1] + .5, o.cx, o.cy) > 1.2 && G(D, c[0], c[1])) return c; } return o.cells[0] || [Math.floor(o.cx), Math.floor(o.cy)]; };
   D.rooms.forEach((o, k) => {
     o.n = k + 1; const boss = k === D.rooms.length - 1 && last; o.boss = boss;
-    o.name = boss && D.layout !== 'field' ? r.pick(['The inner sanctum', 'The last chamber', 'The seat of power', 'The bottom of it all']) : k === 0 && D.level === 0 && D.layout !== 'field' ? 'Entrance' : field ? (k === 0 ? 'Approach' : boss ? 'Centre' : names[k % names.length]) : o.wet ? (kind === 'mine' ? 'Flooded shaft' : 'Underground pool') : names[k % names.length];
+    o.name = boss && D.layout !== 'field' ? r.pick(['The inner sanctum', 'The last chamber', 'The seat of power', 'The bottom of it all']) : k === 0 && D.level === 0 && D.layout !== 'field' ? 'Entrance' : field ? (k === 0 ? (road ? 'The road in' : 'Approach') : boss ? (road ? road.centre : 'Centre') : names[k % names.length]) : o.wet ? (kind === 'mine' ? 'Flooded shaft' : 'Underground pool') : names[k % names.length];
     if (/Flooded room|Pool of visions/.test(o.name)) o.cells.forEach(c => { if (!o.w || dist(c[0] + .5, c[1] + .5, o.cx, o.cy) < Math.min(o.w, o.h) * .42) S(D, c[0], c[1], 3); });
     o.sight = sights[k % sights.length]; o.foes = [];
     const roll = r(), r1 = r(), r2 = r(), trapRoll = r(), lootRoll = r(), trap = r.pick(field ? FIELD_TRAPS : TRAPS), dc = 10 + r.int(0, 3) + Math.floor(party.level / 4);
-    if (boss) { const m = monster(Math.min(5, tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: 1 }); if (g !== m) o.foes.push({ n: g.n, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = 'Deadly'; }
-    else if (roll < .55 * D.busy && !(k === 0 && roll > .25 * D.busy)) {
+    if (road && !road.fight && boss) o.npc = roadNpc(kind, theme, r);
+    else if (road && road.fight === 'gang' && boss) { const m = monster(tier, r1); o.foes.push({ n: m.n + ' leader', c: 1, lead: 1 }, { n: m.n, c: Math.max(2, Math.round(party.size * (.7 + r2 * .5))) }); o.threat = 'Hard'; }
+    else if (boss) { const m = monster(Math.min(5, road ? tier : tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: 1 }); if (g !== m) o.foes.push({ n: g.n, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = road ? 'Hard' : 'Deadly'; }
+    else if (roll < .55 * D.busy * (road && !road.fight ? .4 : 1) && !(k === 0 && roll > .25 * D.busy)) {
       const tt = clamp(tier + (r2 < .3 ? -1 : 0), 1, 5), m = monster(tt, r1), step = (party.level - (m.t - 1) * 4) / 4, n = clamp(Math.round(party.size * (.35 + .6 * step) * (.7 + r2 * .6)), 1, 8);
       o.foes.push({ n: m.n, c: n }); const load = n / party.size / (.35 + .6 * step); o.threat = load > 1.1 ? 'Hard' : load > .75 ? 'Fair' : 'Easy';
     }
-    if (trapRoll < Math.min(.6, .2 * D.busy) && k) { const c = spot(o); o.trap = `${trap} (notice ${dc}, avoid ${dc + 1})`; D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
-    if (boss || lootRoll < .42) { const c = spot(o); o.loot = loot(boss ? prizes.b : prizes.a, k + D.level * 3); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); } else loot(prizes.a, k);
+    if (trapRoll < Math.min(.6, .2 * D.busy) && k && (!road || road.fight === 'gang')) { const c = spot(o); o.trap = `${trap} (notice ${dc}, avoid ${dc + 1})`; D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
+    if (boss || lootRoll < .42) { const c = spot(o); o.loot = loot(boss && !road ? prizes.b : prizes.a, k + D.level * 3); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); } else loot(prizes.a, k);
     if (o.foes.length) { const c = spot(o); o.mark = c; }
   });
 }
@@ -1656,7 +1668,7 @@ function placeClocks(doc, poi) {
     let min = 0, depth = 1;
     for (let l = 0; l < depth; l++) {
       const D = genDungeon(doc, poi, l); depth = D.depth;
-      for (const o of D.rooms) min += 5 + (o.foes.length ? (o.boss ? 45 : 25) : 0) + (o.trap ? 10 : 0);
+      for (const o of D.rooms) min += 5 + (o.foes.length ? (o.boss ? 45 : 25) : o.npc ? 20 : 0) + (o.trap ? 10 : 0);
     }
     lengthCache.set(key, min <= 75 ? 1 : min <= 150 ? 2 : min <= 270 ? 3 : min <= 480 ? 4 : 5);
   }
@@ -1687,20 +1699,112 @@ function planLayout(doc, poi, want) {
   return best;
 }
 
+// ---------- things that happen on the road ----------
+// Each kind is a small outdoor map with a road through it. fight: 'gang' or 'beast' puts the
+// danger at the centre; the others have someone to talk to there instead.
+const ROAD = {
+  ambush: {
+    label: 'Ambush', fight: 'gang', icon: 'M4 20L18 6 M14 4l6 0 0 6 M4 14l6 6 M20 20L14 14 M4 4l5 5', set: 'rubble|crate|rubble', centre: 'The ambush',
+    desc: 'A tree lies across the road. The cuts on its trunk are fresh, and the birds have stopped singing.|A lone figure waves for help beside the road. The bushes behind them are holding their breath.|The road narrows between two banks here, and somebody has been waiting a while: there are apple cores everywhere.',
+    twist: 'They were paid to stop one particular traveler, and the party fits the description.|Their leader is a deserter who would take a pardon over a purse.|They have not eaten in days and will run once two of them fall.|One of them is a captive, forced to play the bait.',
+    ways: 'Spot the fresh cuts or the missing birdsong, and the party chooses where the fight starts.|They want goods, not graves. A bold bluff or a fair bribe can end it.|If they flee, their trail leads to a camp and what they took from the last travelers.'
+  },
+  toll: {
+    label: 'Toll Blockade', fight: 'gang', icon: 'M3 8h18v4H3z M5 12v9 M19 12v9 M7 8l3 4 M12 8l3 4 M12 3v5', set: 'crate|barrel|brazier', centre: 'The barrier',
+    desc: 'A pole bars the road. The people beside it wear matching sashes that were curtains until recently.|A painted board lists the prices: per head, per hoof, and per question.|Three carts wait at a barrier while a clerk counts coins very, very slowly.',
+    twist: 'The toll is real, and the papers are in order. The money is not going where the papers say.|The real toll keepers are tied up in the ditch.|They are looking for somebody, and the toll is only an excuse to see every face.|Their captain owes a debt due tonight and has begun to panic.',
+    ways: 'Paying works, but they will ask for more on the way back.|Good papers, a famous name or a confident lie gets the pole lifted.|The other travelers are angry too, and will join in if someone goes first.'
+  },
+  beast: {
+    label: 'Monster Attack', fight: 'beast', icon: 'M4 4c1 7 2 12 5 16 M10 3c0 7 1 12 3 17 M17 4c-1 6-1 11 0 16', set: 'bones|rubble|crate', centre: 'The wreck of the cart',
+    desc: 'A cart lies on its side with one wheel still turning. Something large is eating the horse.|Screams come from around the bend, then stop.|Deep claw marks cross the road, and the mud in them has not yet settled.',
+    twist: 'It is guarding young in the ditch and will not chase anyone far.|It has been driven from its home by something worse.|It wears a broken collar. Someone will want it back.|A survivor is hiding under the cart and cannot keep quiet much longer.',
+    ways: 'Food, fire or noise can drive it off without a fight.|The survivor knows the area and will owe the party a favour.|Tracks lead back to a lair, with the remains of other carts.'
+  },
+  wagon: {
+    label: 'Broken-down Wagon', icon: 'M2 8h16v7H2z M18 11h4 M6 15a3 3 0 1 0 .1 0z M15 15a3 3 0 1 0 .1 0z M6 8V5 M14 8V5', set: 'crate|barrel|crate', centre: 'The stuck wagon',
+    desc: 'A wagon sits axle-deep in the mud, and its owner is arguing with the mule.|One wheel has rolled into the ditch, and the rest of the wagon would like to follow it.|A family waits beside a broken cart with everything they own piled on the grass.',
+    twist: 'Something in the cargo is knocking, politely, to be let out.|The axle was sawn through. Whoever did it is not far behind.|The owner is running from a marriage, a debt, or both.|The cargo belongs to someone the party knows.',
+    ways: 'Strong backs or a clever lever get it moving again in an hour.|The owner offers a lift, a discount or gossip about the road ahead.|Looking under the canvas raises more questions than it answers.'
+  },
+  caravan: {
+    label: 'Merchant Caravan', icon: 'M2 17V9c2-4 8-4 10 0v8z M13 17v-7c2-3 7-3 9 0v7z M6 17a2 2 0 1 0 .1 0z M17 17a2 2 0 1 0 .1 0z', set: 'crate|barrel|brazier', centre: 'The merchant\'s fire',
+    desc: 'Painted wagons are drawn up beside the road, and somebody is frying onions.|A line of wagons has stopped for the night, with bells on every harness and guards on every corner.|A trader calls out prices before the party is even close enough to hear them.',
+    twist: 'One of the guards is planning to rob it tonight.|The merchant is carrying a sealed letter and has begun to regret it.|The goods were stolen from the next town along the road.|They are one guard short, and nobody will say why.',
+    ways: 'Trade here: ordinary goods at fair prices, and one odd thing at a suspicious one.|They will pay for company as far as the next town.|An evening at the fire is worth two good rumors and a bad song.'
+  },
+  bridge: {
+    label: 'Washed-out Bridge', icon: 'M2 10c4-5 6-5 8-5 M22 10c-4-5-6-5-8-5 M2 10v5 M22 10v5 M6 7v5 M18 7v5 M2 20c3-3 5 2 8 0s5 2 12 0', set: 'rubble|crate|rubble', centre: 'The broken bridge',
+    desc: 'The bridge is gone, except for the sign saying that it is safe.|Brown water roars where the middle of the bridge used to be.|Half a bridge reaches out over the river, and a crowd has gathered to disapprove of it.',
+    twist: 'The supports were cut. Somebody wanted this road closed today.|Something living under the bridge is upset about its roof.|The ferryman downstream has doubled his price and looks very pleased.|A messenger is stranded on the far side, waving something urgent.',
+    ways: 'Ropes, rafts or magic get people across. Horses and carts are harder.|There is a ford a few hours away, on land that belongs to someone.|Helping to mend the bridge earns the thanks of every town on the road.'
+  },
+  stranger: {
+    label: 'Strange Traveler', icon: 'M12 3a3 3 0 1 0 .1 0z M7 21l2-11h6l2 11z M19 6v15', set: 'crate|rubble|rubble', centre: 'The stranger\'s fire',
+    desc: 'Someone sits by a small fire at the roadside with exactly enough cups for everyone.|A figure walks towards the party, backwards, and greets them without turning round.|A very old person is sweeping the road, and has plainly swept a great deal of it.',
+    twist: 'They have met the party before. The party has not met them yet.|They are gathering news for someone who means harm to the next town.|They are exactly what they appear to be, and find all the suspicion exhausting.|They have been dead for some time and would like to be told gently.',
+    ways: 'They trade in answers: one true thing for one true thing.|Kindness earns a small charm that matters later.|Anyone who follows them finds that the road is longer than it was.'
+  }
+};
+const ROAD_SPOTS = L('Crow Bend|the Old Milestone|Split Oak|the Low Ford|Widow\'s Rise|Three Stones|the Long Straight|Cutter\'s Hollow|the Leaning Sign|Halfway Hill');
+const ROAD_AREAS = L('Tree line|Roadside ditch|High bank|Old milestone|The road ahead|Trampled verge');
+const ROAD_SIGHTS = L('Wheel ruts are cut deep into the road here.|Fresh hoofprints leave the road and do not come back.|A milestone leans here. Someone has scratched out the distance.|The grass is pressed flat where people have been lying down.|Birds go quiet as you come close.|A boot stands upright with nobody near it.|There is a clear view of anyone coming.|A cooking fire here is still warm.');
+const AMBUSHERS = { dark: 'Bandit', high: 'Bandit', steam: 'Highway Gang', magi: 'Scavenger', pirate: 'Cutthroat', norse: 'Raider' };
+const isRoad = k => k in ROAD;
+for (const [k, d] of Object.entries(ROAD)) {
+  PLACE_KINDS[k] = { layout: 'field', icon: k }; FURNITURE[k] = L(d.set);
+  for (const id of Object.keys(THEMES)) THEMES[id].places[k] = k === 'ambush' ? `${AMBUSHERS[id]} ${d.label}` : d.label;
+}
+FOLK.ambush = FOLK.toll = FOLK.camp; FOLK.beast = /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|hound|beast|crocodile|constrictor|boar|panther|stalker|\broc\b|manticore|mammoth|ogre|linnorm/i;
+
+// where the road runs on the encounter map, as a height for each column
+const roadY = (D, x) => D.h / 2 + Math.sin(x / 8 + D.road) * 1.7 - Math.sin(D.w / 16 + D.road) * 1.7;
+function dressRoad(D, r) {
+  const cx = D.w / 2, cy = D.h / 2, put = (t, x, y, o) => D.items.push({ t, x: Math.round(x), y: Math.round(y), rot: 0, ...o }), on = x => roadY(D, x) - .5;
+  if (D.kind === 'ambush') { put('log', cx, on(cx), { big: 1 }); put('rubble', cx + 1, on(cx) - 4); put('rubble', cx - 2, on(cx) + 4); }
+  if (D.kind === 'toll') { put('log', cx, on(cx), { big: 1 }); put('tent', cx + 2, on(cx) - 5); put('fire', cx - 1, on(cx) - 4); put('wagon', cx - 6, on(cx - 6)); put('wagon', cx - 11, on(cx - 11)); }
+  if (D.kind === 'beast') { put('wagon', cx + 1, on(cx) + 1, { tip: 1 }); put('bones', cx - 2, on(cx)); put('crate', cx + 3, on(cx) + 3); put('crate', cx + 4, on(cx) - 2); }
+  if (D.kind === 'wagon') { put('wagon', cx, on(cx) + 1, { tip: .5 }); put('crate', cx - 3, on(cx) + 3); put('barrel', cx - 2, on(cx) + 4); put('crate', cx + 3, on(cx) - 3); }
+  if (D.kind === 'caravan') { put('fire', cx, on(cx) - 5); for (const d of [-7, 0, 7]) put('wagon', cx + d, on(cx + d)); put('tent', cx - 5, on(cx) - 6); put('tent', cx + 5, on(cx) - 6); }
+  if (D.kind === 'stranger') { put('fire', cx, on(cx) - 4); put('tent', cx + 4, on(cx) - 5); }
+  if (D.kind === 'bridge') { put('planks', cx - 3, on(cx - 3)); put('planks', cx + 3, on(cx + 3), { flip: 1 }); put('rubble', cx, on(cx) + 2); }
+}
+// the person at the heart of a meeting that is not a fight
+function roadNpc(kind, theme, r) {
+  const a = person(theme, r), want = { wagon: 'wants help with the wheel, and no questions about the cargo', caravan: 'wants to sell something before morning', bridge: 'wants to be on the other side by nightfall', stranger: 'wants company, and perhaps something else' }[kind];
+  return want ? `${a.name}, ${a.folk}, who ${want}` : '';
+}
+function roadFacts(world, poi, near) {
+  const d = ROAD[poi.kind], r = makeRng(poi.seed + 11 + (poi.reroll || 0) * 31);
+  return { desc: r.pick(L(d.desc)), twist: r.pick(L(d.twist)), ways: L(d.ways), hooks: [], near };
+}
+
 // ---------- art: every drawing is a few wobbly ink strokes ----------
 const INKS = {
-  white: { name: 'Ink on white', ink: '#141414', paper: '#ffffff', sea: '#e9eaea', soft: '#8b8b8b', river: '#e9eaea' },
-  parchment: { name: 'Parchment', ink: '#2a1d10', paper: '#f5ead0', sea: '#e3d3ac', soft: '#93805c', river: '#e3d3ac' },
-  night: { name: 'Chalk on slate', ink: '#eceae4', paper: '#23262a', sea: '#14161a', soft: '#83878c', river: '#14161a' }
+  white: { name: 'Ink on white', ink: '#141414', paper: '#ffffff', sea: '#e9eaea', soft: '#8b8b8b', river: '#e9eaea', woods: '#ededeb', ui: ['#ffffff', '#efefee', '#5c5c5c'] },
+  parchment: { name: 'Parchment', ink: '#2a1d10', paper: '#f5ead0', sea: '#e3d3ac', soft: '#93805c', river: '#e3d3ac', woods: '#e8d9b4', ui: ['#fbf3e0', '#efe2c4', '#6b573a'] },
+  night: { name: 'Chalk on slate', ink: '#eceae4', paper: '#23262a', sea: '#14161a', soft: '#83878c', river: '#14161a', woods: '#30353a', ui: ['#23262a', '#32363b', '#b0b3b5'], dark: true },
+  // Full color. ground lists: snow, tundra, pine forest, grassland, woodland, jungle, savanna, desert, swamp, strange land.
+  // rock colors hills then peaks; leaf colors round trees, pines, palms; ui is panel, hover and quiet text
+  storybook: { name: 'Storybook', ink: '#2b2620', paper: '#fffaf0', sea: '#8ec5d6', shallow: '#bfe3e3', river: '#8ec5d6', ground: L('#f7f7f2|#d9dcc4|#b4cda0|#cfe0a0|#b5d48f|#9fcb84|#e6d995|#f2dfa8|#b3c49a|#d9c3df'), rock: L('#dccb9c|#cbbfae'), leaf: L('#7fb069|#5f9a74|#8bbf5f'), street: '#efe3c8', farm: L('#f0d98a|#c9d98a|#e3c27a'), roofs: L('#d9755a|#c9614b|#e09a5f|#b8705c'), shop: '#f3c64f', mark: '#b23a2e', woods: '#93bf78', ui: ['#fffaf0', '#f1e6cf', '#6a5d4b'] },
+  harvest: { name: 'Harvest gold', ink: '#33200f', paper: '#fdf3dc', sea: '#9fb8ad', shallow: '#c9d3bb', river: '#9fb8ad', ground: L('#f6efe0|#dccfa8|#c4b57a|#ead08a|#e3b873|#c9b368|#edc98a|#f3dca6|#bfae80|#d9a796'), rock: L('#d9b483|#c4a68c'), leaf: L('#d98a3d|#a98a3f|#c7a23f'), street: '#f0dfbb', farm: L('#f2c14e|#dfa640|#cfb35a'), roofs: L('#a8482c|#8f3d2a|#bf6a35|#96573a'), shop: '#f7d774', mark: '#8c2f1b', woods: '#cf9a52', ui: ['#fdf3dc', '#f0dfbb', '#6e5336'] },
+  tropics: { name: 'Coral seas', ink: '#12333a', paper: '#fffdf2', sea: '#5fc4c6', shallow: '#a9ead9', river: '#5fc4c6', ground: L('#f4fbf7|#d8e6cf|#a5d6ac|#cdeaa0|#a8dc93|#86cf8e|#f0e09a|#fbe6b0|#a3cfa8|#f6bfae'), rock: L('#e8cf9f|#cdbfa6'), leaf: L('#4fb07a|#3f9c85|#63bf63'), street: '#fbeccb', farm: L('#f7dc7c|#b9e084|#f5c987'), roofs: L('#f0825f|#e8664f|#f4a65e|#3fa5a5'), shop: '#ffd34d', mark: '#c2402f', woods: '#74c288', ui: ['#fffdf2', '#e6f3e6', '#3f6266'] },
+  frost: { name: 'Frostfall', ink: '#1b2a3d', paper: '#f7fbff', sea: '#93b3cf', shallow: '#c8deec', river: '#93b3cf', ground: L('#ffffff|#e0eaf0|#bfd3d6|#d3e2dc|#c3d8d3|#b6d1c9|#dfe3d4|#e8e6da|#b9cad0|#cfcdea'), rock: L('#cfdae3|#b4c3d3'), leaf: L('#8fb5b0|#6d98a3|#9cc0ae'), street: '#e6edf2', farm: L('#dfe3cf|#cddbd6|#e6dfcb'), roofs: L('#5f7f9e|#7a94ad|#8a6f7d|#4f6d8a'), shop: '#f2cf7b', mark: '#26486e', woods: '#a5c4c0', ui: ['#f7fbff', '#e2ebf3', '#4b5f75'] },
+  brass: { name: 'Brass and soot', ink: '#2a211b', paper: '#f3e7d0', sea: '#8fa39b', shallow: '#b8bfae', river: '#8fa39b', ground: L('#ece6d8|#cfc6ae|#a9ad8c|#cdc196|#b7b183|#a5aa7a|#d9bf8c|#e2c99a|#a8a284|#c9a27e'), rock: L('#bfa684|#a8998a'), leaf: L('#8c9460|#73815f|#98994f'), street: '#d8c8ab', farm: L('#d8b45f|#b9ac6b|#c99a58'), roofs: L('#8a5a3a|#6f6a66|#a8703e|#5d6b69'), shop: '#e0a83a', mark: '#7a3b14', woods: '#979d6c', ui: ['#f3e7d0', '#e2d2b4', '#64513d'] },
+  grim: { name: 'Grim moor', ink: '#17161a', paper: '#e4e0da', sea: '#7d8790', shallow: '#a0a6a8', river: '#7d8790', ground: L('#dfdfe0|#b9b7ae|#8f9a8c|#b1b09a|#98a08a|#8b9a80|#b8ad90|#c6b99c|#8f947f|#a78f9c'), rock: L('#a59e94|#8f8c90'), leaf: L('#748068|#5f7067|#7b8460'), street: '#c5beb3', farm: L('#b5a878|#a3a582|#a8956e'), roofs: L('#5c4a4a|#4b4f58|#6d4340|#57524a'), shop: '#c9a24a', mark: '#7c1c1c', woods: '#7f8a74', ui: ['#e4e0da', '#d1cbc2', '#4f4a4a'] },
+  arcane: { name: 'Arcane night', ink: '#f0eaff', paper: '#241b3d', sea: '#121638', shallow: '#1f2b5c', river: '#1f3f78', ground: L('#4d5a86|#3a4468|#24505a|#34506a|#2b5660|#235a58|#4a4468|#574a6c|#30455a|#6a2f7a'), rock: L('#4b3f74|#5a4a8c'), leaf: L('#2f7f80|#2a6a86|#3a8a74'), street: '#33274f', farm: L('#4a4a7a|#3a5a72|#5a4378'), roofs: L('#7a3f9c|#4c4fa8|#9a3f86|#2f6f9c'), shop: '#b8872a', mark: '#ff9df0', woods: '#22545f', ui: ['#241b3d', '#382b5c', '#bdb2da'], dark: true },
+  ember: { name: 'Ember waste', ink: '#fbe6d2', paper: '#2b1a17', sea: '#160f12', shallow: '#3d1d1a', river: '#8a2f17', ground: L('#6a5a56|#4f4340|#3d4038|#524436|#46442f|#3f4630|#66482f|#744d30|#3c3a30|#7a2a1c'), rock: L('#5a3a30|#6e3a2a'), leaf: L('#5e5a34|#4c5440|#6a5a2e'), street: '#402a24', farm: L('#6e4a26|#5c4a2c|#7a4426'), roofs: L('#9a3a22|#7a2f24|#b0552a|#5e3a3a'), shop: '#b8791f', mark: '#ffb454', woods: '#3a3a26', ui: ['#2b1a17', '#45291f', '#d2b29c'], dark: true }
 };
+const FILL_OF = { hill: ['rock', 0], rock: ['rock', 1], peak: ['rock', 1], leafy: ['leaf', 0], conifer: ['leaf', 1], palm: ['leaf', 2], cactus: ['leaf', 1] };
+const inkFill = name => { const f = FILL_OF[name], a = f && INK[f[0]]; return a ? a[f[1]] : INK.paper; };
 let INK = INKS.white;
 
 // pen: strokes in a unit box, x -0.5..0.5 and y 0 (ground) up to -1, filled with paper
-function pen(c, s, lw) {
+function pen(c, s, lw, body = INK.paper) {
   c.lineJoin = c.lineCap = 'round'; c.strokeStyle = INK.ink; c.lineWidth = lw;
   const P = {
-    path(pts, close, fill) { c.beginPath(); pts.forEach((p, i) => i ? (p.length > 2 ? c.quadraticCurveTo(p[0] * s, p[1] * s, p[2] * s, p[3] * s) : c.lineTo(p[0] * s, p[1] * s)) : c.moveTo(p[0] * s, p[1] * s)); if (close) c.closePath(); if (fill) { c.fillStyle = fill === true ? INK.paper : fill; c.fill(); } c.stroke(); },
-    circ(x, y, r, fill) { c.beginPath(); c.arc(x * s, y * s, r * s, 0, 7); if (fill) { c.fillStyle = fill === true ? INK.paper : fill; c.fill(); } c.stroke(); },
+    path(pts, close, fill) { c.beginPath(); pts.forEach((p, i) => i ? (p.length > 2 ? c.quadraticCurveTo(p[0] * s, p[1] * s, p[2] * s, p[3] * s) : c.lineTo(p[0] * s, p[1] * s)) : c.moveTo(p[0] * s, p[1] * s)); if (close) c.closePath(); if (fill) { c.fillStyle = fill === true ? body : fill; c.fill(); } c.stroke(); },
+    circ(x, y, r, fill) { c.beginPath(); c.arc(x * s, y * s, r * s, 0, 7); if (fill) { c.fillStyle = fill === true ? body : fill; c.fill(); } c.stroke(); },
     thin(k) { c.lineWidth = lw * k; }
   };
   return P;
@@ -1723,6 +1827,8 @@ const GLYPHS = {
   dune(P, r) { P.path([[-.5, 0], [-.2, -.34, .05, -.3], [.2, -.1, .5, 0]]); P.thin(.6); P.path([[.05, -.3], [-.02, -.12, .1, -.02]]); },
   tuft(P, r) { P.path([[-.12, 0], [-.18, -.35]]); P.path([[0, 0], [0, -.45]]); P.path([[.12, 0], [.2, -.32]]); },
   reed(P, r) { P.path([[-.35, 0], [.35, 0]]); P.path([[-.15, 0], [-.18, -.55]]); P.path([[.02, 0], [.02, -.75]]); P.path([[.17, 0], [.22, -.5]]); P.circ(.02, -.72, .035, INK.ink); },
+  sand(P, r) { for (let k = 0; k < 5; k++) P.circ(r.range(-.42, .42), r.range(-.5, 0), .018, INK.ink); },
+  marsh(P, r) { P.thin(.8); P.path([[-.42, 0], [.1, 0]]); P.path([[-.05, -.2], [.42, -.2]]); P.path([[-.3, -.38], [.05, -.38]]); },
   drift(P, r) { P.thin(.7); P.path([[-.4, 0], [-.1, -.2, .12, -.04], [.25, -.12, .4, 0]]); },
   rock(P, r) { P.path([[-.36, 0], [-.3, -.3], [-.05, -.46], [.24, -.34], [.38, 0]], true, true); P.thin(.6); P.path([[.02, -.4], [.08, -.16], [.2, -.08]]); },
   shroom(P, r) { P.path([[-.07, 0], [-.05, -.45], [.05, -.45], [.07, 0]], false, true); P.path([[-.36, -.42], [-.3, -.9, 0, -.9], [.3, -.9, .36, -.42], [0, -.32, -.36, -.42]], true, true); P.circ(-.1, -.65, .05); P.circ(.13, -.58, .04); },
@@ -1746,7 +1852,7 @@ function glyph(name, variant, size, dpr, old) {
   if (spriteCache.size > 900) spriteCache.clear();
   const c = document.createElement('canvas'), pad = 3; c.width = Math.ceil((q * 1.15 + pad * 2) * dpr); c.height = Math.ceil((q * 1.3 + pad * 2) * dpr);
   const g = c.getContext('2d'); g.scale(dpr, dpr); g.translate(q * .575 + pad, q * 1.25 + pad);
-  GLYPHS[name](pen(g, q, clamp(q * .055, .75, 2.6)), makeRng(hashStr(name) + variant * 977), old);
+  GLYPHS[name](pen(g, q, clamp(q * .055, .75, 2.6), inkFill(name)), makeRng(hashStr(name) + variant * 977), old);
   s = { c, w: c.width / dpr, h: c.height / dpr, ox: q * .575 + pad, oy: q * 1.25 + pad }; spriteCache.set(key, s); return s;
 }
 const stamp = (ctx, s, x, y) => ctx.drawImage(s.c, x - s.ox, y - s.oy, s.w, s.h);
@@ -1760,7 +1866,9 @@ const ICONS = {
   custom: 'M12 2l3 7 7 .6-5.300 4.700L18.300 22 12 18l-6.300 4 1.600-7.700L2 9.600 9 9z', shop: 'M3 9l2-6h14l2 6z M5 9v12h14V9 M9 21v-7h6v7 M3 9c0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0',
   search: 'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14z M15 15l6 6', plus: 'M12 4v16 M4 12h16', minus: 'M4 12h16', save: 'M12 3v12 M7 10l5 5 5-5 M4 20h16', open: 'M3 20V5h6l2 3h10v12z M3 11h18', share: 'M12 15V3 M7 8l5-5 5 5 M5 12v9h14v-9', close: 'M5 5l14 14 M19 5L5 19', dice: 'M4 4h16v16H4z M8 8h.01 M16 8h.01 M12 12h.01 M8 16h.01 M16 16h.01', edit: 'M4 20l1-5L16 4l4 4L9 19z M13 7l4 4', trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 11v6 M14 11v6', move: 'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3', eye: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z', hide: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M4 20L20 4', undo: 'M8 5L3 10l5 5 M3 10h11a6 6 0 0 1 0 12h-3', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M2 12h20 M12 2c-6 6-6 14 0 20 M12 2c6 6 6 14 0 20', layers: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5', image: 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15.500 8h.01', sliders: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4', print: 'M6 9V3h12v6 M4 9h16v8h-3 M7 17H4V9 M7 14h10v7H7z', down: 'M6 9l6 6 6-6'
 };
+ICONS.palette = 'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-.8-1.500.2-3 2-3H18a3 3 0 0 0 3-3C21 7 17 3 12 3z M7.500 12h.01 M9.500 8h.01 M14.500 8h.01';
 ICONS.clock = 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 6v6l4 3';
+for (const k in ROAD) ICONS[k] = ROAD[k].icon;
 const iconPath = {}; const icon2d = k => iconPath[k] || (iconPath[k] = new Path2D(ICONS[k] || ICONS.custom));
 const svg = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[k] || ICONS.custom}"/></svg>`;
 
@@ -1782,7 +1890,7 @@ function drawMarker(c, kind, x, y, sz, o = {}) {
   } else {
     // a teardrop pin whose tip touches the spot
     const r = sz / 2; c.beginPath(); c.arc(0, -r * 1.55, r, Math.PI * .82, Math.PI * .18); c.quadraticCurveTo(r * .35, -r * .5, 0, 0); c.quadraticCurveTo(-r * .35, -r * .5, -r * .81, -r * .96); c.closePath();
-    c.strokeStyle = INK.paper; c.lineWidth = 4; c.stroke(); c.fillStyle = o.hot ? INK.paper : INK.ink; c.fill(); c.strokeStyle = INK.ink; c.lineWidth = 1.6; c.stroke();
+    c.strokeStyle = INK.paper; c.lineWidth = 4; c.stroke(); c.fillStyle = o.hot ? INK.paper : INK.mark || INK.ink; c.fill(); c.strokeStyle = INK.ink; c.lineWidth = 1.6; c.stroke();
     if (o.secret) { c.setLineDash([2, 3]); c.strokeStyle = INK.paper; c.lineWidth = 1.6; c.stroke(); c.setLineDash([]); }
     const k = sz * .62 / 24; c.translate(-12 * k, -r * 1.55 - 12 * k); c.scale(k, k); c.strokeStyle = o.hot ? INK.ink : INK.paper; c.lineWidth = 2.4; c.stroke(icon2d(kind));
   }
@@ -1816,8 +1924,9 @@ function drawDungeon(D, opt) {
   }
   g.save(); g.clip(shape, D.cave ? 'evenodd' : 'nonzero');
   wetCells(D, g, P, r);
+  if (D.road != null) drawRoad(g, D, P);
   if (opt.grid !== false) { g.strokeStyle = INK.ink; g.globalAlpha = .32; g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); for (let x = 1; x < D.w; x++) { g.moveTo(x * P, 0); g.lineTo(x * P, D.h * P); } for (let y = 1; y < D.h; y++) { g.moveTo(0, y * P); g.lineTo(D.w * P, y * P); } g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
-  if (D.field) for (let k = 0; k < 170; k++) { const x = r() * D.w, y = r() * D.h; if (G(D, x | 0, y | 0) === 1) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
+  if (D.field) for (let k = 0; k < 170; k++) { const x = r() * D.w, y = r() * D.h; if (G(D, x | 0, y | 0) === 1 && (D.road == null || Math.abs(y - roadY(D, x)) > 2)) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
   g.restore();
   if (D.inner) { g.fillStyle = INK.ink; for (const q of D.inner) g.fillRect(q[0] * P - .5, q[1] * P - .5, P + 1, P + 1); g.lineWidth = 9; g.strokeStyle = INK.ink; g.beginPath(); g.arc(D.shapes[0].c[0] * P, D.shapes[0].c[1] * P, D.shapes[0].c[2] * P, 0, 7); g.stroke(); }
   if (D.ship) shipwreck(g, D.ship, P);
@@ -1862,6 +1971,14 @@ function shipwreck(g, s, P) {
   g.fillStyle = INK.sea; g.lineWidth = 3; g.beginPath(); g.moveTo(-P * 2, -w * .8); g.lineTo(-P, -w * .2); g.lineTo(-P * 1.6, w * .1); g.lineTo(-P * .3, w * .55); g.lineTo(P, w * .2); g.lineTo(P * .5, -w * .3); g.lineTo(P * 1.3, -w * .9); g.closePath(); g.fill(); g.stroke();
   for (const x of [-5.5, 4.5]) { g.beginPath(); g.arc(x * P, 0, P * .4, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore();
 }
+function drawRoad(g, D, P) {
+  const gaps = D.kind === 'bridge' ? [[0, D.w / 2 - 2.2], [D.w / 2 + 2.2, D.w]] : [[0, D.w]]; g.save(); g.lineCap = 'butt';
+  for (const [a, b] of gaps) {
+    const line = o => { g.beginPath(); for (let x = a; x <= b + .01; x += .5) { const y = roadY(D, x) + o + (o ? (hash01(31, x * 2, o * 4) - .5) * .16 : 0); x === a ? g.moveTo(x * P, y * P) : g.lineTo(x * P, y * P); } g.stroke(); };
+    g.strokeStyle = INK.street || INK.paper; g.lineWidth = 3 * P; line(0); g.strokeStyle = INK.ink; g.lineWidth = 2.4; line(-1.5); line(1.5); g.globalAlpha = .4; g.lineWidth = 1.6; g.setLineDash([14, 9]); line(-.5); line(.5); g.setLineDash([]); g.globalAlpha = 1;
+  }
+  g.restore();
+}
 const box = (g, x, y, w, h, f) => { g.fillStyle = f || INK.paper; g.fillRect(x, y, w, h); g.strokeStyle = INK.ink; g.strokeRect(x, y, w, h); };
 const PROPS = {
   pillar(g, P) { g.beginPath(); g.arc(0, 0, P * .28, 0, 7); g.fillStyle = INK.ink; g.fill(); },
@@ -1885,11 +2002,14 @@ const PROPS = {
   bones(g, P, i) { g.rotate(i.rot * .8); g.strokeStyle = INK.ink; g.lineWidth = 2; for (const a of [-.5, .55]) { g.save(); g.rotate(a); g.beginPath(); g.moveTo(-P * .3, 0); g.lineTo(P * .3, 0); g.stroke(); for (const x of [-.3, .3]) for (const y of [-.05, .05]) { g.beginPath(); g.arc(x * P, y * P, 1.8, 0, 7); g.stroke(); } g.restore(); } },
   nest(g, P) { g.strokeStyle = INK.ink; g.lineWidth = 1.5; for (let k = 0; k < 3; k++) { g.beginPath(); g.ellipse(0, 0, P * (.42 - k * .06), P * (.36 - k * .05), k * .5, 0, 7); g.stroke(); } g.fillStyle = INK.paper; for (const q of [[-.1, 0], [.1, -.06], [.03, .12]]) { g.beginPath(); g.ellipse(q[0] * P, q[1] * P, P * .08, P * .11, .3, 0, 7); g.fill(); g.stroke(); } },
   cart(g, P, i) { g.rotate(i.rot * 1.571); g.lineWidth = 2; box(g, -P * .36, -P * .24, P * .72, P * .48); g.fillStyle = INK.ink; for (const x of [-.22, .22]) for (const y of [-.31, .24]) g.fillRect(x * P - 4, y * P, 8, P * .08); },
+  wagon(g, P, i) { g.rotate((i.tip || 0) * .9); g.lineWidth = 2.4; g.fillStyle = INK.ink; for (const x of [-.75, .75]) for (const y of [-.82, .68]) g.fillRect((x - .26) * P, y * P, P * .52, P * .14); box(g, -P * 1.25, -P * .66, P * 2.5, P * 1.32); g.lineWidth = 1.4; g.beginPath(); for (const x of [-.75, -.25, .25, .75]) { g.moveTo(x * P, -P * .66); g.quadraticCurveTo((x + .12) * P, 0, x * P, P * .66); } g.moveTo(P * 1.25, -P * .16); g.lineTo(P * 1.9, -P * .1); g.moveTo(P * 1.25, P * .16); g.lineTo(P * 1.9, P * .1); g.stroke(); },
+  log(g, P) { g.rotate(1.45); g.lineWidth = 2.6; box(g, -P * 2.1, -P * .24, P * 4.2, P * .48); g.beginPath(); g.ellipse(P * 2.1, 0, P * .12, P * .24, 0, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.lineWidth = 1.5; g.beginPath(); for (const [x, y] of [[-1.5, -.8], [-.6, .85], [.5, -.75], [1.2, .7]]) { g.moveTo(x * P, Math.sign(y) * P * .24); g.lineTo((x - .3) * P, y * P); } g.moveTo(-P * 1.7, 0); g.lineTo(P * 1.5, P * .04); g.stroke(); },
+  planks(g, P, i) { if (i.flip) g.scale(-1, 1); g.lineWidth = 2; for (let k = 0; k < 5; k++) box(g, (-.9 + k * .44) * P, -P * (1.4 - (k === 4 ? .5 : 0)), P * .36, P * (2.8 - (k % 2) * .25 - (k === 4 ? 1 : 0))); },
   mast(g, P, i) { g.rotate(i.rot * .7 + .3); g.lineWidth = 2; box(g, -P * 1.2, -P * .1, P * 2.4, P * .2); },
   tent(g, P, i) { const s = P * (i.big ? 1.7 : 1.2); g.rotate(i.rot * 1.571); g.lineWidth = 2.4; box(g, -s * .6, -s * .45, s * 1.2, s * .9); g.lineWidth = 1.5; g.beginPath(); g.moveTo(-s * .6, 0); g.lineTo(s * .6, 0); for (let k = -2; k <= 2; k++) { g.moveTo(k * s * .22, 0); g.lineTo(k * s * .25, s * .4); } g.stroke(); },
   menhir(g, P, i) { g.rotate(i.x * .7 + i.y); g.lineWidth = 2.6; g.strokeStyle = INK.ink; g.fillStyle = INK.paper; g.beginPath(); g.moveTo(-P * .4, P * .2); g.lineTo(-P * .34, -P * .2); g.lineTo(P * .3, -P * .26); g.lineTo(P * .42, P * .16); g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1.2; g.beginPath(); g.moveTo(-P * .1, -P * .12); g.lineTo(P * .06, P * .1); g.lineTo(P * .16, -P * .08); g.stroke(); },
   gateway(g, P) { g.strokeStyle = INK.ink; for (let k = 5; k > 0; k--) { g.lineWidth = k % 2 ? 2.5 : 1.2; g.beginPath(); g.ellipse(0, 0, P * .36 * k, P * .3 * k, k * .4, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } },
-  tree(g, P, i) { const r = makeRng(i.x * 13 + i.y * 7), s = P * r.range(.75, 1.15); g.strokeStyle = INK.ink; g.fillStyle = INK.paper; g.lineWidth = 2.2; g.beginPath(); for (let k = 0; k <= 9; k++) { const a = k / 9 * 6.283, b = (k - .5) / 9 * 6.283; if (!k) g.moveTo(s, 0); else g.quadraticCurveTo(Math.cos(b) * s * 1.32, Math.sin(b) * s * 1.32, Math.cos(a) * s, Math.sin(a) * s); } g.fill(); g.stroke(); g.lineWidth = 1.3; g.beginPath(); g.arc(s * .1, s * .1, s * .55, .2, 1.6); g.stroke(); g.beginPath(); g.arc(-s * .1, -s * .1, s * .3, 3.4, 4.8); g.stroke(); },
+  tree(g, P, i) { const r = makeRng(i.x * 13 + i.y * 7), s = P * r.range(.75, 1.15); g.strokeStyle = INK.ink; g.fillStyle = inkFill('leafy'); g.lineWidth = 2.2; g.beginPath(); for (let k = 0; k <= 9; k++) { const a = k / 9 * 6.283, b = (k - .5) / 9 * 6.283; if (!k) g.moveTo(s, 0); else g.quadraticCurveTo(Math.cos(b) * s * 1.32, Math.sin(b) * s * 1.32, Math.cos(a) * s, Math.sin(a) * s); } g.fill(); g.stroke(); g.lineWidth = 1.3; g.beginPath(); g.arc(s * .1, s * .1, s * .55, .2, 1.6); g.stroke(); g.beginPath(); g.arc(-s * .1, -s * .1, s * .3, 3.4, 4.8); g.stroke(); },
   chest(g, P) { g.lineWidth = 2.2; box(g, -P * .34, -P * .24, P * .68, P * .48); g.beginPath(); g.moveTo(-P * .34, -P * .04); g.lineTo(P * .34, -P * .04); g.stroke(); box(g, -P * .07, -P * .1, P * .14, P * .16, INK.ink); },
   trap(g, P) { g.strokeStyle = INK.ink; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(-P * .4, -P * .4, P * .8, P * .8); g.setLineDash([]); g.beginPath(); g.moveTo(-P * .22, -P * .22); g.lineTo(P * .22, P * .22); g.moveTo(P * .22, -P * .22); g.lineTo(-P * .22, P * .22); g.stroke(); },
   stairs(g, P, i) { g.lineWidth = 2; box(g, -P * .5, -P * .5, P, P); for (let k = 0; k < 6; k++) { const y = -P * .42 + k * P * .17, w = P * (i.dir === 'down' ? .45 - k * .065 : .12 + k * .065); g.beginPath(); g.moveTo(-w, y); g.lineTo(w, y); g.stroke(); } if (i.dir === 'in') { g.font = `italic 700 ${P * .5}px ${SERIF}`; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = INK.paper; g.strokeText('Way in', 0, i.above ? -P * .62 : P * 1.02); g.fillStyle = INK.ink; g.fillText('Way in', 0, i.above ? -P * .62 : P * 1.02); } }
@@ -1898,12 +2018,56 @@ const PROPS = {
 // ---------- map: tiles drawn on demand, labels and markers on top ----------
 const TILE = 384, S0 = .22, ZMAX = 15, SMAX = 5200;
 
+// Color palettes wash the land by climate and the sea by depth: one pixel per terrain cell, stretched smoothly
+const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function washFor(world) {
+  const T = world.T; if (T.wash && T.wash.ink === INK) return T.wash; const N = GW * GH, ground = INK.ground.map(rgbOf), rock = INK.rock.map(rgbOf), deep = rgbOf(INK.sea), shallow = rgbOf(INK.shallow);
+  const image = px => { const c = document.createElement('canvas'); c.width = GW; c.height = GH; const g = c.getContext('2d'), im = g.createImageData(GW, GH); for (let i = 0; i < N; i++) { for (let k = 0; k < 3; k++) im.data[i * 4 + k] = px[i * 3 + k]; im.data[i * 4 + 3] = 255; } g.putImageData(im, 0, 0); return c; };
+  // distance to the other side of the coast, in cells, remembering the nearest land
+  const from = new Int32Array(N).fill(-1), far = new Uint16Array(N), q = new Int32Array(N); let a = 0, b = 0;
+  for (let i = 0; i < N; i++) if (!T.water[i]) { from[i] = i; q[b++] = i; }
+  while (a < b) { const i = q[a++], x = i % GW; for (const j of [x ? i - 1 : -1, x < GW - 1 ? i + 1 : -1, i - GW, i + GW]) if (j >= 0 && j < N && from[j] < 0) { from[j] = from[i]; far[j] = far[i] + 1; q[b++] = j; } }
+  let px = new Float32Array(N * 3); const sea = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const l = from[i] < 0 ? i : from[i], c = ground[Math.max(0, T.biome[l] - 2)], r = T.relief[l], m = r ? .55 : 0, t = from[i] < 0 ? 1 : smooth(0, 9, far[i]);
+    for (let k = 0; k < 3; k++) { px[i * 3 + k] = r ? lerp(c[k], rock[r - 1][k], m) : c[k]; sea[i * 3 + k] = lerp(shallow[k], deep[k], t); }
+  }
+  for (let n = 0; n < 2; n++) { const o = px.slice(); for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) { const i = (y * GW + x) * 3; for (let k = 0; k < 3; k++) { let s = 0; for (const d of [0, -3, 3, -GW * 3, GW * 3, -GW * 3 - 3, -GW * 3 + 3, GW * 3 - 3, GW * 3 + 3]) s += px[i + d + k]; o[i + k] = s / 9; } } px = o; }
+  return T.wash = { ink: INK, land: image(px), sea: image(sea) };
+}
+
+// Woods as a soft-edged region: 1 deep inside, 0 outside, .5 at the edge of the trees
+const isWood = b => b === B.FOREST || b === B.TAIGA || b === B.JUNGLE;
+function woodsOf(T) {
+  if (T.woods) return T.woods; const N = GW * GH; let w = new Float32Array(N); for (let i = 0; i < N; i++) w[i] = isWood(T.biome[i]) && T.relief[i] < 2 ? 1 : 0;
+  const o = w.slice();                            // average over land only, so woods reach right down to the shore
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) { let s = 0, n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= GW || Y >= GH || T.water[Y * GW + X]) continue; s += w[Y * GW + X]; n++; } o[y * GW + x] = n ? s / n : 0; }
+  return T.woods = o;
+}
+const woodAt = (T, x, y) => { const v = sampleGrid(woodsOf(T), x, y); return v < .06 || v > .97 ? v : v + .3 * T.detail(x / 5.3 + 40, y / 5.3) + .15 * T.detail(x / 1.9, y / 1.9 + 40) + .06 * T.detail(x / .5, y / .5); };
+
+// Plants keep their place while you zoom. Each step in may halve the spacing: every old plant stays
+// and new ones fill the gaps. Where the step is held instead, the plants simply grow.
+const PLANT_STEP = [0, 1, 2, 3, 3, 4, 5, 5, 6, 7, 8, 9, 10, 10, 11, 11], PLANT_PX = 11.5, plantStep = z => PLANT_STEP[clamp(z, 0, 15)];
+const plantGap = z => PLANT_PX / S0 / 2 ** plantStep(z);   // miles between plants
+const plantSize = gap => clamp(gap * (gap < 14 ? 1.22 : gap < 30 ? 1 : .84), 13, 150);
+function plantIn(seed, step, i, j) {               // the one plant in this square, as [x, y, chance, hash]
+  const st = PLANT_PX / S0;
+  for (let l = 0; l <= step; l++) {                // the oldest plant standing in the square wins
+    const d = step - l, I = i >> d, J = j >> d, g = st / 2 ** l, x = (I + .1 + .8 * hash01(seed + l * 5, I, J)) * g, y = (J + .1 + .8 * hash01(seed + l * 5 + 1, I, J)) * g, G2 = st / 2 ** step;
+    if (Math.floor(x / G2) !== i || Math.floor(y / G2) !== j) continue;
+    return [x, y, hash01(seed + l * 5 + 2, I, J), hash3(seed + l * 5 + 3, I, J)];
+  }
+  return null;
+}
+
 function renderTile(world, z, tx, ty, dpr) {
   const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr);
   const g = c.getContext('2d'), s = S0 * 2 ** z, T = world.T, ox = tx * TILE / s, oy = ty * TILE / s, span = TILE / s;
   g.scale(dpr, dpr); g.fillStyle = INK.paper; g.fillRect(0, 0, TILE, TILE); g.lineCap = g.lineJoin = 'round';
   if (ox > WW || oy > WH || ox + span < 0 || oy + span < 0) { g.fillStyle = INK.sea; g.fillRect(0, 0, TILE, TILE); return c; }
   const X = x => (x - ox) * s, Y = y => (y - oy) * s;
+  const wash = INK.ground && washFor(world), spread = c => { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'; g.drawImage(c, X(0), Y(0), WW * s, WH * s); };
 
   // --- shoreline field on a 4px lattice with a margin for the ripple lines
   const Q = 4, M = 7, n = TILE / Q + 1 + M * 2, F = new Float32Array(n * n); let anyW = false, anyL = false;
@@ -1920,6 +2084,15 @@ function renderTile(world, z, tx, ty, dpr) {
     }
   };
   const linesOf = (A, lev) => { const p = new Path2D(); iso(A, lev, null, (a, b) => { p.moveTo(a[0], a[1]); p.lineTo(b[0], b[1]); }); return p; };
+
+  if (wash && anyL) spread(wash.land);
+  // --- woods: a toned patch with a drawn edge, so they read as woods at any zoom
+  if (anyL) {
+    const W = new Float32Array(n * n); let any = false;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = .5 - woodAt(T, ox + (i - M) * Q / s, oy + (j - M) * Q / s); W[j * n + i] = v; if (v < 0) any = true; }
+    if (any) { const p = new Path2D(); iso(W, 0, p, null); g.fillStyle = INK.woods; g.globalAlpha = wash ? .6 : 1; g.fill(p); g.globalAlpha = wash ? .5 : .4; g.strokeStyle = INK.ink; g.lineWidth = s < 2 ? .7 : 1.1; if (s > 1.2) g.stroke(linesOf(W, 0)); g.globalAlpha = 1; }
+    if (s > 60) for (const q of world.towns) { const m = TOWN_KINDS[q.kind].r * 1.4; if (q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const o = getCity(world, q).outline; if (!o) continue; g.beginPath(); o.forEach((p, i) => i ? g.lineTo(X(q.x + p[0]), Y(q.y + p[1])) : g.moveTo(X(q.x + p[0]), Y(q.y + p[1]))); g.closePath(); g.fillStyle = INK.street || INK.paper; g.fill(); }
+  }
 
   // --- contour lines take over from mountain drawings when very close
   if (s > 45 && anyL) {
@@ -1946,8 +2119,8 @@ function renderTile(world, z, tx, ty, dpr) {
   // --- sea, ripples, coast
   if (anyW) {
     const sea = new Path2D(), D = new Float32Array(n * n).fill(1e3); g.fillStyle = INK.sea;
-    if (!anyL) g.fillRect(0, 0, TILE, TILE); else {
-      iso(F, 0, sea, null); g.fill(sea);
+    if (!anyL) { if (wash) spread(wash.sea); else g.fillRect(0, 0, TILE, TILE); } else {
+      iso(F, 0, sea, null); g.fill(sea); if (wash) { g.save(); g.clip(sea); spread(wash.sea); g.restore(); }
       for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const q = j * n + i, v = F[q]; if (v >= 0) { D[q] = -2; continue; } for (const o of [1, -1, n, -n]) if (F[q + o] >= 0) D[q] = Math.min(D[q], Q * v / (v - F[q + o])); }
       for (let q = n + 1; q < n * n - n - 1; q++) if (D[q] > 0) D[q] = Math.min(D[q], Math.max(0, D[q - 1]) + Q, Math.max(0, D[q - n]) + Q, Math.max(0, D[q - n - 1]) + Q * 1.41, Math.max(0, D[q - n + 1]) + Q * 1.41);
       for (let q = n * n - n - 2; q > n; q--) if (D[q] > 0) D[q] = Math.min(D[q], Math.max(0, D[q + 1]) + Q, Math.max(0, D[q + n]) + Q, Math.max(0, D[q + n + 1]) + Q * 1.41, Math.max(0, D[q + n - 1]) + Q * 1.41);
@@ -1978,21 +2151,26 @@ function renderTile(world, z, tx, ty, dpr) {
     scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
     const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || p > .62 || !land(x, y, .006) || built(x, y)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
-  const tg = Math.max(11.5, .02 * s), tz = clamp(tg * 1.22, 13, 130);
-  scatter(tg, tz * 1.4, (tg > 11.5 ? T.seed : tseed) + 70, (x, y, p, h) => {
-    const i = fuzzy(x, y, h), b = T.biome[i], r = T.relief[cellAt(x, y)]; if (T.water[i]) return; let k = null, sz = tz;
-    const trees = (TREE_GLYPHS[theme] || {})[b], v = h >>> 5;
-    if (r === 2 && s < 70 && p > .1) return; const thin = r ? .55 : 1;
-    if (b === B.FOREST) { if (p < .66 * thin) k = trees ? trees[v % trees.length] : v % 5 ? 'leafy' : 'conifer'; }
-    else if (b === B.TAIGA) { if (p < .6 * thin) k = 'conifer'; } else if (b === B.JUNGLE) { if (p < .78 * thin) k = v % 5 < 2 ? 'palm' : 'leafy'; }
-    else if (b === B.GRASS) { if (p < .022) k = 'leafy'; else if (p < .09) { k = 'tuft'; sz *= .7; } } else if (b === B.SAVANNA) { if (p < .05) k = v % 3 ? 'leafy' : 'palm'; else if (p < .16) { k = 'tuft'; sz *= .75; } }
-    else if (b === B.DESERT) { if (p < .085) { k = 'dune'; sz *= 1.5; } else if (p < .1) k = 'cactus'; } else if (b === B.SWAMP) { if (p < .24) k = 'reed'; else if (p < .33) k = v % 2 ? 'dead' : 'leafy'; }
-    else if (b === B.TUNDRA) { if (p < .06) { k = 'tuft'; sz *= .7; } else if (p < .075) k = 'rock'; } else if (b === B.SNOW) { if (p < .08) { k = 'drift'; sz *= 1.2; } else if (p < .09) k = 'ice'; }
-    else if (b === B.SPECIAL) { if (p < .36) { k = SPECIAL_GLYPHS[theme][v % 3]; if (p < .02) k = SPECIAL_GLYPHS[theme].at(-1); sz *= 1.12; } }
-    if (!k && r === 2 && s >= 70 && p > .95) k = 'rock';
-    if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) return; if (T.riverGap(x, y, bankW) < 5 / s) return;
+  const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * 1.4 / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
+  for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {
+    const q = plantIn(T.seed + 70, step, I, J) || [(I + .5) * gap, (J + .5) * gap, hash01(T.seed + 69, I, J), hash3(T.seed + 68, I, J)], [x, y, p, h] = q; if (x < 0 || y < 0 || x >= WW || y >= WH) continue;
+    const c = cellAt(x, y), i = fuzzy(x, y, h), r = T.relief[c]; let b = T.biome[i]; if (T.water[i]) b = T.biome[c]; if (b < 2) continue; let k = null, sz = tz; const v = h >>> 5;
+    const wood = woodAt(T, x, y);
+    if (wood > .53) {
+      if (!isWood(b)) b = isWood(T.biome[c]) ? T.biome[c] : T.temp[c] < .44 ? B.TAIGA : B.FOREST; const trees = (TREE_GLYPHS[theme] || {})[b];
+      if (p < (b === B.JUNGLE ? .95 : .86) * (r ? .75 : 1)) k = b === B.TAIGA ? 'conifer' : b === B.JUNGLE ? (v % 5 < 2 ? 'palm' : 'leafy') : trees ? trees[v % trees.length] : v % 6 ? 'leafy' : 'conifer';
+    } else if (r === 2 && s < 70) continue;
+    else if (b === B.DESERT) { if (p < .09 * roomy) { k = 'dune'; sz *= 1.4; } else if (p < .42) { k = 'sand'; sz *= .8; } else if (p < .44) k = 'cactus'; }
+    else if (b === B.SWAMP) { if (p < .2 * roomy) k = 'reed'; else if (p < .5) { k = 'marsh'; sz *= .9; } else if (p < .55) k = 'dead'; }
+    else if (b === B.SAVANNA) { if (p < .03 * roomy) k = v % 3 ? 'leafy' : 'palm'; else if (p < .2 * roomy) { k = 'tuft'; sz *= .8; } }
+    else if (b === B.TUNDRA) { if (p < .06 * roomy) { k = 'tuft'; sz *= .6; } else if (p < .1 * roomy) { k = 'rock'; sz *= .6; } }
+    else if (b === B.SNOW) { if (p < .1 * roomy) { k = 'drift'; sz *= 1.2; } else if (p < .11 * roomy) k = 'ice'; }
+    else if (b === B.SPECIAL) { if (p < .4) { k = SPECIAL_GLYPHS[theme][v % 3]; if (p < .02) k = SPECIAL_GLYPHS[theme].at(-1); sz *= 1.12; } }
+    else if (p < .008 * roomy) k = 'leafy'; else if (p < .1 * roomy) { k = 'tuft'; sz *= .6; }   // open grass
+    if (!k && r === 2 && p > .95) k = 'rock';
+    if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) continue; if (T.riverGap(x, y, bankW) < 5 / s) continue;
     list.push([y, k, v % 4, sz * (.85 + (h >>> 24) / 255 * .3), x, 1]);
-  });
+  }
   list.sort((a, b) => a[0] - b[0]); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; stamp(g, glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
 
   // --- borders, roads, towns
@@ -2032,7 +2210,7 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
   const vis = (m, r) => { const x = cx + m[0] * s, y = cy + m[1] * s; return x > -r && y > -r && x < TILE + r && y < TILE + r; };
   const ruined = poi.ruined, theme = world.doc.params.theme; g.save(); g.lineJoin = 'round'; g.strokeStyle = INK.ink;
   // fields
-  for (const f of C.farms) { const m = polyMid(f.p); if (!vis(m, .6 * s)) continue; poly(f.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = s > 120 ? 1.2 : .8; g.globalAlpha = .75; g.stroke(); if (f.t && s > 34 && !ruined) { g.save(); g.clip(); g.globalAlpha = .42; g.lineWidth = .9; const st = Math.max(5, .011 * s), L2 = .42 * s * Math.max(1, C.R), ca = Math.cos(f.a), sa = Math.sin(f.a), mx = cx + m[0] * s, my = cy + m[1] * s; if (f.t === 2) g.setLineDash([2, 4]); g.beginPath(); const lim = Math.min(L2, 2600); for (let o = -lim; o < lim; o += st) { const px = mx - sa * o, py = my + ca * o; if (Math.abs((TILE / 2 - px) * -sa + (TILE / 2 - py) * ca) > TILE) continue; g.moveTo(px - ca * lim, py - sa * lim); g.lineTo(px + ca * lim, py + sa * lim); } g.stroke(); g.setLineDash([]); g.restore(); } g.globalAlpha = 1; }
+  for (const f of C.farms) { const m = polyMid(f.p); if (!vis(m, .6 * s)) continue; poly(f.p); g.fillStyle = INK.farm ? INK.farm[Math.floor(hash01(21, Math.round(m[0] * 999), Math.round(m[1] * 999)) * INK.farm.length)] : INK.paper; g.fill(); g.lineWidth = s > 120 ? 1.2 : .8; g.globalAlpha = .75; g.stroke(); if (f.t && s > 34 && !ruined) { g.save(); g.clip(); g.globalAlpha = .42; g.lineWidth = .9; const st = Math.max(5, .011 * s), L2 = .42 * s * Math.max(1, C.R), ca = Math.cos(f.a), sa = Math.sin(f.a), mx = cx + m[0] * s, my = cy + m[1] * s; if (f.t === 2) g.setLineDash([2, 4]); g.beginPath(); const lim = Math.min(L2, 2600); for (let o = -lim; o < lim; o += st) { const px = mx - sa * o, py = my + ca * o; if (Math.abs((TILE / 2 - px) * -sa + (TILE / 2 - py) * ca) > TILE) continue; g.moveTo(px - ca * lim, py - sa * lim); g.lineTo(px + ca * lim, py + sa * lim); } g.stroke(); g.setLineDash([]); g.restore(); } g.globalAlpha = 1; }
   // approach roads
   const ways = C.walled ? C.approach : C.approach.concat(C.mains.map(m => ({ pts: m, k: 'trail' })));
   for (const pass of [0, 1]) for (const a of ways) { g.lineCap = pass ? 'round' : 'butt'; const w = Math.max(a.k === 'road' ? 4.6 : 3.2, (a.k === 'road' ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; g.beginPath(); a.pts.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); }
@@ -2051,11 +2229,11 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
     if (ruined && b.t < .4) { if (s > 200) { g.globalAlpha = .5; g.setLineDash([3, 4]); poly(b.p); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; } continue; }
     if (far) { b.p.forEach((q, i) => i ? batch.lineTo(cx + q[0] * s, cy + q[1] * s) : batch.moveTo(cx + q[0] * s, cy + q[1] * s)); batch.closePath(); continue; }
     if (s > 420) { const o = .0022 * s; g.fillStyle = INK.ink; g.beginPath(); b.p.forEach((q, i) => i ? g.lineTo(cx + q[0] * s + o, cy + q[1] * s + o) : g.moveTo(cx + q[0] * s + o, cy + q[1] * s + o)); g.closePath(); g.globalAlpha = .85; g.fill(); g.globalAlpha = 1; }
-    poly(b.p); g.fillStyle = b.shop ? INK.sea : INK.paper; g.fill(); g.lineWidth = clamp(s / (b.shop ? 300 : 420), .7, 3); g.stroke(); if (ruined) { g.lineWidth *= .7; g.beginPath(); g.moveTo(cx + b.p[0][0] * s, cy + b.p[0][1] * s); g.lineTo(cx + b.m[0] * s, cy + b.m[1] * s); g.lineTo(cx + b.p[2][0] * s, cy + b.p[2][1] * s); g.stroke(); continue; }
+    poly(b.p); g.fillStyle = b.shop ? INK.shop || INK.sea : INK.roofs ? INK.roofs[Math.floor(hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * INK.roofs.length)] : INK.paper; g.fill(); g.lineWidth = clamp(s / (b.shop ? 300 : 420), .7, 3); g.stroke(); if (ruined) { g.lineWidth *= .7; g.beginPath(); g.moveTo(cx + b.p[0][0] * s, cy + b.p[0][1] * s); g.lineTo(cx + b.m[0] * s, cy + b.m[1] * s); g.lineTo(cx + b.p[2][0] * s, cy + b.p[2][1] * s); g.stroke(); continue; }
     roof(b);
     if (b.deco && s > 500) { const k = { steam: 'stack', magi: 'shard', norse: null, dark: null }[theme]; if (k) stamp(g, glyph(k, 1, clamp(.018 * s, 10, 70), dpr), cx + b.m[0] * s, cy + (b.m[1] + .004) * s); }
   }
-  if (far) { g.fillStyle = INK.ink; g.globalAlpha = ruined ? .45 : .88; g.fill(batch); g.globalAlpha = 1; }
+  if (far) { g.fillStyle = INK.roofs ? INK.roofs[0] : INK.ink; g.globalAlpha = ruined ? .45 : INK.roofs ? 1 : .88; g.fill(batch); if (INK.roofs && s > 110) { g.lineWidth = .6; g.stroke(batch); } g.globalAlpha = 1; }
   // temple, castle, square
   if (C.temple && vis(C.temple.m, .3 * s)) { poly(C.temple.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 160, 1.4, 4); g.stroke(); if (s > 200) { const q = C.temple.p, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], l = (a, b) => { g.moveTo(cx + a[0] * s, cy + a[1] * s); g.lineTo(cx + b[0] * s, cy + b[1] * s); }; g.lineWidth = 1.2; g.beginPath(); l(mid(q[0], q[1]), mid(q[6], q[7])); l(mid(q[3], q[4]), mid(q[9], q[10])); g.stroke(); } }
   if (C.castle && vis(C.castle.m, .5 * s)) {
@@ -2114,7 +2292,8 @@ class MapView {
   bind() {
     const c = this.c, pts = new Map(); let moved = 0, last = null, pinch = 0;
     const pos = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    c.addEventListener('pointerdown', e => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; last = pos(e); this.vel = null; this.anim = null; this.zoomTo = null; pinch = 0; });
+    c.addEventListener('contextmenu', e => { if (!this.on.menu) return; e.preventDefault(); pts.clear(); c.classList.remove('drag'); this.vel = null; const p = pos(e), w = this.toWorld(p[0], p[1]); this.on.menu(w[0], w[1], e.clientX, e.clientY); });
+    c.addEventListener('pointerdown', e => { if (e.button) return; c.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; last = pos(e); this.vel = null; this.anim = null; this.zoomTo = null; pinch = 0; });
     c.addEventListener('pointermove', e => {
       const p = pos(e); if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; return; } pts.set(e.pointerId, p);
       if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); this.x = w[0] - (m[0] - this.w / 2) / this.s; this.y = w[1] - (m[1] - this.h / 2) / this.s; } pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
@@ -2128,6 +2307,7 @@ class MapView {
   }
   hitAt(p) { for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (p[0] >= h.b[0] && p[0] <= h.b[2] && p[1] >= h.b[1] && p[1] <= h.b[3]) return h; } return null; }
   click(p) { const w = this.toWorld(p[0], p[1]); if (this.mode) { this.on.place && this.on.place(w[0], w[1]); return; } const h = this.hitAt(p) || this.houseAt(w); this.on.pick && this.on.pick(h); }
+  buildingAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; for (const b of getCity(this.world, q).buildings) if (inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, b }; } return null; }
   houseAt(w) { if (this.s < 260) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const b of C.buildings) if (b.shop && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, shop: b.shop }; } return null; }
 
   loop(now) {
@@ -2233,10 +2413,12 @@ function build() {
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
   <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
-    <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Realm names']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}<fieldset><legend>Paper</legend>${Object.entries(INKS).map(([k, v]) => `<label><input type="radio" name="inkstyle" value="${k}"> ${v.name}</label>`).join('')}</fieldset></div></div>
+    <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Realm names']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
+    <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
+    <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
   <div id="hint" role="status" hidden></div><div id="toast" role="status" aria-live="polite"></div>
   <div id="busy" hidden><div><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.globe}"/></svg><p>Raising mountains</p></div></div>
-  <dialog id="dlg"></dialog><section id="dun" hidden aria-label="Encounter map"></section><input type="file" id="file" accept=".realm,.json,.html" hidden>`;
+  <div id="menu" class="pop" role="menu" aria-label="Add encounter" hidden></div><dialog id="dlg"></dialog><section id="dun" hidden aria-label="Encounter map"></section><input type="file" id="file" accept=".realm,.json,.html" hidden>`;
 }
 
 // ---------- start ----------
@@ -2245,6 +2427,7 @@ function start() {
   map = new MapView($('#map')); map.viewer = PLAYER;
   map.pad = () => innerWidth < 760 ? [0, 0] : [$('#forge') && !$('#forge').hidden ? 340 : 0, !$('#info').hidden ? 380 : 0];
   map.on.pick = h => { if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) renameLabel(h.label); else closeInfo(); };
+  if (!PLAYER) map.on.menu = mapMenu;
   map.on.place = (x, y) => placeAt && placeAt(x, y);
   wire();
   let doc = EMBED && EMBED.doc, fresh = false;
@@ -2276,7 +2459,8 @@ function undo() {
   else busy(() => { world = openDoc(doc); show(true); stash(); toast('Undone'); });
 }
 function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(world.doc)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
-function setInk(k) { INK = INKS[k] || INKS.white; document.body.dataset.ink = INKS[k] ? k : 'white'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
+function setInk(k) {
+  INK = INKS[k] || INKS.white; const b = document.body.style; b.setProperty('--ink', INK.ink); ['--paper', '--shade', '--mute'].forEach((v, i) => b.setProperty(v, INK.ui[i])); b.colorScheme = INK.dark ? 'dark' : 'light'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
 
 // ---------- world shaping panel ----------
 function drawForge() {
@@ -2342,7 +2526,7 @@ const clocksHtml = poi => { const n = placeClocks(world.doc, poi); return n ? `<
 function openPlace(poi) {
   const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && !(PLAYER && world.doc.noDungeons); select(poi);
   const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
-  ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${notesHtml(poi)}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
+  ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
   if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
   e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); };
 }
@@ -2360,7 +2544,7 @@ let placeAt = null;
 function pickSpot(msg, fn) { map.mode = 'place'; map.c.style.cursor = 'crosshair'; const h = $('#hint'); h.innerHTML = `${esc(msg)} <button class="btn small">Cancel</button>`; h.hidden = false; $('button', h).onclick = endPick; placeAt = (x, y) => { if (fn(x, y) !== false) endPick(); }; }
 function endPick() { map.mode = null; placeAt = null; $('#hint').hidden = true; map.c.style.cursor = ''; }
 function okSpot(x, y) { if (x < 0 || y < 0 || x > WW || y > WH) { toast('That is off the edge of the world'); return false; } return true; }
-const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option></optgroup>`; };
+const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).filter(k => !isRoad(k)).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="On the road">${Object.keys(ROAD).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option></optgroup>`; };
 function dialog(html, onOk) {
   const d = $('#dlg'); d.innerHTML = `<form method="dialog">${html}</form>`; d.showModal(); const f = $('form', d);
   f.onsubmit = e => { e.preventDefault(); if (onOk(Object.fromEntries(new FormData(f)), e.submitter && e.submitter.value) !== false) d.close(); }; $$('[data-cancel]', d).forEach(b => b.onclick = () => d.close()); return d;
@@ -2375,15 +2559,41 @@ function placeForm(p, isNew) {
   <label class="check"><input type="checkbox" name="secret" ${p.secret ? 'checked' : ''}> Hide from players for now</label><label class="check town"><input type="checkbox" name="ruined" ${p.ruined ? 'checked' : ''}> In ruins</label>${isNew && !wet ? `<label class="check town"><input type="checkbox" name="road" checked> Build a road to the nearest town</label>` : ''}${wet ? '<p class="note">This spot is at sea.</p>' : ''}`;
 }
 function wireForm(d) { const k = $('[name=kind]', d), n = $('[name=name]', d), sync = () => { $$('.town', d).forEach(e => e.hidden = !isTown(k.value)); $('.place', d).hidden = !PLACE_KINDS[k.value]; }; let auto = n.value; sync(); k.onchange = () => { sync(); if (n.value === auto) n.value = auto = suggest(k.value); }; $('[data-roll]', d).onclick = () => n.value = auto = suggest(k.value); }
-function addPlace() {
-  closeInfo(); pickSpot('Click the map where the new place should go', (x, y) => {
+// the menu on a right click (or a long press): drop a road encounter right here
+function mapMenu(x, y, sx, sy) {
+  const m = $('#menu'), th = world.doc.params.theme; if (map.mode || !okSpot(x, y)) return;
+  const hit = map.buildingAt([x, y]), town = hit && !hit.poi.ruined ? hit.poi : null, taken = town && hit.b.shop; m.setAttribute('aria-label', town ? 'Building' : 'Add encounter');
+  if (taken) m.innerHTML = `<b>${esc(taken.name)}</b><button role="menuitem" data-s="open">${svg('shop', 18)}Show details</button><button role="menuitem" data-s="edit">${svg('edit', 18)}Edit shop</button>`;
+  else if (town) m.innerHTML = `<b>Create shop</b><button role="menuitem" data-t="">${svg('dice', 18)}Surprise me</button>${THEMES[th].allShops.map(s => s.type).sort((a, b) => a.localeCompare(b)).map(t => `<button role="menuitem" data-t="${esc(t)}">${svg('shop', 18)}${esc(t)}</button>`).join('')}`;
+  else m.innerHTML = `<b>Add encounter</b>${Object.keys(ROAD).map(k => `<button role="menuitem" data-k="${k}">${svg(k, 18)}${esc(kindLabel(th, k))}</button>`).join('')}<button role="menuitem" data-k="any">${svg('dice', 18)}Surprise me</button><hr><button role="menuitem" data-k="place">${svg('plus', 18)}Add another kind of place</button>`;
+  m.hidden = false; m.style.left = Math.max(8, Math.min(sx, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = Math.max(8, Math.min(sy, innerHeight - m.offsetHeight - 8)) + 'px'; $('button', m).focus({ preventScroll: true });
+  m.onclick = e => { const b = e.target.closest('button'); if (!b) return; m.hidden = true;
+    if (b.dataset.s) return b.dataset.s === 'edit' ? editShop(town, taken) : openTown(town, taken.id);
+    if (b.dataset.t != null) return createShop(town, b.dataset.t, hit.b.m);
+    if (b.dataset.k === 'place') return placeAtSpot(x, y); const ks = Object.keys(ROAD); addEncounter(b.dataset.k === 'any' ? ks[Math.floor(Math.random() * ks.length)] : b.dataset.k, x, y); };
+  m.onkeydown = e => { const bs = $$('button', m), i = bs.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); bs[(i + d + bs.length) % bs.length].focus(); } if (e.key === 'Escape') { e.stopPropagation(); m.hidden = true; map.c.focus({ preventScroll: true }); } };
+}
+function createShop(poi, type, spot) {
+  const s = { ...randomShop(world.doc, type || null, makeRng((Math.random() * 1e9) | 0)), id: 'x' + world.doc.nextId++, spot: [spot[0], spot[1]] };
+  change(() => (poi.extraShops = poi.extraShops || []).push(s)); openTown(poi, s.id, true); toast(`${s.name} is open for business`);
+}
+function addEncounter(kind, x, y) {
+  // a click close to a road means on the road
+  let bd = 26 / map.s, at = null; for (const R of world.roads) if (R.k !== 'sea') for (let k = 1; k < R.x.length; k++) { const ax = R.x[k - 1], ay = R.y[k - 1], dx = R.x[k] - ax, dy = R.y[k] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = dist(x, y, ax + dx * t, ay + dy * t); if (d < bd) { bd = d; at = [ax + dx * t, ay + dy * t]; } }
+  if (at) [x, y] = at; if (shoreAt(world.T, x, y, .05) < 0) return toast('That spot is in the water');
+  const near = nearestTown(world.doc, x, y), used = new Set(world.doc.pois.map(p => p.name)); let name = `${kindLabel(world.doc.params.theme, kind)}${near ? ' near ' + near.name : ''}`; for (let k = 0; used.has(name) && k < 12; k++) name = suggest(kind);
+  // hidden from players to begin with, or the surprise is spoiled
+  const q = { id: 'p' + world.doc.nextId++, kind, x, y, name, desc: '', notes: '', secret: true, clocks: 0, seed: (Math.random() * 2e9) | 0, plan: { floors: 1, size: 'small', busy: 1, want: { floors: 0, clocks: 0, size: 'small' } }, user: true };
+  change(d => d.pois.push(q)); openPoi(q, true); toast(`${name} added, hidden from players for now`);
+}
+function addPlace() { closeInfo(); pickSpot('Click the map where the new place should go', placeAtSpot); }
+function placeAtSpot(x, y) {
     if (!okSpot(x, y)) return false; const p = { x, y, kind: 'village', name: suggest('village'), desc: '', notes: '' };
     wireForm(dialog(placeForm(p, true) + dlgEnd('Add to map'), v => {
       const q = { id: 'p' + world.doc.nextId++, kind: v.kind, x, y, name: v.name.trim() || 'Unnamed', desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, seed: (Math.random() * 2e9) | 0, user: true }; if (isTown(v.kind)) { q.ruined = !!v.ruined; q.port = nearWater(world.T, x, y, TOWN_KINDS[v.kind].r * .9); }
       let road = null; const near = isTown(v.kind) && v.road && nearestTown(world.doc, x, y);
       change(d => { d.pois.push(q); if (near) { world.roadEdges = null; road = layRoad(world, q, near, TOWN_KINDS[v.kind].rank < 2 ? 'road' : 'trail'); } }); openPoi(q); toast(near && !road ? `${q.name} added. No land route to ${near.name} for a road.` : `${q.name} is on the map`);
     }));
-  });
 }
 function editPlace(p) {
   wireForm(dialog(placeForm(p) + dlgEnd('Save changes'), v => { change(() => { Object.assign(p, { kind: v.kind, name: v.name.trim() || p.name, desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, ruined: isTown(v.kind) && !!v.ruined }); }); openPoi(p, true); }));
@@ -2411,7 +2621,7 @@ function openDungeon(poi, level = 0) {
   el.innerHTML = `<header class="${D.depth > 3 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
   <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label>${PLAYER ? '' : `<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party"><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div><ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.trap ? `<p><b>Trap:</b> ${esc(o.trap)}.</p>` : ''}${o.loot ? `<p><b>Treasure:</b> ${esc(o.loot)}.</p>` : ''}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party"><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div><ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${o.trap ? `<p><b>Trap:</b> ${esc(o.trap)}.</p>` : ''}${o.loot ? `<p><b>Treasure:</b> ${esc(o.loot)}.</p>` : ''}</li>`).join('')}</ol></aside>` : ''}</div>`;
   el.hidden = false; paintDungeon(); fitDungeon(); $('[data-d=close]', el).focus({ preventScroll: true });
 }
 function paintDungeon() { dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid }); }
@@ -2485,11 +2695,13 @@ function find(q) {
 function wire() {
   const on = (q, ev, fn) => { const e = $(q); if (e) e.addEventListener(ev, fn); };
   on('#z-in', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, 2)); on('#z-out', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, .5)); on('#z-home', 'click', () => { closeInfo(); map.home(); });
-  on('#b-layers', 'click', e => { const l = $('#layers'); l.hidden = !l.hidden; e.currentTarget.setAttribute('aria-expanded', !l.hidden); });
-  on('#layers', 'change', e => { const t = e.target; if (t.dataset.layer) { map.show[t.dataset.layer] = t.checked; map.dirty = true; } else { world.doc.ink = t.value; setInk(t.value); if (!PLAYER) stash(); } });
+  const pops = [['#b-layers', '#layers'], ['#b-colors', '#colors']], popUp = id => pops.forEach(([b, p]) => { const show = p === id && $(p).hidden; $(p).hidden = !show; $(b).setAttribute('aria-expanded', show); });
+  pops.forEach(([b, p]) => on(b, 'click', () => popUp(p)));
+  on('#layers', 'change', e => { const t = e.target; map.show[t.dataset.layer] = t.checked; map.dirty = true; });
+  on('#colors', 'change', e => { world.doc.ink = e.target.value; setInk(e.target.value); const p = world.byId.get(map.sel); if (p && !$('#info').hidden) openPoi(p, true); if (!PLAYER) stash(); });
   on('#b-png', 'click', () => { map.c.toBlob(b => download(b, fileName(world.doc.title) + ' map.png')); });
   on('#find', 'input', e => find(e.target.value)); on('#find', 'keydown', e => { if (e.key === 'Enter') { const b = $('#found button'); if (b) b.click(); } if (e.key === 'Escape') { e.target.value = ''; find(''); } });
-  document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) { $('#layers').hidden = true; $('#b-layers').setAttribute('aria-expanded', false); } });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; });
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
   addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) closeDungeon(); else if (map.mode) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;

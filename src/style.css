@@ -1,6 +1,4 @@
 :root { --ink: #141414; --paper: #fff; --shade: #efefee; --mute: #5c5c5c; --serif: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
-[data-ink=parchment] { --ink: #2a1d10; --paper: #fbf3e0; --shade: #efe2c4; --mute: #6b573a; }
-[data-ink=night] { --ink: #eceae4; --paper: #23262a; --shade: #32363b; --mute: #b0b3b5; color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { font: 16px/1.45 var(--serif); color: var(--ink); background: var(--paper); overflow: hidden; }
@@ -135,3 +133,8 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 @media (max-width: 1100px) { #dun header .btn[title] span { display: none; } }
 .clocks { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-weight: 600; } .clocks span { display: flex; gap: 3px; }
 #dun header .clocks { margin: 0; font-size: 0; }
+#colors { width: 268px; max-height: calc(100vh - 90px); overflow-y: auto; } #colors fieldset:first-child { border-top: 0; margin: 0; padding: 0; } #colors label span { flex: 1; } #colors label { cursor: pointer; }
+#colors i { display: flex; border: 1.5px solid var(--ink); border-radius: 5px; overflow: hidden; } #colors i b { width: 13px; height: 17px; }
+#menu { position: fixed; right: auto; bottom: auto; width: 262px; gap: 2px; padding: 10px; z-index: 8; } #menu b { padding: 2px 8px 6px; } #menu hr { border: 0; border-top: 1.5px solid var(--ink); margin: 6px 0; width: 100%; }
+#menu button { display: flex; gap: 10px; align-items: center; min-height: 34px; padding: 4px 8px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } #menu button:hover, #menu button:focus-visible { background: var(--shade); }
+#menu { max-height: min(540px, calc(100vh - 16px)); overflow-y: auto; align-content: start; }

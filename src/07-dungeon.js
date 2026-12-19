@@ -155,10 +155,13 @@ function layTower(D, r, level) {
 function layField(D, r) {
   [D.w, D.h] = bySize(D, [30, 22], [40, 28], [56, 38]); D.cell = new Uint8Array(D.w * D.h).fill(1); D.field = true; const cx = D.w / 2, cy = D.h / 2, sx = v => Math.round(v * D.w / 40), sy = v => Math.round(v * D.h / 28);
   if (D.kind === 'wreck') { const sea = r.range(.3, .5); for (let x = 0; x < D.w; x++) { const e = Math.round(D.h * (1 - sea * .7) + Math.sin(x / 6 + r() * .2) * 2); for (let y = e; y < D.h; y++) S(D, x, y, 3); } D.ship = { x: cx, y: cy + 1, a: r.range(-.4, .4) }; }
-  else if (r.chance(.6)) { let y = r.int(4, D.h - 5); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, D.h - 5); } }
+  else if (isRoad(D.kind)) {
+    D.road = r() * 6.283; if (D.kind === 'bridge') { let x = cx - 2; for (let y = 0; y < D.h; y++) { for (let k = 0; k < 4; k++) S(D, Math.round(x) + k, y, 3); if (Math.abs(y - cy) > 4) x = clamp(x + r.int(-1, 1), cx - 5, cx + 2); else x = cx - 2; } }
+    dressRoad(D, r);
+  } else if (r.chance(.6)) { let y = r.int(4, D.h - 5); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, D.h - 5); } }
   if (D.kind === 'stones' || D.kind === 'portal') { const n = r.int(7, 11); for (let k = 0; k < n; k++) { const a = k / n * 6.283; D.items.push({ t: 'menhir', x: Math.round(cx + Math.cos(a) * 5.5), y: Math.round(cy + Math.sin(a) * 5.5) }); } D.items.push({ t: D.kind === 'portal' ? 'gateway' : 'altar', x: cx, y: cy }); }
   if (D.kind === 'camp') { D.items.push({ t: 'fire', x: cx, y: cy }); const n = r.int(4, 6); for (let k = 0; k < n; k++) { const a = k / n * 6.283 + r() * .3; D.items.push({ t: 'tent', x: Math.round(cx + Math.cos(a) * 6), y: Math.round(cy + Math.sin(a) * 5), big: k === 0 }); } }
-  for (let k = 0; k < bySize(D, 34, 60, 115); k++) { const x = r.int(0, D.w - 1), y = r.int(0, D.h - 1); if (dist(x, y, cx, cy) > 8 && G(D, x, y) === 1 && !near(D, x, y, 1.6)) D.items.push({ t: r.chance(.8) ? 'tree' : 'rubble', x, y }); }
+  for (let k = 0; k < bySize(D, 34, 60, 115); k++) { const x = r.int(0, D.w - 1), y = r.int(0, D.h - 1); if ((D.road == null ? dist(x, y, cx, cy) > 8 : Math.abs(y + .5 - roadY(D, x)) > (D.kind === 'ambush' ? 3.2 : 4.5) && dist(x, y, cx, cy) > 5) && G(D, x, y) === 1 && !near(D, x, y, 1.6)) D.items.push({ t: r.chance(.8) ? 'tree' : 'rubble', x, y }); }
   const pts = [[sx(5), cy], [cx, cy], [sx(r.int(26, 34)), sy(r.int(4, 8))], [sx(r.int(28, 35)), sy(r.int(18, 23))], [sx(13), sy(5)], [sx(13), sy(23)]].slice(0, r.int(...bySize(D, [2, 3], [3, 4], [5, 6])));
   D.rooms = pts.map(p => ({ cx: p[0] + .5, cy: p[1] + 2, cells: [] })); for (let y = 1; y < D.h - 1; y++) for (let x = 1; x < D.w - 1; x++) { const o = D.rooms.find(q => dist(q.cx, q.cy, x, y) < 5.5); if (o && G(D, x, y) === 1) o.cells.push([x, y]); }
   // the centre is where the trouble is
@@ -186,25 +189,27 @@ const MORE_AREAS = L('Old path|Thicket|Rocky rise|Quiet corner');
 function stock(D, doc, poi, r, kind) {
   const theme = doc.params.theme, t = THEMES[theme], party = doc.party || { level: 3, size: 4 }, hab = D.layout === 'cave' ? 'c' : D.layout === 'field' ? 'w' : 'u';
   // names and places come from the seed; only the numbers follow the party's level
-  const field = D.layout === 'field', names = r.shuffle((ROOM_KINDS[field ? 'field' : kind] || ROOM_KINDS.dungeon).slice()).filter(n => field ? !/Approach|Centre/.test(n) : !(D.cave && /pool|flooded/i.test(n))), sights = r.shuffle((field ? FIELD_SIGHTS : ROOM_SIGHTS).slice()), prizes = { a: r.shuffle(TREASURE.slice()), b: r.shuffle(BOSS_TREASURE.slice()) };
+  const field = D.layout === 'field', names = r.shuffle((ROAD[kind] ? ROAD_AREAS : ROOM_KINDS[field ? 'field' : kind] || ROOM_KINDS.dungeon).slice()).filter(n => field ? !/Approach|Centre/.test(n) : !(D.cave && /pool|flooded/i.test(n))), sights = r.shuffle((ROAD[kind] ? ROAD_SIGHTS : field ? FIELD_SIGHTS : ROOM_SIGHTS).slice()), prizes = { a: r.shuffle(TREASURE.slice()), b: r.shuffle(BOSS_TREASURE.slice()) };
   if (D.rooms.length > names.length && D.size === 'large') names.push(...r.shuffle((field ? MORE_AREAS : MORE_ROOMS).slice()));
-  const pool = t.mon.filter(m => m.h.includes(hab)), tier = clamp(Math.ceil(party.level / 4), 1, 5), last = D.level === D.depth - 1 || D.layout === 'field';
+  const road = ROAD[kind], wild = t.mon.filter(m => m.h.includes(hab)), folk = road && FOLK[kind] ? wild.filter(m => FOLK[kind].test(m.n)) : [], pool = folk.length ? folk : wild, tier = clamp(Math.ceil(party.level / 4), 1, 5), last = D.level === D.depth - 1 || D.layout === 'field';
   const gold = () => Math.round(r.range(8, 30) * (1 + party.level * 1.4)) , monster = (tt, roll) => { for (let d = 0; d < 5; d++) { let c = pool.filter(m => m.t === clamp(tt - d, 1, 5)); const own = FOLK[kind] ? c.filter(m => FOLK[kind].test(m.n)) : []; if (own.length) c = own; if (c.length) return c[Math.floor(roll * c.length)]; } return pool[0]; };
   const loot = (list, k) => list[k % list.length].replace('{g}', gold()).replace('{G}', Math.round(gold() * 14 / 10) * 10).replace('{c}', t.coin);
   const spot = o => { for (let k = 0; k < 30; k++) { const c = r.pick(o.cells); if (c && !near(D, c[0], c[1], 1) && dist(c[0] + .5, c[1] + .5, o.cx, o.cy) > 1.2 && G(D, c[0], c[1])) return c; } return o.cells[0] || [Math.floor(o.cx), Math.floor(o.cy)]; };
   D.rooms.forEach((o, k) => {
     o.n = k + 1; const boss = k === D.rooms.length - 1 && last; o.boss = boss;
-    o.name = boss && D.layout !== 'field' ? r.pick(['The inner sanctum', 'The last chamber', 'The seat of power', 'The bottom of it all']) : k === 0 && D.level === 0 && D.layout !== 'field' ? 'Entrance' : field ? (k === 0 ? 'Approach' : boss ? 'Centre' : names[k % names.length]) : o.wet ? (kind === 'mine' ? 'Flooded shaft' : 'Underground pool') : names[k % names.length];
+    o.name = boss && D.layout !== 'field' ? r.pick(['The inner sanctum', 'The last chamber', 'The seat of power', 'The bottom of it all']) : k === 0 && D.level === 0 && D.layout !== 'field' ? 'Entrance' : field ? (k === 0 ? (road ? 'The road in' : 'Approach') : boss ? (road ? road.centre : 'Centre') : names[k % names.length]) : o.wet ? (kind === 'mine' ? 'Flooded shaft' : 'Underground pool') : names[k % names.length];
     if (/Flooded room|Pool of visions/.test(o.name)) o.cells.forEach(c => { if (!o.w || dist(c[0] + .5, c[1] + .5, o.cx, o.cy) < Math.min(o.w, o.h) * .42) S(D, c[0], c[1], 3); });
     o.sight = sights[k % sights.length]; o.foes = [];
     const roll = r(), r1 = r(), r2 = r(), trapRoll = r(), lootRoll = r(), trap = r.pick(field ? FIELD_TRAPS : TRAPS), dc = 10 + r.int(0, 3) + Math.floor(party.level / 4);
-    if (boss) { const m = monster(Math.min(5, tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: 1 }); if (g !== m) o.foes.push({ n: g.n, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = 'Deadly'; }
-    else if (roll < .55 * D.busy && !(k === 0 && roll > .25 * D.busy)) {
+    if (road && !road.fight && boss) o.npc = roadNpc(kind, theme, r);
+    else if (road && road.fight === 'gang' && boss) { const m = monster(tier, r1); o.foes.push({ n: m.n + ' leader', c: 1, lead: 1 }, { n: m.n, c: Math.max(2, Math.round(party.size * (.7 + r2 * .5))) }); o.threat = 'Hard'; }
+    else if (boss) { const m = monster(Math.min(5, road ? tier : tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: 1 }); if (g !== m) o.foes.push({ n: g.n, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = road ? 'Hard' : 'Deadly'; }
+    else if (roll < .55 * D.busy * (road && !road.fight ? .4 : 1) && !(k === 0 && roll > .25 * D.busy)) {
       const tt = clamp(tier + (r2 < .3 ? -1 : 0), 1, 5), m = monster(tt, r1), step = (party.level - (m.t - 1) * 4) / 4, n = clamp(Math.round(party.size * (.35 + .6 * step) * (.7 + r2 * .6)), 1, 8);
       o.foes.push({ n: m.n, c: n }); const load = n / party.size / (.35 + .6 * step); o.threat = load > 1.1 ? 'Hard' : load > .75 ? 'Fair' : 'Easy';
     }
-    if (trapRoll < Math.min(.6, .2 * D.busy) && k) { const c = spot(o); o.trap = `${trap} (notice ${dc}, avoid ${dc + 1})`; D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
-    if (boss || lootRoll < .42) { const c = spot(o); o.loot = loot(boss ? prizes.b : prizes.a, k + D.level * 3); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); } else loot(prizes.a, k);
+    if (trapRoll < Math.min(.6, .2 * D.busy) && k && (!road || road.fight === 'gang')) { const c = spot(o); o.trap = `${trap} (notice ${dc}, avoid ${dc + 1})`; D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
+    if (boss || lootRoll < .42) { const c = spot(o); o.loot = loot(boss && !road ? prizes.b : prizes.a, k + D.level * 3); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); } else loot(prizes.a, k);
     if (o.foes.length) { const c = spot(o); o.mark = c; }
   });
 }
@@ -224,7 +229,7 @@ function placeClocks(doc, poi) {
     let min = 0, depth = 1;
     for (let l = 0; l < depth; l++) {
       const D = genDungeon(doc, poi, l); depth = D.depth;
-      for (const o of D.rooms) min += 5 + (o.foes.length ? (o.boss ? 45 : 25) : 0) + (o.trap ? 10 : 0);
+      for (const o of D.rooms) min += 5 + (o.foes.length ? (o.boss ? 45 : 25) : o.npc ? 20 : 0) + (o.trap ? 10 : 0);
     }
     lengthCache.set(key, min <= 75 ? 1 : min <= 150 ? 2 : min <= 270 ? 3 : min <= 480 ? 4 : 5);
   }

@@ -28,10 +28,12 @@ function build() {
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
   <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
-    <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Realm names']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}<fieldset><legend>Paper</legend>${Object.entries(INKS).map(([k, v]) => `<label><input type="radio" name="inkstyle" value="${k}"> ${v.name}</label>`).join('')}</fieldset></div></div>
+    <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Realm names']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
+    <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
+    <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
   <div id="hint" role="status" hidden></div><div id="toast" role="status" aria-live="polite"></div>
   <div id="busy" hidden><div><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.globe}"/></svg><p>Raising mountains</p></div></div>
-  <dialog id="dlg"></dialog><section id="dun" hidden aria-label="Encounter map"></section><input type="file" id="file" accept=".realm,.json,.html" hidden>`;
+  <div id="menu" class="pop" role="menu" aria-label="Add encounter" hidden></div><dialog id="dlg"></dialog><section id="dun" hidden aria-label="Encounter map"></section><input type="file" id="file" accept=".realm,.json,.html" hidden>`;
 }
 
 // ---------- start ----------
@@ -40,6 +42,7 @@ function start() {
   map = new MapView($('#map')); map.viewer = PLAYER;
   map.pad = () => innerWidth < 760 ? [0, 0] : [$('#forge') && !$('#forge').hidden ? 340 : 0, !$('#info').hidden ? 380 : 0];
   map.on.pick = h => { if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) renameLabel(h.label); else closeInfo(); };
+  if (!PLAYER) map.on.menu = mapMenu;
   map.on.place = (x, y) => placeAt && placeAt(x, y);
   wire();
   let doc = EMBED && EMBED.doc, fresh = false;
@@ -71,7 +74,8 @@ function undo() {
   else busy(() => { world = openDoc(doc); show(true); stash(); toast('Undone'); });
 }
 function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(world.doc)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
-function setInk(k) { INK = INKS[k] || INKS.white; document.body.dataset.ink = INKS[k] ? k : 'white'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
+function setInk(k) {
+  INK = INKS[k] || INKS.white; const b = document.body.style; b.setProperty('--ink', INK.ink); ['--paper', '--shade', '--mute'].forEach((v, i) => b.setProperty(v, INK.ui[i])); b.colorScheme = INK.dark ? 'dark' : 'light'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
 
 // ---------- world shaping panel ----------
 function drawForge() {
@@ -137,7 +141,7 @@ const clocksHtml = poi => { const n = placeClocks(world.doc, poi); return n ? `<
 function openPlace(poi) {
   const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && !(PLAYER && world.doc.noDungeons); select(poi);
   const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
-  ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${notesHtml(poi)}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
+  ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
   if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
   e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); };
 }
@@ -155,7 +159,7 @@ let placeAt = null;
 function pickSpot(msg, fn) { map.mode = 'place'; map.c.style.cursor = 'crosshair'; const h = $('#hint'); h.innerHTML = `${esc(msg)} <button class="btn small">Cancel</button>`; h.hidden = false; $('button', h).onclick = endPick; placeAt = (x, y) => { if (fn(x, y) !== false) endPick(); }; }
 function endPick() { map.mode = null; placeAt = null; $('#hint').hidden = true; map.c.style.cursor = ''; }
 function okSpot(x, y) { if (x < 0 || y < 0 || x > WW || y > WH) { toast('That is off the edge of the world'); return false; } return true; }
-const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option></optgroup>`; };
+const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).filter(k => !isRoad(k)).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="On the road">${Object.keys(ROAD).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option></optgroup>`; };
 function dialog(html, onOk) {
   const d = $('#dlg'); d.innerHTML = `<form method="dialog">${html}</form>`; d.showModal(); const f = $('form', d);
   f.onsubmit = e => { e.preventDefault(); if (onOk(Object.fromEntries(new FormData(f)), e.submitter && e.submitter.value) !== false) d.close(); }; $$('[data-cancel]', d).forEach(b => b.onclick = () => d.close()); return d;
@@ -170,15 +174,41 @@ function placeForm(p, isNew) {
   <label class="check"><input type="checkbox" name="secret" ${p.secret ? 'checked' : ''}> Hide from players for now</label><label class="check town"><input type="checkbox" name="ruined" ${p.ruined ? 'checked' : ''}> In ruins</label>${isNew && !wet ? `<label class="check town"><input type="checkbox" name="road" checked> Build a road to the nearest town</label>` : ''}${wet ? '<p class="note">This spot is at sea.</p>' : ''}`;
 }
 function wireForm(d) { const k = $('[name=kind]', d), n = $('[name=name]', d), sync = () => { $$('.town', d).forEach(e => e.hidden = !isTown(k.value)); $('.place', d).hidden = !PLACE_KINDS[k.value]; }; let auto = n.value; sync(); k.onchange = () => { sync(); if (n.value === auto) n.value = auto = suggest(k.value); }; $('[data-roll]', d).onclick = () => n.value = auto = suggest(k.value); }
-function addPlace() {
-  closeInfo(); pickSpot('Click the map where the new place should go', (x, y) => {
+// the menu on a right click (or a long press): drop a road encounter right here
+function mapMenu(x, y, sx, sy) {
+  const m = $('#menu'), th = world.doc.params.theme; if (map.mode || !okSpot(x, y)) return;
+  const hit = map.buildingAt([x, y]), town = hit && !hit.poi.ruined ? hit.poi : null, taken = town && hit.b.shop; m.setAttribute('aria-label', town ? 'Building' : 'Add encounter');
+  if (taken) m.innerHTML = `<b>${esc(taken.name)}</b><button role="menuitem" data-s="open">${svg('shop', 18)}Show details</button><button role="menuitem" data-s="edit">${svg('edit', 18)}Edit shop</button>`;
+  else if (town) m.innerHTML = `<b>Create shop</b><button role="menuitem" data-t="">${svg('dice', 18)}Surprise me</button>${THEMES[th].allShops.map(s => s.type).sort((a, b) => a.localeCompare(b)).map(t => `<button role="menuitem" data-t="${esc(t)}">${svg('shop', 18)}${esc(t)}</button>`).join('')}`;
+  else m.innerHTML = `<b>Add encounter</b>${Object.keys(ROAD).map(k => `<button role="menuitem" data-k="${k}">${svg(k, 18)}${esc(kindLabel(th, k))}</button>`).join('')}<button role="menuitem" data-k="any">${svg('dice', 18)}Surprise me</button><hr><button role="menuitem" data-k="place">${svg('plus', 18)}Add another kind of place</button>`;
+  m.hidden = false; m.style.left = Math.max(8, Math.min(sx, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = Math.max(8, Math.min(sy, innerHeight - m.offsetHeight - 8)) + 'px'; $('button', m).focus({ preventScroll: true });
+  m.onclick = e => { const b = e.target.closest('button'); if (!b) return; m.hidden = true;
+    if (b.dataset.s) return b.dataset.s === 'edit' ? editShop(town, taken) : openTown(town, taken.id);
+    if (b.dataset.t != null) return createShop(town, b.dataset.t, hit.b.m);
+    if (b.dataset.k === 'place') return placeAtSpot(x, y); const ks = Object.keys(ROAD); addEncounter(b.dataset.k === 'any' ? ks[Math.floor(Math.random() * ks.length)] : b.dataset.k, x, y); };
+  m.onkeydown = e => { const bs = $$('button', m), i = bs.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); bs[(i + d + bs.length) % bs.length].focus(); } if (e.key === 'Escape') { e.stopPropagation(); m.hidden = true; map.c.focus({ preventScroll: true }); } };
+}
+function createShop(poi, type, spot) {
+  const s = { ...randomShop(world.doc, type || null, makeRng((Math.random() * 1e9) | 0)), id: 'x' + world.doc.nextId++, spot: [spot[0], spot[1]] };
+  change(() => (poi.extraShops = poi.extraShops || []).push(s)); openTown(poi, s.id, true); toast(`${s.name} is open for business`);
+}
+function addEncounter(kind, x, y) {
+  // a click close to a road means on the road
+  let bd = 26 / map.s, at = null; for (const R of world.roads) if (R.k !== 'sea') for (let k = 1; k < R.x.length; k++) { const ax = R.x[k - 1], ay = R.y[k - 1], dx = R.x[k] - ax, dy = R.y[k] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = dist(x, y, ax + dx * t, ay + dy * t); if (d < bd) { bd = d; at = [ax + dx * t, ay + dy * t]; } }
+  if (at) [x, y] = at; if (shoreAt(world.T, x, y, .05) < 0) return toast('That spot is in the water');
+  const near = nearestTown(world.doc, x, y), used = new Set(world.doc.pois.map(p => p.name)); let name = `${kindLabel(world.doc.params.theme, kind)}${near ? ' near ' + near.name : ''}`; for (let k = 0; used.has(name) && k < 12; k++) name = suggest(kind);
+  // hidden from players to begin with, or the surprise is spoiled
+  const q = { id: 'p' + world.doc.nextId++, kind, x, y, name, desc: '', notes: '', secret: true, clocks: 0, seed: (Math.random() * 2e9) | 0, plan: { floors: 1, size: 'small', busy: 1, want: { floors: 0, clocks: 0, size: 'small' } }, user: true };
+  change(d => d.pois.push(q)); openPoi(q, true); toast(`${name} added, hidden from players for now`);
+}
+function addPlace() { closeInfo(); pickSpot('Click the map where the new place should go', placeAtSpot); }
+function placeAtSpot(x, y) {
     if (!okSpot(x, y)) return false; const p = { x, y, kind: 'village', name: suggest('village'), desc: '', notes: '' };
     wireForm(dialog(placeForm(p, true) + dlgEnd('Add to map'), v => {
       const q = { id: 'p' + world.doc.nextId++, kind: v.kind, x, y, name: v.name.trim() || 'Unnamed', desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, seed: (Math.random() * 2e9) | 0, user: true }; if (isTown(v.kind)) { q.ruined = !!v.ruined; q.port = nearWater(world.T, x, y, TOWN_KINDS[v.kind].r * .9); }
       let road = null; const near = isTown(v.kind) && v.road && nearestTown(world.doc, x, y);
       change(d => { d.pois.push(q); if (near) { world.roadEdges = null; road = layRoad(world, q, near, TOWN_KINDS[v.kind].rank < 2 ? 'road' : 'trail'); } }); openPoi(q); toast(near && !road ? `${q.name} added. No land route to ${near.name} for a road.` : `${q.name} is on the map`);
     }));
-  });
 }
 function editPlace(p) {
   wireForm(dialog(placeForm(p) + dlgEnd('Save changes'), v => { change(() => { Object.assign(p, { kind: v.kind, name: v.name.trim() || p.name, desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, ruined: isTown(v.kind) && !!v.ruined }); }); openPoi(p, true); }));
@@ -206,7 +236,7 @@ function openDungeon(poi, level = 0) {
   el.innerHTML = `<header class="${D.depth > 3 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
   <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label>${PLAYER ? '' : `<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party"><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div><ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.trap ? `<p><b>Trap:</b> ${esc(o.trap)}.</p>` : ''}${o.loot ? `<p><b>Treasure:</b> ${esc(o.loot)}.</p>` : ''}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party"><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div><ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${o.trap ? `<p><b>Trap:</b> ${esc(o.trap)}.</p>` : ''}${o.loot ? `<p><b>Treasure:</b> ${esc(o.loot)}.</p>` : ''}</li>`).join('')}</ol></aside>` : ''}</div>`;
   el.hidden = false; paintDungeon(); fitDungeon(); $('[data-d=close]', el).focus({ preventScroll: true });
 }
 function paintDungeon() { dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid }); }
@@ -280,11 +310,13 @@ function find(q) {
 function wire() {
   const on = (q, ev, fn) => { const e = $(q); if (e) e.addEventListener(ev, fn); };
   on('#z-in', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, 2)); on('#z-out', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, .5)); on('#z-home', 'click', () => { closeInfo(); map.home(); });
-  on('#b-layers', 'click', e => { const l = $('#layers'); l.hidden = !l.hidden; e.currentTarget.setAttribute('aria-expanded', !l.hidden); });
-  on('#layers', 'change', e => { const t = e.target; if (t.dataset.layer) { map.show[t.dataset.layer] = t.checked; map.dirty = true; } else { world.doc.ink = t.value; setInk(t.value); if (!PLAYER) stash(); } });
+  const pops = [['#b-layers', '#layers'], ['#b-colors', '#colors']], popUp = id => pops.forEach(([b, p]) => { const show = p === id && $(p).hidden; $(p).hidden = !show; $(b).setAttribute('aria-expanded', show); });
+  pops.forEach(([b, p]) => on(b, 'click', () => popUp(p)));
+  on('#layers', 'change', e => { const t = e.target; map.show[t.dataset.layer] = t.checked; map.dirty = true; });
+  on('#colors', 'change', e => { world.doc.ink = e.target.value; setInk(e.target.value); const p = world.byId.get(map.sel); if (p && !$('#info').hidden) openPoi(p, true); if (!PLAYER) stash(); });
   on('#b-png', 'click', () => { map.c.toBlob(b => download(b, fileName(world.doc.title) + ' map.png')); });
   on('#find', 'input', e => find(e.target.value)); on('#find', 'keydown', e => { if (e.key === 'Enter') { const b = $('#found button'); if (b) b.click(); } if (e.key === 'Escape') { e.target.value = ''; find(''); } });
-  document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) { $('#layers').hidden = true; $('#b-layers').setAttribute('aria-expanded', false); } });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; });
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
   addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) closeDungeon(); else if (map.mode) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;

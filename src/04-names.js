@@ -53,6 +53,7 @@ function nationName(theme, r, used) {
 }
 function placeName(theme, kind, r, used) {
   const t = THEMES[theme], label = kindLabel(theme, kind).replace(/^Old /, '');
+  if (isRoad(kind)) return `${label} at ${r.pick(ROAD_SPOTS)}`;
   for (let k = 0; ; k++) {
     const who = person(theme, r);
     const n = r.pick([
@@ -127,6 +128,7 @@ const PLACE_DESC = {
   custom: 'A place of note.'
 };
 function placeFacts(world, poi) {
+  if (isRoad(poi.kind)) return roadFacts(world, poi, nearestTown(world.doc, poi.x, poi.y, poi.id));
   const r = makeRng(poi.seed + 11), theme = world.doc.params.theme;
   const near = nearestTown(world.doc, poi.x, poi.y, poi.id), who = person(theme, r);
   const rumours = [

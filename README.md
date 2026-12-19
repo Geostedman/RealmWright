@@ -10,6 +10,9 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Scroll to zoom** from the whole world down to single shops. Click any marker for details
 - **Clocks** under a dungeon's pin show roughly how long it takes to play, from 1 (about an hour) to 5 (three evenings or more). Edit the place to set your own
 - **New layout**, inside an encounter map, redraws it with the number of floors, length and size you choose
+- **Right-click the map** (or long-press on an Android device) to add a road encounter there: an ambush, toll blockade, monster attack, broken-down wagon, caravan, washed-out bridge or strange traveler. New ones start hidden from players
+- **Right-click a building** when zoomed in on a town to open a shop there, picked from a list
+- **Map colors**, the palette button at the bottom right, switches between line art and full color palettes such as Storybook, Grim moor and Arcane night. Shared copies open in the colors you chose
 - **Add place**: put new towns, dungeons or landmarks on the map at any time
 - **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser
 - **Share**: writes one `.html` file with the world inside
@@ -30,7 +33,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `03-themes.js` | every name, shop, monster and phrase, by mood. Add a mood here |
 | `04-names.js` | name, shop and description writers |
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
-| `06-city.js`, `07-dungeon.js` | street plans and encounter maps |
+| `06-city.js`, `07-dungeon.js`, `07-road.js` | street plans, encounter maps and road encounters |
 | `08-art.js`, `09-map.js` | ink drawings, and the zoomable map |
 | `10-app.js` | panels, editing, saving, sharing |
 

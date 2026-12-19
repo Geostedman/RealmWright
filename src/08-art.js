@@ -1,17 +1,29 @@
 // ---------- art: every drawing is a few wobbly ink strokes ----------
 const INKS = {
-  white: { name: 'Ink on white', ink: '#141414', paper: '#ffffff', sea: '#e9eaea', soft: '#8b8b8b', river: '#e9eaea' },
-  parchment: { name: 'Parchment', ink: '#2a1d10', paper: '#f5ead0', sea: '#e3d3ac', soft: '#93805c', river: '#e3d3ac' },
-  night: { name: 'Chalk on slate', ink: '#eceae4', paper: '#23262a', sea: '#14161a', soft: '#83878c', river: '#14161a' }
+  white: { name: 'Ink on white', ink: '#141414', paper: '#ffffff', sea: '#e9eaea', soft: '#8b8b8b', river: '#e9eaea', woods: '#ededeb', ui: ['#ffffff', '#efefee', '#5c5c5c'] },
+  parchment: { name: 'Parchment', ink: '#2a1d10', paper: '#f5ead0', sea: '#e3d3ac', soft: '#93805c', river: '#e3d3ac', woods: '#e8d9b4', ui: ['#fbf3e0', '#efe2c4', '#6b573a'] },
+  night: { name: 'Chalk on slate', ink: '#eceae4', paper: '#23262a', sea: '#14161a', soft: '#83878c', river: '#14161a', woods: '#30353a', ui: ['#23262a', '#32363b', '#b0b3b5'], dark: true },
+  // Full color. ground lists: snow, tundra, pine forest, grassland, woodland, jungle, savanna, desert, swamp, strange land.
+  // rock colors hills then peaks; leaf colors round trees, pines, palms; ui is panel, hover and quiet text
+  storybook: { name: 'Storybook', ink: '#2b2620', paper: '#fffaf0', sea: '#8ec5d6', shallow: '#bfe3e3', river: '#8ec5d6', ground: L('#f7f7f2|#d9dcc4|#b4cda0|#cfe0a0|#b5d48f|#9fcb84|#e6d995|#f2dfa8|#b3c49a|#d9c3df'), rock: L('#dccb9c|#cbbfae'), leaf: L('#7fb069|#5f9a74|#8bbf5f'), street: '#efe3c8', farm: L('#f0d98a|#c9d98a|#e3c27a'), roofs: L('#d9755a|#c9614b|#e09a5f|#b8705c'), shop: '#f3c64f', mark: '#b23a2e', woods: '#93bf78', ui: ['#fffaf0', '#f1e6cf', '#6a5d4b'] },
+  harvest: { name: 'Harvest gold', ink: '#33200f', paper: '#fdf3dc', sea: '#9fb8ad', shallow: '#c9d3bb', river: '#9fb8ad', ground: L('#f6efe0|#dccfa8|#c4b57a|#ead08a|#e3b873|#c9b368|#edc98a|#f3dca6|#bfae80|#d9a796'), rock: L('#d9b483|#c4a68c'), leaf: L('#d98a3d|#a98a3f|#c7a23f'), street: '#f0dfbb', farm: L('#f2c14e|#dfa640|#cfb35a'), roofs: L('#a8482c|#8f3d2a|#bf6a35|#96573a'), shop: '#f7d774', mark: '#8c2f1b', woods: '#cf9a52', ui: ['#fdf3dc', '#f0dfbb', '#6e5336'] },
+  tropics: { name: 'Coral seas', ink: '#12333a', paper: '#fffdf2', sea: '#5fc4c6', shallow: '#a9ead9', river: '#5fc4c6', ground: L('#f4fbf7|#d8e6cf|#a5d6ac|#cdeaa0|#a8dc93|#86cf8e|#f0e09a|#fbe6b0|#a3cfa8|#f6bfae'), rock: L('#e8cf9f|#cdbfa6'), leaf: L('#4fb07a|#3f9c85|#63bf63'), street: '#fbeccb', farm: L('#f7dc7c|#b9e084|#f5c987'), roofs: L('#f0825f|#e8664f|#f4a65e|#3fa5a5'), shop: '#ffd34d', mark: '#c2402f', woods: '#74c288', ui: ['#fffdf2', '#e6f3e6', '#3f6266'] },
+  frost: { name: 'Frostfall', ink: '#1b2a3d', paper: '#f7fbff', sea: '#93b3cf', shallow: '#c8deec', river: '#93b3cf', ground: L('#ffffff|#e0eaf0|#bfd3d6|#d3e2dc|#c3d8d3|#b6d1c9|#dfe3d4|#e8e6da|#b9cad0|#cfcdea'), rock: L('#cfdae3|#b4c3d3'), leaf: L('#8fb5b0|#6d98a3|#9cc0ae'), street: '#e6edf2', farm: L('#dfe3cf|#cddbd6|#e6dfcb'), roofs: L('#5f7f9e|#7a94ad|#8a6f7d|#4f6d8a'), shop: '#f2cf7b', mark: '#26486e', woods: '#a5c4c0', ui: ['#f7fbff', '#e2ebf3', '#4b5f75'] },
+  brass: { name: 'Brass and soot', ink: '#2a211b', paper: '#f3e7d0', sea: '#8fa39b', shallow: '#b8bfae', river: '#8fa39b', ground: L('#ece6d8|#cfc6ae|#a9ad8c|#cdc196|#b7b183|#a5aa7a|#d9bf8c|#e2c99a|#a8a284|#c9a27e'), rock: L('#bfa684|#a8998a'), leaf: L('#8c9460|#73815f|#98994f'), street: '#d8c8ab', farm: L('#d8b45f|#b9ac6b|#c99a58'), roofs: L('#8a5a3a|#6f6a66|#a8703e|#5d6b69'), shop: '#e0a83a', mark: '#7a3b14', woods: '#979d6c', ui: ['#f3e7d0', '#e2d2b4', '#64513d'] },
+  grim: { name: 'Grim moor', ink: '#17161a', paper: '#e4e0da', sea: '#7d8790', shallow: '#a0a6a8', river: '#7d8790', ground: L('#dfdfe0|#b9b7ae|#8f9a8c|#b1b09a|#98a08a|#8b9a80|#b8ad90|#c6b99c|#8f947f|#a78f9c'), rock: L('#a59e94|#8f8c90'), leaf: L('#748068|#5f7067|#7b8460'), street: '#c5beb3', farm: L('#b5a878|#a3a582|#a8956e'), roofs: L('#5c4a4a|#4b4f58|#6d4340|#57524a'), shop: '#c9a24a', mark: '#7c1c1c', woods: '#7f8a74', ui: ['#e4e0da', '#d1cbc2', '#4f4a4a'] },
+  arcane: { name: 'Arcane night', ink: '#f0eaff', paper: '#241b3d', sea: '#121638', shallow: '#1f2b5c', river: '#1f3f78', ground: L('#4d5a86|#3a4468|#24505a|#34506a|#2b5660|#235a58|#4a4468|#574a6c|#30455a|#6a2f7a'), rock: L('#4b3f74|#5a4a8c'), leaf: L('#2f7f80|#2a6a86|#3a8a74'), street: '#33274f', farm: L('#4a4a7a|#3a5a72|#5a4378'), roofs: L('#7a3f9c|#4c4fa8|#9a3f86|#2f6f9c'), shop: '#b8872a', mark: '#ff9df0', woods: '#22545f', ui: ['#241b3d', '#382b5c', '#bdb2da'], dark: true },
+  ember: { name: 'Ember waste', ink: '#fbe6d2', paper: '#2b1a17', sea: '#160f12', shallow: '#3d1d1a', river: '#8a2f17', ground: L('#6a5a56|#4f4340|#3d4038|#524436|#46442f|#3f4630|#66482f|#744d30|#3c3a30|#7a2a1c'), rock: L('#5a3a30|#6e3a2a'), leaf: L('#5e5a34|#4c5440|#6a5a2e'), street: '#402a24', farm: L('#6e4a26|#5c4a2c|#7a4426'), roofs: L('#9a3a22|#7a2f24|#b0552a|#5e3a3a'), shop: '#b8791f', mark: '#ffb454', woods: '#3a3a26', ui: ['#2b1a17', '#45291f', '#d2b29c'], dark: true }
 };
+const FILL_OF = { hill: ['rock', 0], rock: ['rock', 1], peak: ['rock', 1], leafy: ['leaf', 0], conifer: ['leaf', 1], palm: ['leaf', 2], cactus: ['leaf', 1] };
+const inkFill = name => { const f = FILL_OF[name], a = f && INK[f[0]]; return a ? a[f[1]] : INK.paper; };
 let INK = INKS.white;
 
 // pen: strokes in a unit box, x -0.5..0.5 and y 0 (ground) up to -1, filled with paper
-function pen(c, s, lw) {
+function pen(c, s, lw, body = INK.paper) {
   c.lineJoin = c.lineCap = 'round'; c.strokeStyle = INK.ink; c.lineWidth = lw;
   const P = {
-    path(pts, close, fill) { c.beginPath(); pts.forEach((p, i) => i ? (p.length > 2 ? c.quadraticCurveTo(p[0] * s, p[1] * s, p[2] * s, p[3] * s) : c.lineTo(p[0] * s, p[1] * s)) : c.moveTo(p[0] * s, p[1] * s)); if (close) c.closePath(); if (fill) { c.fillStyle = fill === true ? INK.paper : fill; c.fill(); } c.stroke(); },
-    circ(x, y, r, fill) { c.beginPath(); c.arc(x * s, y * s, r * s, 0, 7); if (fill) { c.fillStyle = fill === true ? INK.paper : fill; c.fill(); } c.stroke(); },
+    path(pts, close, fill) { c.beginPath(); pts.forEach((p, i) => i ? (p.length > 2 ? c.quadraticCurveTo(p[0] * s, p[1] * s, p[2] * s, p[3] * s) : c.lineTo(p[0] * s, p[1] * s)) : c.moveTo(p[0] * s, p[1] * s)); if (close) c.closePath(); if (fill) { c.fillStyle = fill === true ? body : fill; c.fill(); } c.stroke(); },
+    circ(x, y, r, fill) { c.beginPath(); c.arc(x * s, y * s, r * s, 0, 7); if (fill) { c.fillStyle = fill === true ? body : fill; c.fill(); } c.stroke(); },
     thin(k) { c.lineWidth = lw * k; }
   };
   return P;
@@ -34,6 +46,8 @@ const GLYPHS = {
   dune(P, r) { P.path([[-.5, 0], [-.2, -.34, .05, -.3], [.2, -.1, .5, 0]]); P.thin(.6); P.path([[.05, -.3], [-.02, -.12, .1, -.02]]); },
   tuft(P, r) { P.path([[-.12, 0], [-.18, -.35]]); P.path([[0, 0], [0, -.45]]); P.path([[.12, 0], [.2, -.32]]); },
   reed(P, r) { P.path([[-.35, 0], [.35, 0]]); P.path([[-.15, 0], [-.18, -.55]]); P.path([[.02, 0], [.02, -.75]]); P.path([[.17, 0], [.22, -.5]]); P.circ(.02, -.72, .035, INK.ink); },
+  sand(P, r) { for (let k = 0; k < 5; k++) P.circ(r.range(-.42, .42), r.range(-.5, 0), .018, INK.ink); },
+  marsh(P, r) { P.thin(.8); P.path([[-.42, 0], [.1, 0]]); P.path([[-.05, -.2], [.42, -.2]]); P.path([[-.3, -.38], [.05, -.38]]); },
   drift(P, r) { P.thin(.7); P.path([[-.4, 0], [-.1, -.2, .12, -.04], [.25, -.12, .4, 0]]); },
   rock(P, r) { P.path([[-.36, 0], [-.3, -.3], [-.05, -.46], [.24, -.34], [.38, 0]], true, true); P.thin(.6); P.path([[.02, -.4], [.08, -.16], [.2, -.08]]); },
   shroom(P, r) { P.path([[-.07, 0], [-.05, -.45], [.05, -.45], [.07, 0]], false, true); P.path([[-.36, -.42], [-.3, -.9, 0, -.9], [.3, -.9, .36, -.42], [0, -.32, -.36, -.42]], true, true); P.circ(-.1, -.65, .05); P.circ(.13, -.58, .04); },
@@ -57,7 +71,7 @@ function glyph(name, variant, size, dpr, old) {
   if (spriteCache.size > 900) spriteCache.clear();
   const c = document.createElement('canvas'), pad = 3; c.width = Math.ceil((q * 1.15 + pad * 2) * dpr); c.height = Math.ceil((q * 1.3 + pad * 2) * dpr);
   const g = c.getContext('2d'); g.scale(dpr, dpr); g.translate(q * .575 + pad, q * 1.25 + pad);
-  GLYPHS[name](pen(g, q, clamp(q * .055, .75, 2.6)), makeRng(hashStr(name) + variant * 977), old);
+  GLYPHS[name](pen(g, q, clamp(q * .055, .75, 2.6), inkFill(name)), makeRng(hashStr(name) + variant * 977), old);
   s = { c, w: c.width / dpr, h: c.height / dpr, ox: q * .575 + pad, oy: q * 1.25 + pad }; spriteCache.set(key, s); return s;
 }
 const stamp = (ctx, s, x, y) => ctx.drawImage(s.c, x - s.ox, y - s.oy, s.w, s.h);
@@ -71,7 +85,9 @@ const ICONS = {
   custom: 'M12 2l3 7 7 .6-5.300 4.700L18.300 22 12 18l-6.300 4 1.600-7.700L2 9.600 9 9z', shop: 'M3 9l2-6h14l2 6z M5 9v12h14V9 M9 21v-7h6v7 M3 9c0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0',
   search: 'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14z M15 15l6 6', plus: 'M12 4v16 M4 12h16', minus: 'M4 12h16', save: 'M12 3v12 M7 10l5 5 5-5 M4 20h16', open: 'M3 20V5h6l2 3h10v12z M3 11h18', share: 'M12 15V3 M7 8l5-5 5 5 M5 12v9h14v-9', close: 'M5 5l14 14 M19 5L5 19', dice: 'M4 4h16v16H4z M8 8h.01 M16 8h.01 M12 12h.01 M8 16h.01 M16 16h.01', edit: 'M4 20l1-5L16 4l4 4L9 19z M13 7l4 4', trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 11v6 M14 11v6', move: 'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3', eye: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z', hide: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M4 20L20 4', undo: 'M8 5L3 10l5 5 M3 10h11a6 6 0 0 1 0 12h-3', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M2 12h20 M12 2c-6 6-6 14 0 20 M12 2c6 6 6 14 0 20', layers: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5', image: 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15.500 8h.01', sliders: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4', print: 'M6 9V3h12v6 M4 9h16v8h-3 M7 17H4V9 M7 14h10v7H7z', down: 'M6 9l6 6 6-6'
 };
+ICONS.palette = 'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-.8-1.500.2-3 2-3H18a3 3 0 0 0 3-3C21 7 17 3 12 3z M7.500 12h.01 M9.500 8h.01 M14.500 8h.01';
 ICONS.clock = 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 6v6l4 3';
+for (const k in ROAD) ICONS[k] = ROAD[k].icon;
 const iconPath = {}; const icon2d = k => iconPath[k] || (iconPath[k] = new Path2D(ICONS[k] || ICONS.custom));
 const svg = (k, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[k] || ICONS.custom}"/></svg>`;
 
@@ -93,7 +109,7 @@ function drawMarker(c, kind, x, y, sz, o = {}) {
   } else {
     // a teardrop pin whose tip touches the spot
     const r = sz / 2; c.beginPath(); c.arc(0, -r * 1.55, r, Math.PI * .82, Math.PI * .18); c.quadraticCurveTo(r * .35, -r * .5, 0, 0); c.quadraticCurveTo(-r * .35, -r * .5, -r * .81, -r * .96); c.closePath();
-    c.strokeStyle = INK.paper; c.lineWidth = 4; c.stroke(); c.fillStyle = o.hot ? INK.paper : INK.ink; c.fill(); c.strokeStyle = INK.ink; c.lineWidth = 1.6; c.stroke();
+    c.strokeStyle = INK.paper; c.lineWidth = 4; c.stroke(); c.fillStyle = o.hot ? INK.paper : INK.mark || INK.ink; c.fill(); c.strokeStyle = INK.ink; c.lineWidth = 1.6; c.stroke();
     if (o.secret) { c.setLineDash([2, 3]); c.strokeStyle = INK.paper; c.lineWidth = 1.6; c.stroke(); c.setLineDash([]); }
     const k = sz * .62 / 24; c.translate(-12 * k, -r * 1.55 - 12 * k); c.scale(k, k); c.strokeStyle = o.hot ? INK.ink : INK.paper; c.lineWidth = 2.4; c.stroke(icon2d(kind));
   }
@@ -127,8 +143,9 @@ function drawDungeon(D, opt) {
   }
   g.save(); g.clip(shape, D.cave ? 'evenodd' : 'nonzero');
   wetCells(D, g, P, r);
+  if (D.road != null) drawRoad(g, D, P);
   if (opt.grid !== false) { g.strokeStyle = INK.ink; g.globalAlpha = .32; g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); for (let x = 1; x < D.w; x++) { g.moveTo(x * P, 0); g.lineTo(x * P, D.h * P); } for (let y = 1; y < D.h; y++) { g.moveTo(0, y * P); g.lineTo(D.w * P, y * P); } g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
-  if (D.field) for (let k = 0; k < 170; k++) { const x = r() * D.w, y = r() * D.h; if (G(D, x | 0, y | 0) === 1) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
+  if (D.field) for (let k = 0; k < 170; k++) { const x = r() * D.w, y = r() * D.h; if (G(D, x | 0, y | 0) === 1 && (D.road == null || Math.abs(y - roadY(D, x)) > 2)) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
   g.restore();
   if (D.inner) { g.fillStyle = INK.ink; for (const q of D.inner) g.fillRect(q[0] * P - .5, q[1] * P - .5, P + 1, P + 1); g.lineWidth = 9; g.strokeStyle = INK.ink; g.beginPath(); g.arc(D.shapes[0].c[0] * P, D.shapes[0].c[1] * P, D.shapes[0].c[2] * P, 0, 7); g.stroke(); }
   if (D.ship) shipwreck(g, D.ship, P);
@@ -173,6 +190,14 @@ function shipwreck(g, s, P) {
   g.fillStyle = INK.sea; g.lineWidth = 3; g.beginPath(); g.moveTo(-P * 2, -w * .8); g.lineTo(-P, -w * .2); g.lineTo(-P * 1.6, w * .1); g.lineTo(-P * .3, w * .55); g.lineTo(P, w * .2); g.lineTo(P * .5, -w * .3); g.lineTo(P * 1.3, -w * .9); g.closePath(); g.fill(); g.stroke();
   for (const x of [-5.5, 4.5]) { g.beginPath(); g.arc(x * P, 0, P * .4, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore();
 }
+function drawRoad(g, D, P) {
+  const gaps = D.kind === 'bridge' ? [[0, D.w / 2 - 2.2], [D.w / 2 + 2.2, D.w]] : [[0, D.w]]; g.save(); g.lineCap = 'butt';
+  for (const [a, b] of gaps) {
+    const line = o => { g.beginPath(); for (let x = a; x <= b + .01; x += .5) { const y = roadY(D, x) + o + (o ? (hash01(31, x * 2, o * 4) - .5) * .16 : 0); x === a ? g.moveTo(x * P, y * P) : g.lineTo(x * P, y * P); } g.stroke(); };
+    g.strokeStyle = INK.street || INK.paper; g.lineWidth = 3 * P; line(0); g.strokeStyle = INK.ink; g.lineWidth = 2.4; line(-1.5); line(1.5); g.globalAlpha = .4; g.lineWidth = 1.6; g.setLineDash([14, 9]); line(-.5); line(.5); g.setLineDash([]); g.globalAlpha = 1;
+  }
+  g.restore();
+}
 const box = (g, x, y, w, h, f) => { g.fillStyle = f || INK.paper; g.fillRect(x, y, w, h); g.strokeStyle = INK.ink; g.strokeRect(x, y, w, h); };
 const PROPS = {
   pillar(g, P) { g.beginPath(); g.arc(0, 0, P * .28, 0, 7); g.fillStyle = INK.ink; g.fill(); },
@@ -196,11 +221,14 @@ const PROPS = {
   bones(g, P, i) { g.rotate(i.rot * .8); g.strokeStyle = INK.ink; g.lineWidth = 2; for (const a of [-.5, .55]) { g.save(); g.rotate(a); g.beginPath(); g.moveTo(-P * .3, 0); g.lineTo(P * .3, 0); g.stroke(); for (const x of [-.3, .3]) for (const y of [-.05, .05]) { g.beginPath(); g.arc(x * P, y * P, 1.8, 0, 7); g.stroke(); } g.restore(); } },
   nest(g, P) { g.strokeStyle = INK.ink; g.lineWidth = 1.5; for (let k = 0; k < 3; k++) { g.beginPath(); g.ellipse(0, 0, P * (.42 - k * .06), P * (.36 - k * .05), k * .5, 0, 7); g.stroke(); } g.fillStyle = INK.paper; for (const q of [[-.1, 0], [.1, -.06], [.03, .12]]) { g.beginPath(); g.ellipse(q[0] * P, q[1] * P, P * .08, P * .11, .3, 0, 7); g.fill(); g.stroke(); } },
   cart(g, P, i) { g.rotate(i.rot * 1.571); g.lineWidth = 2; box(g, -P * .36, -P * .24, P * .72, P * .48); g.fillStyle = INK.ink; for (const x of [-.22, .22]) for (const y of [-.31, .24]) g.fillRect(x * P - 4, y * P, 8, P * .08); },
+  wagon(g, P, i) { g.rotate((i.tip || 0) * .9); g.lineWidth = 2.4; g.fillStyle = INK.ink; for (const x of [-.75, .75]) for (const y of [-.82, .68]) g.fillRect((x - .26) * P, y * P, P * .52, P * .14); box(g, -P * 1.25, -P * .66, P * 2.5, P * 1.32); g.lineWidth = 1.4; g.beginPath(); for (const x of [-.75, -.25, .25, .75]) { g.moveTo(x * P, -P * .66); g.quadraticCurveTo((x + .12) * P, 0, x * P, P * .66); } g.moveTo(P * 1.25, -P * .16); g.lineTo(P * 1.9, -P * .1); g.moveTo(P * 1.25, P * .16); g.lineTo(P * 1.9, P * .1); g.stroke(); },
+  log(g, P) { g.rotate(1.45); g.lineWidth = 2.6; box(g, -P * 2.1, -P * .24, P * 4.2, P * .48); g.beginPath(); g.ellipse(P * 2.1, 0, P * .12, P * .24, 0, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.lineWidth = 1.5; g.beginPath(); for (const [x, y] of [[-1.5, -.8], [-.6, .85], [.5, -.75], [1.2, .7]]) { g.moveTo(x * P, Math.sign(y) * P * .24); g.lineTo((x - .3) * P, y * P); } g.moveTo(-P * 1.7, 0); g.lineTo(P * 1.5, P * .04); g.stroke(); },
+  planks(g, P, i) { if (i.flip) g.scale(-1, 1); g.lineWidth = 2; for (let k = 0; k < 5; k++) box(g, (-.9 + k * .44) * P, -P * (1.4 - (k === 4 ? .5 : 0)), P * .36, P * (2.8 - (k % 2) * .25 - (k === 4 ? 1 : 0))); },
   mast(g, P, i) { g.rotate(i.rot * .7 + .3); g.lineWidth = 2; box(g, -P * 1.2, -P * .1, P * 2.4, P * .2); },
   tent(g, P, i) { const s = P * (i.big ? 1.7 : 1.2); g.rotate(i.rot * 1.571); g.lineWidth = 2.4; box(g, -s * .6, -s * .45, s * 1.2, s * .9); g.lineWidth = 1.5; g.beginPath(); g.moveTo(-s * .6, 0); g.lineTo(s * .6, 0); for (let k = -2; k <= 2; k++) { g.moveTo(k * s * .22, 0); g.lineTo(k * s * .25, s * .4); } g.stroke(); },
   menhir(g, P, i) { g.rotate(i.x * .7 + i.y); g.lineWidth = 2.6; g.strokeStyle = INK.ink; g.fillStyle = INK.paper; g.beginPath(); g.moveTo(-P * .4, P * .2); g.lineTo(-P * .34, -P * .2); g.lineTo(P * .3, -P * .26); g.lineTo(P * .42, P * .16); g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1.2; g.beginPath(); g.moveTo(-P * .1, -P * .12); g.lineTo(P * .06, P * .1); g.lineTo(P * .16, -P * .08); g.stroke(); },
   gateway(g, P) { g.strokeStyle = INK.ink; for (let k = 5; k > 0; k--) { g.lineWidth = k % 2 ? 2.5 : 1.2; g.beginPath(); g.ellipse(0, 0, P * .36 * k, P * .3 * k, k * .4, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } },
-  tree(g, P, i) { const r = makeRng(i.x * 13 + i.y * 7), s = P * r.range(.75, 1.15); g.strokeStyle = INK.ink; g.fillStyle = INK.paper; g.lineWidth = 2.2; g.beginPath(); for (let k = 0; k <= 9; k++) { const a = k / 9 * 6.283, b = (k - .5) / 9 * 6.283; if (!k) g.moveTo(s, 0); else g.quadraticCurveTo(Math.cos(b) * s * 1.32, Math.sin(b) * s * 1.32, Math.cos(a) * s, Math.sin(a) * s); } g.fill(); g.stroke(); g.lineWidth = 1.3; g.beginPath(); g.arc(s * .1, s * .1, s * .55, .2, 1.6); g.stroke(); g.beginPath(); g.arc(-s * .1, -s * .1, s * .3, 3.4, 4.8); g.stroke(); },
+  tree(g, P, i) { const r = makeRng(i.x * 13 + i.y * 7), s = P * r.range(.75, 1.15); g.strokeStyle = INK.ink; g.fillStyle = inkFill('leafy'); g.lineWidth = 2.2; g.beginPath(); for (let k = 0; k <= 9; k++) { const a = k / 9 * 6.283, b = (k - .5) / 9 * 6.283; if (!k) g.moveTo(s, 0); else g.quadraticCurveTo(Math.cos(b) * s * 1.32, Math.sin(b) * s * 1.32, Math.cos(a) * s, Math.sin(a) * s); } g.fill(); g.stroke(); g.lineWidth = 1.3; g.beginPath(); g.arc(s * .1, s * .1, s * .55, .2, 1.6); g.stroke(); g.beginPath(); g.arc(-s * .1, -s * .1, s * .3, 3.4, 4.8); g.stroke(); },
   chest(g, P) { g.lineWidth = 2.2; box(g, -P * .34, -P * .24, P * .68, P * .48); g.beginPath(); g.moveTo(-P * .34, -P * .04); g.lineTo(P * .34, -P * .04); g.stroke(); box(g, -P * .07, -P * .1, P * .14, P * .16, INK.ink); },
   trap(g, P) { g.strokeStyle = INK.ink; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(-P * .4, -P * .4, P * .8, P * .8); g.setLineDash([]); g.beginPath(); g.moveTo(-P * .22, -P * .22); g.lineTo(P * .22, P * .22); g.moveTo(P * .22, -P * .22); g.lineTo(-P * .22, P * .22); g.stroke(); },
   stairs(g, P, i) { g.lineWidth = 2; box(g, -P * .5, -P * .5, P, P); for (let k = 0; k < 6; k++) { const y = -P * .42 + k * P * .17, w = P * (i.dir === 'down' ? .45 - k * .065 : .12 + k * .065); g.beginPath(); g.moveTo(-w, y); g.lineTo(w, y); g.stroke(); } if (i.dir === 'in') { g.font = `italic 700 ${P * .5}px ${SERIF}`; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = INK.paper; g.strokeText('Way in', 0, i.above ? -P * .62 : P * 1.02); g.fillStyle = INK.ink; g.fillText('Way in', 0, i.above ? -P * .62 : P * 1.02); } }
