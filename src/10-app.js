@@ -11,7 +11,7 @@ const SLIDERS = [
   ['water', 'Sea level', 'Mostly land', 'Mostly ocean'], ['age', 'World age', 'Young, jagged', 'Ancient, worn'], ['mountains', 'Mountains', 'Flat', 'Towering'], ['temperature', 'Temperature', 'Frozen', 'Scorching'],
   ['wetness', 'Wetness', 'Arid', 'Drenched'], ['rivers', 'Rivers', 'None', 'Everywhere'], ['strange', 'Strangeness', 'Ordinary', 'Deeply odd']
 ];
-const PEOPLE = [['settlements', 'Settlements', 'Wilderness', 'Crowded', 0, 100], ['kingdoms', 'Realms', '1', '14', 1, 14], ['dangers', 'Dungeons and dangers', 'Safe', 'Perilous', 0, 100]];
+const PEOPLE = [['settlements', 'Settlements', 'Wilderness', 'Crowded', 0, 100], ['kingdoms', 'Factions', '1', '14', 1, 14], ['dangers', 'Dungeons and dangers', 'Safe', 'Perilous', 0, 100]];
 const SHAPES = [['continents', 'Continents'], ['pangaea', 'One great land'], ['twin', 'Two rivals'], ['islands', 'Archipelago'], ['inland', 'Inland sea']];
 const SEEDS = L('Aldermoor|Wintersun|Old Copper|Nine Keys|Saltglass|Hearthfall|Mothwing|Grey Harbour|Lanternfish|Thornapple|Quiet Giant|Emberlight|Paper Moon|Foxglove|Long Division|Seventh Bell');
 
@@ -28,7 +28,7 @@ function build() {
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
   <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
-    <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Realm names']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
+    <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
     <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
     <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
   <div id="realms" role="group" aria-label="Realm" hidden></div>
@@ -42,7 +42,7 @@ function start() {
   build();
   map = new MapView($('#map')); map.viewer = PLAYER;
   map.pad = () => innerWidth < 760 ? [0, 0] : [$('#forge') && !$('#forge').hidden ? 340 : 0, !$('#info').hidden ? 380 : 0];
-  map.on.pick = h => { if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) renameLabel(h.label); else closeInfo(); };
+  map.on.pick = h => { if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) { if (h.label.kind === 'nation') { const k = world.doc.nations.findIndex((n, i) => factionLabel(world.doc, i) === h.label); k < 0 ? renameLabel(h.label) : openFactions(k); } else renameLabel(h.label); } else closeInfo(); };
   if (!PLAYER) map.on.menu = mapMenu;
   map.on.place = (x, y) => placeAt && placeAt(x, y);
   wire();
@@ -64,7 +64,7 @@ function busy(fn, msg) {
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
 
 // ---------- changes, undo, autosave ----------
-const edited = () => { const d = world.doc; return !!(d.touched || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.extras || p.extraShops)); };
+const edited = () => { const d = world.doc; return !!(d.touched || d.claims || d.ties || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.folk || p.extras || p.extraShops)); };
 function snap() { undoStack.push({ s: JSON.stringify(root), at: hereId() }); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false; }
 function change(fn, opt = {}) {
   snap();
@@ -81,15 +81,15 @@ function setInk(k) {
 
 // ---------- world shaping panel ----------
 function drawForge() {
-  if (world.doc.realm) return drawRealmPanel();
+  if (facs) return drawFactions(); if (world.doc.realm) return drawRealmPanel();
   const p = world.doc.params, sl = (id, label, a, b, lo = 0, hi = 100) => `<div class="sl"><label for="s-${id}">${label}</label><input type="range" id="s-${id}" data-p="${id}" min="${lo}" max="${hi}" value="${p[id]}" aria-describedby="e-${id}"><div class="ends" id="e-${id}"><span>${a}</span><span>${b}</span></div></div>`;
   $('#forge').innerHTML = `<div class="head"><h2>Shape world</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll">
   <h3>Mood</h3><div class="moods" role="radiogroup" aria-label="Mood">${Object.values(THEMES).filter(t => !t.mirror).map(t => `<button role="radio" aria-checked="${t.id === p.theme}" data-theme="${t.id}"><canvas width="112" height="64" data-art="${t.id}"></canvas><b>${t.name}</b></button>`).join('')}</div><p class="note" id="mood-tag">${esc(THEMES[p.theme].tag)}.</p><button class="btn small" id="b-suit" hidden>Match the land to this mood</button>
   <h3>Land</h3><div class="sl"><label for="s-shape">Shape of the land</label><select id="s-shape">${SHAPES.map(s => `<option value="${s[0]}" ${s[0] === p.landmass ? 'selected' : ''}>${s[1]}</option>`).join('')}</select></div>${SLIDERS.map(s => sl(...s)).join('')}
   <h3>People and peril</h3>${PEOPLE.map(s => sl(...s)).join('')}
   <h3>Town names</h3><label for="s-names" class="note">One per line, biggest places first. Any left over are made up for you.</label><textarea id="s-names" rows="5" placeholder="Greywater&#10;Saint Orla&#10;Low Harrow">${esc((p.names || []).join('\n'))}</textarea>
-  <h3>Seed</h3><div class="row"><input id="s-seed" value="${esc(p.seed)}" aria-label="World seed" maxlength="60" spellcheck="false"><button class="btn icon" id="b-dice" title="Roll a new seed" aria-label="Roll a new seed">${svg('dice')}</button></div><p class="note">The same seed and sliders always make the same world.</p>${realmListHtml()}</div>
-  <div class="foot"><p class="note warn" id="stale" hidden>You have edited this world. Rebuilding keeps the places you added and redoes everything else. Undo brings it back.</p><button class="btn solid wide" id="b-build">New random world</button></div>`;
+  <h3>Seed</h3><div class="row"><input id="s-seed" value="${esc(p.seed)}" aria-label="World seed" maxlength="60" spellcheck="false"><button class="btn icon" id="b-dice" title="Roll a new seed" aria-label="Roll a new seed">${svg('dice')}</button></div><p class="note">The same seed and sliders always make the same world.</p>${factionsHtml()}${realmListHtml()}</div>
+  <div class="foot"><p class="note warn" id="stale" hidden>You have edited this world. Rebuilding keeps the places you added and redoes everything else, including borders you drew. Undo brings it back.</p><button class="btn solid wide" id="b-build">New random world</button></div>`;
   $$('[data-art]').forEach(moodArt);
   forgeState();
 }
@@ -120,7 +120,7 @@ function rebuild() {
     show(!moved); if (moved) map.home(); stash(); $('#forge .scroll').scrollTop = top; const f = focus && document.getElementById(focus); if (f && $('#forge').contains(f)) f.focus();
   }, moved ? 'Raising mountains' : 'Founding towns');
 }
-function toggleForge(on) { const f = $('#forge'); if (!f) return; f.hidden = on === undefined ? !f.hidden : !on; $('#b-world').setAttribute('aria-expanded', !f.hidden); document.body.classList.toggle('forge-open', !f.hidden); if (map.autoHome) map.home(); map.dirty = true; }
+function toggleForge(on) { const f = $('#forge'); if (!f) return; if (facs && (on === false || on === undefined && !f.hidden)) closeFactions(); f.hidden = on === undefined ? !f.hidden : !on; $('#b-world').setAttribute('aria-expanded', !f.hidden); document.body.classList.toggle('forge-open', !f.hidden); if (map.autoHome) map.home(); map.dirty = true; }
 
 // ---------- details panel ----------
 function panel(html) { if (innerWidth < 760) toggleForge(false); const e = $('#info'); e.innerHTML = html; e.hidden = false; document.body.classList.add('info-open'); const s = $('.scroll', e); if (s) s.scrollTop = 0; map.dirty = true; return e; }
@@ -134,9 +134,9 @@ const notesHtml = poi => PLAYER || !poi.notes ? '' : `<h3>Storyteller notes</h3>
 
 function openTown(poi, shopId, still, markId) {
   const f = townFacts(world, poi), nat = nationAt(world, poi.x, poi.y), city = getCity(world, poi), shops = city.shops, marks = city.marks, homes = city.homes, coin = THEMES[world.doc.params.theme].coin; select(poi);
-  const e = panel(`${headHtml(poi, `${TOWN_KINDS[poi.kind].label}${nat ? ' in ' + esc(nat.name) : ''}`)}<div class="scroll">${tags(poi)}<p>${esc(poi.desc || f.desc)}</p>
+  const e = panel(`${headHtml(poi, `${esc(townKind(poi))}${nat ? ' in ' + esc(nat.name) : ''}`)}<div class="scroll">${tags(poi)}${frontHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
   <dl><div><dt>People</dt><dd>${poi.ruined ? 'Few, if any' : f.pop.toLocaleString('en')}</dd></div><div><dt>Ruled by</dt><dd>${esc(cap1(f.ruler))}</dd></div><div><dt>Speaks for the town</dt><dd>${esc(f.speaker)}, ${esc(f.speakerFolk)}</dd></div></dl>
-  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button></div>${crossHtml(poi)}${notesHtml(poi)}
+  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button>${PLAYER ? '' : `<button class="btn" data-do="convert">${svg('person', 18)}People and faction</button>`}</div>${crossHtml(poi)}${notesHtml(poi)}
   ${PLAYER ? '' : `<h3>What is going on</h3><ul class="hooks">${f.hooks.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`}
   ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}<div class="acts"><button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
   ${homesHtml(homes, markId)}
@@ -146,7 +146,7 @@ function openTown(poi, shopId, still, markId) {
   if (shopId) { map.selShop = poi.id + shopId; const d = $(`[data-shop="${shopId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
   e.onclick = ev => {
     const b = ev.target.closest('button'); if (!b) return; if (common(b, poi)) return;
-    if (b.dataset.do === 'visit') visit(poi); if (b.dataset.do === 'addshop') editShop(poi, null); if (b.dataset.edit) editShop(poi, shops.find(s => s.id === b.dataset.edit));
+    if (b.dataset.do === 'visit') visit(poi); if (b.dataset.do === 'convert') convertTown(poi); if (b.dataset.do === 'addshop') editShop(poi, null); if (b.dataset.edit) editShop(poi, shops.find(s => s.id === b.dataset.edit));
     if (b.dataset.mgo) { const k = marks.find(q => q.id === b.dataset.mgo); map.selShop = poi.id + k.id; map.flyTo(poi.x + k.m[0], poi.y + k.m[1], 1100); }
     if (b.dataset.mname) renameMark(poi, marks.find(q => q.id === b.dataset.mname)); if (homeClicks(b, poi, homes)) return;
     if (b.dataset.go) { const s = shops.find(q => q.id === b.dataset.go); map.selShop = poi.id + s.id; map.flyTo(poi.x + s.at[0], poi.y + s.at[1], 1500); }
@@ -156,7 +156,7 @@ const visit = poi => map.flyTo(poi.x, poi.y, Math.min(map.w - map.inset[0] - map
 const clocksHtml = poi => { const n = placeClocks(world.doc, poi); return n ? `<p class="clocks" title="${LENGTHS[n]}"><span role="img" aria-label="Length ${n} of 5">${svg('clock', 17).repeat(n)}</span>${LENGTHS[n]}</p>` : ''; };
 function openPlace(poi) {
   const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && !(PLAYER && world.doc.noDungeons); select(poi);
-  const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
+  const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${frontHtml(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
   ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${crossHtml(poi)}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
   if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false, ground: groundOf(poi) }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
   e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); };
@@ -192,7 +192,7 @@ function placeForm(p, isNew) {
 }
 function wireForm(d) { const k = $('[name=kind]', d), n = $('[name=name]', d), sync = () => { $$('.town', d).forEach(e => e.hidden = !isTown(k.value)); $('.place', d).hidden = !PLACE_KINDS[k.value]; }; let auto = n.value; sync(); k.onchange = () => { sync(); if (n.value === auto) n.value = auto = suggest(k.value); }; $('[data-roll]', d).onclick = () => n.value = auto = suggest(k.value); }
 function createShop(poi, type, spot) {
-  const s = { ...randomShop(world.doc, type || null, makeRng((Math.random() * 1e9) | 0)), id: 'x' + world.doc.nextId++, spot: [spot[0], spot[1]] };
+  const s = { ...randomShop(world.doc, type || null, makeRng((Math.random() * 1e9) | 0), poi), id: 'x' + world.doc.nextId++, spot: [spot[0], spot[1]] };
   change(() => (poi.extraShops = poi.extraShops || []).push(s)); openTown(poi, s.id, true); toast(`${s.name} is open for business`);
 }
 function addEncounter(kind, x, y) {
@@ -217,14 +217,14 @@ function editPlace(p) {
   wireForm(dialog(placeForm(p) + dlgEnd('Save changes'), v => { change(() => { Object.assign(p, { kind: v.kind, name: v.name.trim() || p.name, desc: v.desc.trim(), notes: v.notes.trim(), secret: !!v.secret, clocks: +v.clocks || 0, streets: v.streets || '', ruined: isTown(v.kind) && !!v.ruined }); }); openPoi(p, true); }));
 }
 function editShop(poi, s) {
-  const isNew = !s, r = makeRng((Math.random() * 1e9) | 0), types = THEMES[world.doc.params.theme].allShops; s = s || randomShop(world.doc, null, r);
+  const isNew = !s, r = makeRng((Math.random() * 1e9) | 0), types = THEMES[world.doc.params.theme].allShops; s = s || randomShop(world.doc, null, r, poi);
   const d = dialog(`<h2>${isNew ? 'Add a shop' : 'Edit shop'}</h2>${isNew ? `<label>Kind of shop<span class="row"><select name="type">${types.map(t => `<option ${t.type === s.type ? 'selected' : ''}>${t.type}</option>`).join('')}</select><button type="button" class="btn icon" data-roll aria-label="Roll another" title="Roll another">${svg('dice')}</button></span></label>` : `<label>Kind of shop<input name="type" value="${esc(s.type)}" required></label>`}
   <label>Name<input name="name" value="${esc(s.name)}" required maxlength="80"></label><label>What it does<input name="purpose" value="${esc(s.purpose)}"></label><label>Owner<input name="owner" value="${esc(s.owner)}" required></label><label>Secret<textarea name="secret" rows="2">${esc(s.secret)}</textarea></label>
   <div class="end">${isNew ? '' : '<button class="btn" value="del">Close this shop</button>'}<span class="gap"></span><button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid" value="ok">${isNew ? 'Add shop' : 'Save changes'}</button></div>`, (v, act) => {
     const val = { type: v.type.trim(), name: v.name.trim(), purpose: v.purpose.trim().replace(/\.$/, ''), owner: v.owner.trim(), secret: v.secret.trim() }; let id = s.id;
     change(() => { if (isNew) { id = 'x' + world.doc.nextId++; (poi.extraShops = poi.extraShops || []).push({ ...s, ...val, id }); } else { poi.shopEdits = { ...(poi.shopEdits || {}), [s.id]: act === 'del' ? { gone: true } : { ...((poi.shopEdits || {})[s.id] || {}), ...val } }; } }); openTown(poi, act === 'del' ? null : id, true);
   });
-  if (isNew) { const fill = t => { s = randomShop(world.doc, t, r); for (const k of ['name', 'purpose', 'owner', 'secret']) $(`[name=${k}]`, d).value = s[k]; $('[name=type]', d).value = s.type; }; $('[name=type]', d).onchange = e => fill(e.target.value); $('[data-roll]', d).onclick = () => fill($('[name=type]', d).value); }
+  if (isNew) { const fill = t => { s = randomShop(world.doc, t, r, poi); for (const k of ['name', 'purpose', 'owner', 'secret']) $(`[name=${k}]`, d).value = s[k]; $('[name=type]', d).value = s.type; }; $('[name=type]', d).onchange = e => fill(e.target.value); $('[data-roll]', d).onclick = () => fill($('[name=type]', d).value); }
 }
 function renameLabel(l) {
   dialog(`<h2>Rename</h2><label>Name on the map<input name="name" value="${esc(l.name)}" required maxlength="80"></label><div class="end"><button class="btn" value="del">Remove name</button><span class="gap"></span><button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid" value="ok">Save</button></div>`, (v, act) => change(d => { if (act === 'del') d.labels = d.labels.filter(q => q.id !== l.id); else { if (l.kind === 'nation') { const n = d.nations.find(q => q.name === l.name); if (n) n.name = v.name.trim(); } l.name = v.name.trim() || l.name; } }, { light: true }));
@@ -314,7 +314,7 @@ function share() {
 function find(q) {
   const ul = $('#found'); q = q.trim().toLowerCase(); if (!q) { ul.hidden = true; return; }
   const score = n => { n = n.toLowerCase(); const i = n.indexOf(q); return i < 0 ? 99 : i === 0 ? 0 : n[i - 1] === ' ' ? 1 : 2; }; const th = world.doc.params.theme;
-  const res = [...world.doc.pois.map(p => ({ n: p.name, s: score(p.name) + (isTown(p.kind) ? TOWN_KINDS[p.kind].rank * .1 : .5), k: kindLabel(th, p.kind), p })), ...world.doc.labels.map(l => ({ n: l.name, s: score(l.name) + .3, k: { nation: 'Realm', range: 'Mountains', sea: 'Sea', bay: 'Sea', river: 'River', lake: 'Lake', island: 'Island' }[l.kind] || 'Region', l }))].filter(r => r.s < 90).sort((a, b) => a.s - b.s).slice(0, 9);
+  const res = [...world.doc.pois.map(p => ({ n: p.name, s: score(p.name) + (isTown(p.kind) ? TOWN_KINDS[p.kind].rank * .1 : .5), k: kindLabel(th, p.kind), p })), ...world.doc.labels.map(l => ({ n: l.name, s: score(l.name) + .3, k: { nation: 'Faction', range: 'Mountains', sea: 'Sea', bay: 'Sea', river: 'River', lake: 'Lake', island: 'Island' }[l.kind] || 'Region', l }))].filter(r => r.s < 90).sort((a, b) => a.s - b.s).slice(0, 9);
   ul.innerHTML = res.length ? res.map((r, i) => `<li><button data-i="${i}"><b>${esc(r.n)}</b><span>${esc(r.k)}</span></button></li>`).join('') : '<li class="none">Nothing by that name</li>'; ul.hidden = false;
   ul.onclick = e => { const b = e.target.closest('button'); if (!b) return; const r = res[+b.dataset.i]; ul.hidden = true; $('#find').value = ''; if (r.p) { openPoi(r.p); isTown(r.p.kind) ? visit(r.p) : map.flyTo(r.p.x, r.p.y, 14); } else map.flyTo(r.l.x, r.l.y, Math.min(map.w, map.h) * .7 / r.l.size); };
 }
@@ -329,14 +329,15 @@ function wire() {
   on('#find', 'input', e => find(e.target.value)); on('#find', 'keydown', e => { if (e.key === 'Enter') { const b = $('#found button'); if (b) b.click(); } if (e.key === 'Escape') { e.target.value = ''; find(''); } });
   document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; });
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) closeDungeon(); else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) closeDungeon(); else if (map.brush) { map.brush.cancel(); setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
   on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
   on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));
-  const F = $('#forge'); F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (realmClick(b)) return; if (b.hasAttribute('data-x')) toggleForge(false); if (b.id === 'b-suit') suitLand(); if (b.dataset.theme) { setMood(b.dataset.theme); $$('[data-theme]', F).forEach(q => q.setAttribute('aria-checked', q === b)); } const roll = () => { const r = Math.random; return SEEDS[(r() * SEEDS.length) | 0] + ' ' + ((r() * 900 + 100) | 0); }; if (b.id === 'b-dice') { const s = roll(); $('#s-seed').value = s; setParam('seed', s); } if (b.id === 'b-build') { clearTimeout(setParam.t); if (!pend) { if (edited() && !b.dataset.sure) { b.dataset.sure = 1; $('#stale').hidden = false; b.textContent = 'Yes, make a new world'; return; } pend = { ...world.doc.params, seed: roll() }; } rebuild(); } });
-  F.addEventListener('change', e => { const t = e.target; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
+  const F = $('#forge'); F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (realmClick(b) || facClick(b)) return; if (b.hasAttribute('data-x')) toggleForge(false); if (b.id === 'b-suit') suitLand(); if (b.dataset.theme) { setMood(b.dataset.theme); $$('[data-theme]', F).forEach(q => q.setAttribute('aria-checked', q === b)); } const roll = () => { const r = Math.random; return SEEDS[(r() * SEEDS.length) | 0] + ' ' + ((r() * 900 + 100) | 0); }; if (b.id === 'b-dice') { const s = roll(); $('#s-seed').value = s; setParam('seed', s); } if (b.id === 'b-build') { clearTimeout(setParam.t); if (!pend) { if (edited() && !b.dataset.sure) { b.dataset.sure = 1; $('#stale').hidden = false; b.textContent = 'Yes, make a new world'; return; } pend = { ...world.doc.params, seed: roll() }; } rebuild(); } });
+  F.addEventListener('input', e => { if (e.target.dataset.facs === 'size') facChange(e.target); });
+  F.addEventListener('change', e => { const t = e.target; if (facChange(t)) return; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
   if (MODE === 'gm') addEventListener('beforeunload', e => { if (dirtyDoc) e.preventDefault(); });
 }
 window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, goRealm, genDungeon, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console

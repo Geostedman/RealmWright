@@ -15,10 +15,11 @@ function makeMirror(base, o) {
   const d = { format: base.format, version: base.version, params: { ...base.params, theme, names: [] }, title: o.title, realm: o.realm, secret: !!o.secret, roll: o.roll || 0, ink: o.ink || (K ? K.ink : base.ink), party: copy(base.party || { level: 3, size: 4 }), nextId: o.realm.slice(1) * 100000, pois: [], roads: copy(base.roads), labels: [] };
   const smaller = { city: 'town', town: 'village' };
   for (const p of base.pois) {
-    if (p.gate || isRoad(p.kind)) continue; const town = isTown(p.kind), q = { id: p.id, kind: p.kind, x: p.x, y: p.y, seed: p.seed }, roll = r(), word = K && r.pick(K.names); if (p.port) q.port = true;
+    if (p.gate || isRoad(p.kind)) continue; const town = isTown(p.kind), q = { id: p.id, kind: p.kind, x: p.x, y: p.y, seed: p.seed }, roll = r(), word = K && r.pick(K.names); if (p.port) q.port = true; if (p.folk) q.folk = p.folk;
     if (town) { q.streets = streetPlan(p, base.params.theme); if (p.ruined || theme === 'shadow' && p.kind !== 'capital' && roll < .35) q.ruined = true; if (theme === 'fey' && roll < .5 && smaller[p.kind]) q.kind = smaller[p.kind]; }
     q.name = town || p.kind === 'custom' ? (K ? word.replace('{n}', () => p.name) : town ? townName(theme, r, used) : `${p.name} (${o.title})`) : placeName(theme, p.kind, r, used); used.add(q.name); d.pois.push(q);
   }
+  if (base.claims) d.claims = base.claims; if (base.ties) d.ties = { ...base.ties };
   d.nations = base.nations.map(n => ({ ...n, name: nationName(theme, r, used) }));
   d.labels = base.labels.map(l => { const n = l.kind === 'nation' ? base.nations.findIndex(q => q.name === l.name) : -1; return { ...l, name: n >= 0 ? d.nations[n].name : l.kind === 'nation' ? nationName(theme, r, used) : geoName(theme, l.kind, r, used) }; });
   return d;
@@ -35,7 +36,7 @@ function carryRealms(prev, next, ids) {
 
 // ----- moving between them. The view stays exactly where it is -----
 function goRealm(id, at) {
-  if (building) return; clearTimeout(setParam.t); pend = null; endPick(); if (!$('#dun').hidden) closeDungeon(); const doc = docOf(root, id);
+  if (building) return; clearTimeout(setParam.t); pend = null; endPick(); closeFactions(true); if (!$('#dun').hidden) closeDungeon(); const doc = docOf(root, id);
   busy(() => { world = finishWorld({ doc, T: world.T }); setInk(doc.ink || 'white'); show(true); const p = at && world.byId.get(at); if (p) openPoi(p, true); }, `Crossing into ${doc.title}`);
 }
 function drawRealms() {
@@ -68,7 +69,7 @@ function drawRealmPanel() {
   const d = world.doc, t = THEMES[d.params.theme];
   $('#forge').innerHTML = `<div class="head"><h2>${esc(d.title)}</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll"><p>${esc((REALM_KINDS[t.id] || {}).what || t.tag)}.</p><p class="note">This is a mirror of ${esc(root.title)}. To change the shape of the land, go back there.</p>
   <button class="btn solid wide" data-realm="">${svg('globe', 18)}Back to ${esc(root.title)}</button>
-  <h3>Players</h3><p class="note">${d.secret ? 'Player copies leave this realm out.' : 'Player copies include this realm.'}</p><button class="btn wide" data-realm-do="secret">${svg(d.secret ? 'eye' : 'hide', 18)}${d.secret ? 'Reveal to players' : 'Hide from players'}</button>
+  ${factionsHtml()}<h3>Players</h3><p class="note">${d.secret ? 'Player copies leave this realm out.' : 'Player copies include this realm.'}</p><button class="btn wide" data-realm-do="secret">${svg(d.secret ? 'eye' : 'hide', 18)}${d.secret ? 'Reveal to players' : 'Hide from players'}</button>
   <h3>This realm</h3><p class="note">Making it again gives every place a new name and picks up towns added to ${esc(root.title)}. It keeps places and notes you added here, but not your edits to the rest.</p><button class="btn wide" data-realm-do="again">${svg('dice', 18)}Make it again</button><button class="btn wide" data-realm-do="del">${svg('trash', 18)}Remove this realm</button></div>`;
 }
 function realmClick(b) {

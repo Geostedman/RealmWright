@@ -12,9 +12,10 @@ function townName(theme, r, used) {
   }
   return r.pick(t.town1).trim() + ' ' + cap1(r.pick(t.town2));
 }
-function person(theme, r) {
-  const t = THEMES[theme], given = r.pick(t.given), sur = r.pick(t.sur1) + r.pick(t.sur2);
-  return { given, sur, name: given + ' ' + sur, folk: r.pick(t.folk) };
+// someone from this mood, or from the people a town belongs to
+function person(theme, r, poi) {
+  const t = THEMES[theme], R = poi && poi.folk ? raceOf(poi.folk) : {}, given = r.pick(R.given || t.given), sur = r.pick(R.sur1 || t.sur1) + r.pick(R.sur2 || t.sur2);
+  return { given, sur, name: given + ' ' + sur, folk: r.pick(R.one ? [...Array(7).fill(R.one), t.folk[poi.seed % t.folk.length]] : t.folk) };
 }
 function fillName(pattern, theme, r, who) {
   const t = THEMES[theme]; let last = '';
@@ -79,7 +80,7 @@ function townShops(doc, poi) {
     return r.pick(common);
   };
   for (let i = 0; i < n; i++) {
-    const s = pickType(i), who = person(theme, r); counts[s.type] = (counts[s.type] || 0) + 1;
+    const s = pickType(i), who = person(theme, r, poi); counts[s.type] = (counts[s.type] || 0) + 1;
     let name; for (let k = 0; k < 12; k++) { name = fillName(r.pick(s.names), theme, r, who); if (!used.has(name)) break; }
     used.add(name);
     out.push({
@@ -91,8 +92,8 @@ function townShops(doc, poi) {
   const ed = poi.shopEdits || {};
   return out.map(s => ed[s.id] ? { ...s, ...ed[s.id] } : s).filter(s => !s.gone);
 }
-function randomShop(doc, type, r) {
-  const theme = doc.params.theme, t = THEMES[theme], s = t.allShops.find(x => x.type === type) || r.pick(t.allShops), who = person(theme, r);
+function randomShop(doc, type, r, poi) {
+  const theme = doc.params.theme, t = THEMES[theme], s = t.allShops.find(x => x.type === type) || r.pick(t.allShops), who = person(theme, r, poi);
   return { type: s.type, purpose: s.purpose, name: fillName(r.pick(s.names), theme, r, who), owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), wares: s.wares };
 }
 
@@ -114,15 +115,15 @@ const LANDMARKS = {
 // ----- flavour for the side panel -----
 function townFacts(world, poi) {
   const theme = world.doc.params.theme, t = THEMES[theme], r = makeRng(poi.seed + 11), k = TOWN_KINDS[poi.kind];
-  const ruler = person(theme, r), trades = r.some(t.trade, 2);
+  const R = poi.folk ? raceOf(poi.folk) : {}, ruler = person(theme, r, poi), trades = r.some(t.trade, 2);
   const i = cellAt(poi.x, poi.y), T = world.T;
   const b = T.biome[i];
   const setting = poi.port ? 'on the shore' : T.relief[i] === 2 ? 'high in the mountains' : T.riverGap(poi.x, poi.y) < 1 ? 'on the river' :
     ['', '', 'in the snow', 'on the tundra', 'among the pines', 'in open grassland', 'at the edge of the woods', 'in the jungle', 'on the savanna', 'in the desert', 'beside the marsh', 'close to the ' + t.special][b] || 'on the coast';
   const pop = poi.pop || Math.round(r.range(k.pop[0], k.pop[1]) / 10) * 10;
   return {
-    pop, ruler: r.pick(t.gov), speaker: ruler.name, speakerFolk: ruler.folk, trades,
-    desc: `A ${{ capital: 'great capital', city: 'busy city', town: 'market town', village: 'small village' }[poi.kind]} ${setting}. ${r.pick(t.mood)} It is known for ${trades[0]} and ${trades[1]}.`,
+    pop, ruler: r.pick(R.gov || t.gov), speaker: ruler.name, speakerFolk: ruler.folk, trades,
+    desc: `A ${{ capital: 'great capital', city: 'busy city', town: 'market town', village: 'small village' }[poi.kind]} ${setting}. ${r.pick(t.mood)}${R.look ? ' ' + R.look : ''} It is known for ${trades[0]} and ${trades[1]}.`,
     hooks: r.some(COMMON_HOOKS, poi.kind === 'village' ? 1 : 2)
   };
 }

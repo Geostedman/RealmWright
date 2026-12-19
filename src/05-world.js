@@ -74,8 +74,6 @@ function newDoc(params, keep) {
 // Rebuild everything derivable after loading or editing a doc
 function openDoc(doc) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }) }); }
 function finishWorld(world) {
-  world.realm = claimLand(world);
-  world.borders = traceBorders(world);
   refreshWorld(world);
   return world;
 }
@@ -85,6 +83,7 @@ function refreshWorld(world) {
   world.towns = doc.pois.filter(p => isTown(p.kind));
   world.cities = world.cities || new Map();
   world.roads = doc.roads.map(rd => { const l = smoothLine(T, rd.pts, rd.k === 'sea' ? 4 : 5, rd.k === 'sea' ? 0 : 1.3); l.k = rd.k; return l; });
+  layTerritory(world);
 }
 function nationAt(world, x, y) {
   const i = clamp(Math.floor(y / HC), 0, HH - 1) * HW + clamp(Math.floor(x / HC), 0, HW - 1), n = world.realm[i];
@@ -202,7 +201,7 @@ const addEdge = (set, a, b) => set.add(Math.min(a, b) * 4e5 + Math.max(a, b));
 function claimLand(world) {
   const { doc, T } = world, N = HW * HH, own = new Uint8Array(N).fill(255), best = new Float32Array(N).fill(1e9), heap = new Heap(N);
   const full = i => ((i / HW) | 0) * 2 * GW + (i % HW) * 2;
-  doc.nations.forEach((n, k) => { const i = clamp(Math.floor(n.y / HC), 0, HH - 1) * HW + clamp(Math.floor(n.x / HC), 0, HW - 1); best[i] = 0; own[i] = k; heap.push(0, i); });
+  doc.nations.forEach((n, k) => { if (n.gone || n.x == null) return; const i = clamp(Math.floor(n.y / HC), 0, HH - 1) * HW + clamp(Math.floor(n.x / HC), 0, HW - 1); best[i] = 0; own[i] = k; heap.push(0, i); });
   while (heap.n) {
     const i = heap.pop(), ci = heap.topKey; if (ci > best[i] + 1e-3 || ci > 130) continue;
     const x = i % HW, y = (i / HW) | 0;
@@ -216,13 +215,13 @@ function claimLand(world) {
   return own;
 }
 function traceBorders(world) {
-  const { realm, T } = world, next = new Map(), V = HW + 1;
+  const { zones: realm, T } = world, sides = new Map(), next = new Map(), V = HW + 1;
   const wet = (x, y) => T.water[y * 2 * GW + x * 2] === 1;
-  const link = (a, b) => { for (const [p, q] of [[a, b], [b, a]]) { if (!next.has(p)) next.set(p, []); next.get(p).push(q); } };
+  const link = (a, b, p, q) => { sides.set(Math.min(a, b) * 2e5 + Math.max(a, b), [p, q]); for (const [p, q] of [[a, b], [b, a]]) { if (!next.has(p)) next.set(p, []); next.get(p).push(q); } };
   for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) {
     const n = realm[y * HW + x];
-    if (x + 1 < HW && realm[y * HW + x + 1] !== n && !wet(x, y) && !wet(x + 1, y)) link(y * V + x + 1, (y + 1) * V + x + 1);
-    if (y + 1 < HH && realm[(y + 1) * HW + x] !== n && !wet(x, y) && !wet(x, y + 1)) link((y + 1) * V + x, (y + 1) * V + x + 1);
+    if (x + 1 < HW && realm[y * HW + x + 1] !== n && !wet(x, y) && !wet(x + 1, y)) link(y * V + x + 1, (y + 1) * V + x + 1, n, realm[y * HW + x + 1]);
+    if (y + 1 < HH && realm[(y + 1) * HW + x] !== n && !wet(x, y) && !wet(x, y + 1)) link((y + 1) * V + x, (y + 1) * V + x + 1, n, realm[(y + 1) * HW + x]);
   }
   const used = new Set(), out = [], key = (a, b) => Math.min(a, b) * 2e5 + Math.max(a, b);
   const walk = (a, b) => {
@@ -241,7 +240,7 @@ function traceBorders(world) {
     // average neighbours to lose the staircase, keep ends fixed so borders meet
     let p = c.map(v => [(v % V) * HC, Math.floor(v / V) * HC]);
     for (let k = 0; k < 3; k++) p = p.map((q, i) => i === 0 || i === p.length - 1 ? q : [(p[i - 1][0] + q[0] * 2 + p[i + 1][0]) / 4, (p[i - 1][1] + q[1] * 2 + p[i + 1][1]) / 4]);
-    return smoothLine(T, p.filter((_, i) => i % 2 === 0 || i === p.length - 1), 5, 2);
+    const l = smoothLine(T, p.filter((_, i) => i % 2 === 0 || i === p.length - 1), 5, 2); l.sides = sides.get(key(c[0], c[1])); return l;
   });
 }
 
