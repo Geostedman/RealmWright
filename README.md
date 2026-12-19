@@ -18,6 +18,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Right-click a room** on an encounter map to add a monster, trap or treasure
 - **Encounters** list each trap's rolls and a simple stat block for every creature, scaled to the party level you set
 - **Right-click a building** when zoomed in on a town to open a shop there, picked from a list, name the building, or make up who lives there
+- **Paint terrain**: under Shape world, draw land, water, rivers, mountains, forests, deserts and more with a brush. Rivers and roads adjust, big new features get names, and it asks before flooding a town
 - **Factions**: under Shape world, open the faction editor to draw territory with a brush or an outline, and set each pair as allied, neutral or at war. Enemies get a front line with no man's land between them
 - **Right-click a town** to turn it into an elven, dwarven or other people's town, or hand it to another faction. It tells you what will change before you confirm
 - **Other realms**: under Shape world, add a Shadowfell, a Feywild or a mirror in any other mood. It has the same coasts, mountains and roads, with a counterpart for every town. Switch between them at the bottom of the map
@@ -46,6 +47,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
 | `06-city.js`, `07-dungeon.js`, `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
 | `04-races.js`, `09-factions.js` | peoples, and faction land and relations |
+| `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |
 | `08-art.js`, `09-map.js` | ink drawings, and the zoomable map |
 | `10-app.js` | panels, editing, saving, sharing |

@@ -158,8 +158,10 @@ function renderTile(world, z, tx, ty, dpr) {
   const bankW = s < .9 ? .12 : s < 3 ? .06 : 0;
   if (s < 70) {
     const fade = 1 - smooth(48, 70, s), mg = Math.max(26, 3.2 * s), msalt = s > 26 / 3.2 ? T.seed + 50 : tseed + 50;
-    scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
-    const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
+    // far out, painted heights are drawn smaller and closer together, so that a short stroke still shows
+    const mine = i => s < 1 && T.paint && T.paint[i] > 23, few = k => { const q = k * .5; if (s < 1 && T.paint) scatter(q, q * 2.2, tseed + 55, (x, y, p, h) => { const i = cellAt(x, y), r = T.relief[i]; if (!mine(i) || !r || !land(x, y, .006) || r === 1 && p > .7) return; list.push([y, r === 2 ? 'peak' : 'hill', h & 3, r === 2 ? k * (.85 + p * .3) : k * .62, x, fade]); }); }; few(mg);
+    scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || mine(i) || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
+    const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || mine(i) || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
   const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * 1.4 / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
   for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {

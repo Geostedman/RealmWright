@@ -23,7 +23,12 @@ function landShape(kind, u, v, r) {
   }
 }
 
-function genTerrain(p) {
+// What has been painted on each cell: 0 as it was made, 1 water, otherwise land with a height (0 as it was, 1 flat, 2 hills,
+// 3 mountains) and something growing there (0 whatever suits the climate, else a biome number less one)
+const landCode = (height, cover) => 2 + height * 11 + cover;
+const readLand = s => { const a = new Uint8Array(GW * GH); let i = 0; if (s) for (const q of s.split(',')) { const [n, v] = q.split('.').map(t => parseInt(t, 36)); a.fill(v, i, i += n); } return a; };
+
+function genTerrain(p, land) {
   const N = GW * GH, seed = hashStr('terrain:' + p.seed);
   const n1 = makeNoise(seed + 1), n2 = makeNoise(seed + 2), n3 = makeNoise(seed + 3), n4 = makeNoise(seed + 4), n5 = makeNoise(seed + 5);
   const rng = makeRng(seed + 9);
@@ -113,8 +118,16 @@ function genTerrain(p) {
     moist[i] = mb[i] * .62 + .1 + .55 * n2.fbm(x / 55 + 40, y / 55, 4) + (p.wetness - 50) / 100 * .95;
   }
 
-  // Rivers: flood inward from the water so every land cell knows its way to the sea
-  const z = new Float32Array(N), down = new Int32Array(N).fill(-1), order = new Int32Array(N), done = new Uint8Array(N);
+  const src = water.slice(), { z, fill, order, down } = floodInland(seed, src, h, rel);
+  const lakeDepth = lerp(.3, .07, p.wetness / 100);
+  const lk = components(GW, GH, i => !water[i] && fill[i] - z[i] > lakeDepth);
+  for (const c of lk.list) if (c.size >= 5) for (const i of c.cells) water[i] = 2;
+  return finishTerrain({ seed, p, h, rel, relief, water, src, temp, moist, order, down, n5 }, land);
+}
+
+// Rivers: flood inward from the water so every land cell knows its way to the sea
+function floodInland(seed, water, h, rel) {
+  const N = GW * GH, z = new Float32Array(N), down = new Int32Array(N).fill(-1), order = new Int32Array(N), done = new Uint8Array(N);
   for (let i = 0; i < N; i++) z[i] = water[i] ? -1 : Math.max(.001, h[i]) + Math.min(1.6, rel[i]) * .55 + .05 * hash01(seed, i, 7);
   const heap = new Heap(N), fill = new Float32Array(N);
   for (let i = 0; i < N; i++) {
@@ -132,9 +145,25 @@ function genTerrain(p) {
       heap.push(fill[j] + hash01(seed + 3, X, Y) * .006, j);   // the small random delay makes rivers wander across flats
     }
   }
-  const lakeDepth = lerp(.3, .07, p.wetness / 100);
-  const lk = components(GW, GH, i => !water[i] && fill[i] - z[i] > lakeDepth);
-  for (const c of lk.list) if (c.size >= 5) for (const i of c.cells) water[i] = 2;
+  return { z, fill, order, down };
+}
+
+// The second half: what has been painted goes on top, then rivers, coasts and what grows where. `base` is never changed
+function finishTerrain(base, land) {
+  const N = GW * GH, { seed, p, temp, moist, n5 } = base, paint = land && land.c ? readLand(land.c) : null; let { h, rel, relief, water, order, down } = base;
+  if (paint) {
+    h = h.slice(); rel = rel.slice(); relief = relief.slice(); water = water.slice(); const src = base.src.slice(), bump = makeNoise(seed + 31);
+    for (let i = 0; i < N; i++) {
+      const c = paint[i]; if (!c) continue; if (c === 1) { if (!water[i]) water[i] = 3; src[i] = 1; h[i] = -.05; relief[i] = 0; rel[i] = Math.min(rel[i], .2); continue; }
+      const up = (c - 2) / 11 | 0, was = water[i], x = i % GW, y = (i / GW) | 0; water[i] = src[i] = 0; if (was) { h[i] = .04; if (!up) { relief[i] = 0; rel[i] = .15; } }
+      if (up) { relief[i] = up - 1; const n = bump.fbm(x / 7, y / 7, 3); rel[i] = up === 3 ? 1.35 + n * .7 : up === 2 ? .72 + n * .2 : .2; }
+    }
+    // painted water is part of the sea if it touches the sea, and otherwise a lake
+    const wet = components(GW, GH, i => water[i] > 0); for (const c of wet.list) { if (!c.cells.some(i => water[i] === 3)) continue; const v = c.size > 900 || c.cells.some(i => water[i] === 1) ? 1 : 2; for (const i of c.cells) { water[i] = v; if (v === 1) src[i] = 1; } }
+    // strokes that only change what grows there leave the rivers' paths alone, so those are kept from last time
+    let k1 = 7, k2 = 11; for (let i = 0; i < N; i++) { const c = paint[i], v = c < 2 ? c : 2 + ((c - 2) / 11 | 0); if (v) { k1 = Math.imul(k1 ^ i * 8 + v, 16777619); k2 = Math.imul(k2 + i * 8 + v, 2654435761) ^ k2 >>> 13; } } const key = k1 + '/' + k2;
+    if (!base.kept || base.kept.key !== key) base.kept = { key, ...floodInland(seed, src, h, rel), z: null, fill: null }; ({ order, down } = base.kept);
+  }
   const flow = new Float32Array(N);
   for (let k = N - 1; k >= 0; k--) {
     const i = order[k];
@@ -161,7 +190,7 @@ function genTerrain(p) {
   for (let i = 0; i < N; i++) {
     if (water[i]) { biome[i] = water[i] === 1 ? B.OCEAN : B.LAKE; continue; }
     const t = temp[i], m = moist[i], x = i % GW, y = (i / GW) | 0;
-    let b;
+    let b; const over = paint ? paint[i] : 0, cover = over > 1 ? (over - 2) % 11 : 0; if (cover) { biome[i] = cover + 1; continue; } const relief = base.relief;
     if (t < .16) b = B.SNOW;
     else if (t < .28) b = B.TUNDRA;
     else if (t < .44) b = m > .36 ? B.TAIGA : B.GRASS;
@@ -171,10 +200,10 @@ function genTerrain(p) {
     biome[i] = b;
   }
 
-  const T = { seed, p, h, rel, relief, water, temp, moist, flow, down, biome, shore };
+  const T = { base, paint, seed, p, h, rel, relief, water, temp, moist, flow, down, biome, shore };
   T.detail = makeNoise(seed + 21); T.wob = makeNoise(seed + 22); T.wob2 = makeNoise(seed + 23);
   T.land = components(GW, GH, i => water[i] !== 1);
-  traceRivers(T, order, lerp(1500, 130, Math.sqrt(p.rivers / 100)), p.rivers);
+  traceRivers(T, order, lerp(1500, 130, Math.sqrt(p.rivers / 100)), p.rivers, land && land.r);
   return T;
 }
 
@@ -209,7 +238,7 @@ function cellPos(T, i) {
   return [(x + .5 + (hash01(T.seed, x, y) - .5) * .6) * CELL, (y + .5 + (hash01(T.seed + 5, x, y) - .5) * .6) * CELL];
 }
 
-function traceRivers(T, order, thr, amount) {
+function traceRivers(T, order, thr, amount, drawn) {
   const { flow, water, down } = T, seen = new Uint8Array(GW * GH);
   T.rivers = [];
   if (amount >= 1) for (let k = order.length - 1; k >= 0; k--) {
@@ -238,6 +267,11 @@ function traceRivers(T, order, thr, amount) {
     line.size = size / thr; line.cells = cells;
     T.rivers.push(line);
   }
+  // rivers the storyteller drew, from the first dry point down to the sea
+  (drawn || []).forEach((l, n) => {
+    const pts = []; for (let k = 0; k + 1 < l.length; k += 2) { const w = water[cellAt(l[k], l[k + 1])]; if (w && !pts.length) continue; pts.push([l[k], l[k + 1]]); if (w === 1) break; } if (pts.length < 3) return;
+    const line = smoothLine(T, pts, 6, 2.2), size = clamp(1.5 + line.len / 22, 3.3, 16); line.w = line.d.map(d => riverWidth(lerp(.6, size, d / line.len))); line.size = size; line.cells = pts.map(q => cellAt(q[0], q[1])); line.drawn = n; T.rivers.push(line);
+  });
   T.rivers.sort((a, b) => b.size * b.len - a.size * a.len);
   // bucket river segments for quick distance queries
   const bs = 16, bw = Math.ceil(WW / bs), buckets = new Map();

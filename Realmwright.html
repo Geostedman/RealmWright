@@ -160,6 +160,7 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 #tool-help { margin: 8px 0 14px; } #forge label.check { margin-top: 10px; }
 @media (max-width: 760px) { body.drawing #forge { top: auto; height: 260px; } body.drawing #forge .head { padding-top: 8px; padding-bottom: 8px; } }
 #dun .plot { padding: 12px 18px; border-bottom: 1.5px solid var(--ink); background: var(--shade); } #dun .plot p { margin: 0; }
+.paints { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; } .paints button { display: grid; gap: 3px; justify-items: center; padding: 4px 4px 6px; font: 600 13.5px/1.15 inherit; font-family: inherit; color: var(--ink); background: none; border: 2px solid transparent; border-radius: 10px; cursor: pointer; } .paints button:hover { background: var(--shade); } .paints button[aria-checked=true] { border-color: var(--ink); background: var(--shade); } .paints canvas { width: 100%; max-width: 84px; border: 1.5px solid var(--ink); border-radius: 7px; } .tools.two { margin-top: 12px; }
 </style>
 </head>
 <body>
@@ -331,7 +332,12 @@ function landShape(kind, u, v, r) {
   }
 }
 
-function genTerrain(p) {
+// What has been painted on each cell: 0 as it was made, 1 water, otherwise land with a height (0 as it was, 1 flat, 2 hills,
+// 3 mountains) and something growing there (0 whatever suits the climate, else a biome number less one)
+const landCode = (height, cover) => 2 + height * 11 + cover;
+const readLand = s => { const a = new Uint8Array(GW * GH); let i = 0; if (s) for (const q of s.split(',')) { const [n, v] = q.split('.').map(t => parseInt(t, 36)); a.fill(v, i, i += n); } return a; };
+
+function genTerrain(p, land) {
   const N = GW * GH, seed = hashStr('terrain:' + p.seed);
   const n1 = makeNoise(seed + 1), n2 = makeNoise(seed + 2), n3 = makeNoise(seed + 3), n4 = makeNoise(seed + 4), n5 = makeNoise(seed + 5);
   const rng = makeRng(seed + 9);
@@ -421,8 +427,16 @@ function genTerrain(p) {
     moist[i] = mb[i] * .62 + .1 + .55 * n2.fbm(x / 55 + 40, y / 55, 4) + (p.wetness - 50) / 100 * .95;
   }
 
-  // Rivers: flood inward from the water so every land cell knows its way to the sea
-  const z = new Float32Array(N), down = new Int32Array(N).fill(-1), order = new Int32Array(N), done = new Uint8Array(N);
+  const src = water.slice(), { z, fill, order, down } = floodInland(seed, src, h, rel);
+  const lakeDepth = lerp(.3, .07, p.wetness / 100);
+  const lk = components(GW, GH, i => !water[i] && fill[i] - z[i] > lakeDepth);
+  for (const c of lk.list) if (c.size >= 5) for (const i of c.cells) water[i] = 2;
+  return finishTerrain({ seed, p, h, rel, relief, water, src, temp, moist, order, down, n5 }, land);
+}
+
+// Rivers: flood inward from the water so every land cell knows its way to the sea
+function floodInland(seed, water, h, rel) {
+  const N = GW * GH, z = new Float32Array(N), down = new Int32Array(N).fill(-1), order = new Int32Array(N), done = new Uint8Array(N);
   for (let i = 0; i < N; i++) z[i] = water[i] ? -1 : Math.max(.001, h[i]) + Math.min(1.6, rel[i]) * .55 + .05 * hash01(seed, i, 7);
   const heap = new Heap(N), fill = new Float32Array(N);
   for (let i = 0; i < N; i++) {
@@ -440,9 +454,25 @@ function genTerrain(p) {
       heap.push(fill[j] + hash01(seed + 3, X, Y) * .006, j);   // the small random delay makes rivers wander across flats
     }
   }
-  const lakeDepth = lerp(.3, .07, p.wetness / 100);
-  const lk = components(GW, GH, i => !water[i] && fill[i] - z[i] > lakeDepth);
-  for (const c of lk.list) if (c.size >= 5) for (const i of c.cells) water[i] = 2;
+  return { z, fill, order, down };
+}
+
+// The second half: what has been painted goes on top, then rivers, coasts and what grows where. `base` is never changed
+function finishTerrain(base, land) {
+  const N = GW * GH, { seed, p, temp, moist, n5 } = base, paint = land && land.c ? readLand(land.c) : null; let { h, rel, relief, water, order, down } = base;
+  if (paint) {
+    h = h.slice(); rel = rel.slice(); relief = relief.slice(); water = water.slice(); const src = base.src.slice(), bump = makeNoise(seed + 31);
+    for (let i = 0; i < N; i++) {
+      const c = paint[i]; if (!c) continue; if (c === 1) { if (!water[i]) water[i] = 3; src[i] = 1; h[i] = -.05; relief[i] = 0; rel[i] = Math.min(rel[i], .2); continue; }
+      const up = (c - 2) / 11 | 0, was = water[i], x = i % GW, y = (i / GW) | 0; water[i] = src[i] = 0; if (was) { h[i] = .04; if (!up) { relief[i] = 0; rel[i] = .15; } }
+      if (up) { relief[i] = up - 1; const n = bump.fbm(x / 7, y / 7, 3); rel[i] = up === 3 ? 1.35 + n * .7 : up === 2 ? .72 + n * .2 : .2; }
+    }
+    // painted water is part of the sea if it touches the sea, and otherwise a lake
+    const wet = components(GW, GH, i => water[i] > 0); for (const c of wet.list) { if (!c.cells.some(i => water[i] === 3)) continue; const v = c.size > 900 || c.cells.some(i => water[i] === 1) ? 1 : 2; for (const i of c.cells) { water[i] = v; if (v === 1) src[i] = 1; } }
+    // strokes that only change what grows there leave the rivers' paths alone, so those are kept from last time
+    let k1 = 7, k2 = 11; for (let i = 0; i < N; i++) { const c = paint[i], v = c < 2 ? c : 2 + ((c - 2) / 11 | 0); if (v) { k1 = Math.imul(k1 ^ i * 8 + v, 16777619); k2 = Math.imul(k2 + i * 8 + v, 2654435761) ^ k2 >>> 13; } } const key = k1 + '/' + k2;
+    if (!base.kept || base.kept.key !== key) base.kept = { key, ...floodInland(seed, src, h, rel), z: null, fill: null }; ({ order, down } = base.kept);
+  }
   const flow = new Float32Array(N);
   for (let k = N - 1; k >= 0; k--) {
     const i = order[k];
@@ -469,7 +499,7 @@ function genTerrain(p) {
   for (let i = 0; i < N; i++) {
     if (water[i]) { biome[i] = water[i] === 1 ? B.OCEAN : B.LAKE; continue; }
     const t = temp[i], m = moist[i], x = i % GW, y = (i / GW) | 0;
-    let b;
+    let b; const over = paint ? paint[i] : 0, cover = over > 1 ? (over - 2) % 11 : 0; if (cover) { biome[i] = cover + 1; continue; } const relief = base.relief;
     if (t < .16) b = B.SNOW;
     else if (t < .28) b = B.TUNDRA;
     else if (t < .44) b = m > .36 ? B.TAIGA : B.GRASS;
@@ -479,10 +509,10 @@ function genTerrain(p) {
     biome[i] = b;
   }
 
-  const T = { seed, p, h, rel, relief, water, temp, moist, flow, down, biome, shore };
+  const T = { base, paint, seed, p, h, rel, relief, water, temp, moist, flow, down, biome, shore };
   T.detail = makeNoise(seed + 21); T.wob = makeNoise(seed + 22); T.wob2 = makeNoise(seed + 23);
   T.land = components(GW, GH, i => water[i] !== 1);
-  traceRivers(T, order, lerp(1500, 130, Math.sqrt(p.rivers / 100)), p.rivers);
+  traceRivers(T, order, lerp(1500, 130, Math.sqrt(p.rivers / 100)), p.rivers, land && land.r);
   return T;
 }
 
@@ -517,7 +547,7 @@ function cellPos(T, i) {
   return [(x + .5 + (hash01(T.seed, x, y) - .5) * .6) * CELL, (y + .5 + (hash01(T.seed + 5, x, y) - .5) * .6) * CELL];
 }
 
-function traceRivers(T, order, thr, amount) {
+function traceRivers(T, order, thr, amount, drawn) {
   const { flow, water, down } = T, seen = new Uint8Array(GW * GH);
   T.rivers = [];
   if (amount >= 1) for (let k = order.length - 1; k >= 0; k--) {
@@ -546,6 +576,11 @@ function traceRivers(T, order, thr, amount) {
     line.size = size / thr; line.cells = cells;
     T.rivers.push(line);
   }
+  // rivers the storyteller drew, from the first dry point down to the sea
+  (drawn || []).forEach((l, n) => {
+    const pts = []; for (let k = 0; k + 1 < l.length; k += 2) { const w = water[cellAt(l[k], l[k + 1])]; if (w && !pts.length) continue; pts.push([l[k], l[k + 1]]); if (w === 1) break; } if (pts.length < 3) return;
+    const line = smoothLine(T, pts, 6, 2.2), size = clamp(1.5 + line.len / 22, 3.3, 16); line.w = line.d.map(d => riverWidth(lerp(.6, size, d / line.len))); line.size = size; line.cells = pts.map(q => cellAt(q[0], q[1])); line.drawn = n; T.rivers.push(line);
+  });
   T.rivers.sort((a, b) => b.size * b.len - a.size * a.len);
   // bucket river segments for quick distance queries
   const bs = 16, bw = Math.ceil(WW / bs), buckets = new Map();
@@ -1070,9 +1105,9 @@ function raceRoof(poi, color) {
 
 const HW = GW / 2, HH = GH / 2, HC = CELL * 2;   // half-resolution grid for realms and naming
 
-function newDoc(params, keep) {
-  const p = { ...DEFAULT_PARAMS, ...params }, T = genTerrain(p), r = makeRng('people:' + p.seed + ':' + p.theme), theme = p.theme;
-  const doc = { format: 'realmwright', version: 1, params: p, title: worldName(theme, makeRng('title:' + p.seed + p.theme)), pois: [], nations: [], roads: [], labels: [], party: { level: 3, size: 4 }, nextId: 1 };
+function newDoc(params, keep, land) {
+  const p = { ...DEFAULT_PARAMS, ...params }, T = genTerrain(p, land), r = makeRng('people:' + p.seed + ':' + p.theme), theme = p.theme;
+  const doc = { format: 'realmwright', version: 1, params: p, title: worldName(theme, makeRng('title:' + p.seed + p.theme)), pois: [], nations: [], roads: [], labels: [], party: { level: 3, size: 4 }, nextId: 1 }; if (land) doc.land = land;
   const used = new Set(), world = { doc, T };
   const given = (p.names || []).map(s => s.trim()).filter(Boolean);
   given.forEach(n => used.add(n));
@@ -1139,7 +1174,7 @@ function newDoc(params, keep) {
 }
 
 // Rebuild everything derivable after loading or editing a doc
-function openDoc(doc) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }) }); }
+function openDoc(doc, land = doc.land) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }, land) }); }
 function finishWorld(world) {
   refreshWorld(world);
   return world;
@@ -2882,7 +2917,7 @@ function cellsInside(pts) { const out = []; const ys = pts.map(p => p[1]), xs = 
 
 // ----- the factions panel. `facs` is null unless it is open -----
 let facs = null;
-function openFactions(k) { if (k == null || k === 255) k = world.doc.nations.findIndex(n => !n.gone); facs = { sel: k, tool: 'move', size: facs ? facs.size : 60 }; closeInfo(); endPick(); drawForge(); toggleForge(true); setTool('move'); }
+function openFactions(k) { closeTerrain(true); if (k == null || k === 255) k = world.doc.nations.findIndex(n => !n.gone); facs = { sel: k, tool: 'move', size: facs ? facs.size : 60 }; closeInfo(); endPick(); drawForge(); toggleForge(true); setTool('move'); }
 function closeFactions(quiet) { if (!facs) return; facs = null; map.brush = null; document.body.classList.remove('drawing'); map.c.style.cursor = ''; map.dirty = true; if (!quiet) drawForge(); }
 const TOOLS = [['move', 'Move map', 'move'], ['brush', 'Brush', 'edit'], ['outline', 'Outline', 'outline'], ['erase', 'Unclaim', 'trash']];
 const TOOL_HELP = { move: 'Pick Brush or Outline, then draw on the map.', brush: 'Drag over the map to claim land. Scroll to zoom as usual.', outline: 'Draw around an area. Everything inside becomes theirs.', erase: 'Drag over land that should belong to nobody.' };
@@ -3119,8 +3154,10 @@ function renderTile(world, z, tx, ty, dpr) {
   const bankW = s < .9 ? .12 : s < 3 ? .06 : 0;
   if (s < 70) {
     const fade = 1 - smooth(48, 70, s), mg = Math.max(26, 3.2 * s), msalt = s > 26 / 3.2 ? T.seed + 50 : tseed + 50;
-    scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
-    const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
+    // far out, painted heights are drawn smaller and closer together, so that a short stroke still shows
+    const mine = i => s < 1 && T.paint && T.paint[i] > 23, few = k => { const q = k * .5; if (s < 1 && T.paint) scatter(q, q * 2.2, tseed + 55, (x, y, p, h) => { const i = cellAt(x, y), r = T.relief[i]; if (!mine(i) || !r || !land(x, y, .006) || r === 1 && p > .7) return; list.push([y, r === 2 ? 'peak' : 'hill', h & 3, r === 2 ? k * (.85 + p * .3) : k * .62, x, fade]); }); }; few(mg);
+    scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || mine(i) || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
+    const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || mine(i) || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
   const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * 1.4 / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
   for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {
@@ -3416,7 +3453,7 @@ function carryRealms(prev, next, ids) {
 
 // ----- moving between them. The view stays exactly where it is -----
 function goRealm(id, at) {
-  if (building) return; clearTimeout(setParam.t); pend = null; endPick(); closeFactions(true); if (!$('#dun').hidden) closeDungeon(); const doc = docOf(root, id);
+  if (building) return; clearTimeout(setParam.t); pend = null; endPick(); closeFactions(true); closeTerrain(true); if (!$('#dun').hidden) closeDungeon(); const doc = docOf(root, id);
   busy(() => { world = finishWorld({ doc, T: world.T }); setInk(doc.ink || 'white'); show(true); const p = at && world.byId.get(at); if (p) openPoi(p, true); }, `Crossing into ${doc.title}`);
 }
 function drawRealms() {
@@ -3481,6 +3518,130 @@ function dropPoi(poi) { change(d => { const t = gateTwin(poi); for (const q of a
 function playerRealms(doc, dungeons, dangers) {
   const bye = new Set(doc.pois.filter(p => p.secret).map(p => p.id));
   return realmsOf(doc).filter(q => !q.secret).map(q => playerDoc({ ...q, pois: q.pois.map(p => !p.user && bye.has(p.id) ? { ...p, secret: true } : p) }, dungeons, dangers));
+}
+
+// ---------- painting the land itself ----------
+// What the storyteller paints is kept in root.land = { c, r }. c holds one code per terrain cell (see landCode in
+// 02-terrain.js), packed like the faction claims. r is a list of drawn rivers, each a flat list of x, y in miles,
+// from source to mouth. Every realm shares the same land, so painting is done in the main world.
+
+const PAINTS = [
+  ['Shape', [['land', 'Land'], ['water', 'Water'], ['river', 'River']]],
+  ['Height', [['peak', 'Mountains'], ['hill', 'Hills'], ['flat', 'Flat']]],
+  ['What grows there', [['b5', 'Grassland'], ['b6', 'Woodland'], ['b4', 'Pine forest'], ['b7', 'Jungle'], ['b8', 'Savanna'], ['b9', 'Desert'], ['b10', 'Swamp'], ['b3', 'Tundra'], ['b2', 'Snow'], ['b11', 'Strange land']]]
+];
+const PAINT_HELP = {
+  move: 'Pick something to paint, then drag over the map.', land: 'Raises dry land out of the sea, or fills in a lake.', water: 'Paint from the coast for a bay, or inland for a lake.', river: 'Draw from where the river starts to where it ends. It joins the sea, a lake or another river if one is close.',
+  peak: 'Raises mountains and keeps what grows between them. Works at sea too.', hill: 'Raises low hills.', flat: 'Levels mountains and hills.', clear: 'Wipes off paint and drawn rivers, back to how the world was made.'
+};
+const PAINT_ART = { land: ['tuft', 'leafy', 'tuft'], water: ['wave', 'wave', 'wave'], peak: ['peak', 'peak'], hill: ['hill', 'hill'], flat: ['tuft', 'tuft', 'tuft'], b5: ['tuft', 'tuft', 'leafy'], b6: ['leafy', 'leafy', 'leafy'], b4: ['conifer', 'conifer', 'conifer'], b7: ['palm', 'leafy', 'palm'], b8: ['tuft', 'palm', 'tuft'], b9: ['dune', 'cactus', 'dune'], b10: ['reed', 'marsh', 'reed'], b3: ['rock', 'tuft', 'rock'], b2: ['drift', 'ice', 'drift'] };
+const paintColor = t => { const G = INK.ground; if (t === 'water' || t === 'river') return G ? INK.sea : INK.ink; if (!G) return INK.mark || INK.ink; return t === 'peak' ? INK.rock[1] : t === 'hill' ? INK.rock[0] : t[0] === 'b' ? G[+t.slice(1) - 2] : G[3]; };
+
+// ----- the panel. `terr` is null unless it is open -----
+let terr = null;
+const terrainHtml = () => `<button class="btn wide" data-ter="open">${svg('edit', 18)}Paint terrain</button>`;
+function openTerrain() { closeFactions(true); terr = { tool: 'move', size: terr ? terr.size : 60 }; clearTimeout(setParam.t); pend = null; closeInfo(); endPick(); drawForge(); toggleForge(true); $('#forge .scroll').scrollTop = 0; setPaint('move'); }
+function closeTerrain(quiet) { if (!terr) return; terr = null; map.brush = null; document.body.classList.remove('drawing'); map.c.style.cursor = ''; map.dirty = true; if (!quiet) drawForge(); }
+function drawTerrain() {
+  const old = $('#forge .scroll'), top = old && $('#forge [data-ter]') ? old.scrollTop : 0, b = (t, n) => `<button role="radio" aria-checked="${terr.tool === t}" data-ter="tool" data-k="${t}"><canvas width="96" height="56" data-paint="${t}"></canvas><b>${n}</b></button>`;
+  $('#forge').innerHTML = `<div class="head"><h2>Paint terrain</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll">
+  <button class="btn small" data-ter="back">${svg('undo', 16)}Back to Shape world</button>
+  <div class="tools two"><button class="btn" role="radio" aria-checked="${terr.tool === 'move'}" data-ter="tool" data-k="move">${svg('move', 16)}Move map</button><button class="btn" role="radio" aria-checked="${terr.tool === 'clear'}" data-ter="tool" data-k="clear">${svg('undo', 16)}Put back</button></div><p class="note" id="paint-help" aria-live="polite"></p>
+  <div class="sl"><label for="ter-size">Brush size</label><input type="range" id="ter-size" data-tsize min="12" max="200" value="${terr.size}" aria-describedby="ter-ends"><div class="ends" id="ter-ends"><span>Fine</span><span>Broad</span></div></div>
+  ${PAINTS.map(([h, l]) => `<h3>${h}</h3><div class="paints" role="radiogroup" aria-label="${h}">${l.map(q => b(q[0], q[1])).join('')}</div>`).join('')}
+  ${root.land ? `<button class="btn wide" data-ter="reset">${svg('trash', 18)}Clear all painted terrain</button>` : ''}</div>`;
+  $$('#forge [data-paint]').forEach(paintArt); $('#forge .scroll').scrollTop = top; markPaint();
+}
+function paintArt(c) {
+  const g = c.getContext('2d'), t = c.dataset.paint, G = INK.ground; if (t === 'river') { g.fillStyle = G ? G[3] : INK.paper; g.fillRect(0, 0, 96, 56); for (const [w, col] of [[11, INK.ink], [7, G ? INK.sea : INK.paper]]) { g.lineWidth = w; g.strokeStyle = col; g.lineCap = 'round'; g.beginPath(); g.moveTo(4, 8); g.bezierCurveTo(50, 0, 30, 50, 92, 46); g.stroke(); } return; }
+  if (G) { g.fillStyle = paintColor(t); g.fillRect(0, 0, 96, 56); } const set = t === 'b11' ? SPECIAL_GLYPHS[root.params.theme].slice(0, 3) : PAINT_ART[t]; if (!set) return;
+  set.forEach((k, i) => { const n = set.length, z = { peak: 44, hill: 40, wave: 24, tuft: 20, marsh: 26, rock: 22, sand: 24, drift: 30 }[k] || 34; g.save(); g.translate(96 * (i + .5) / n, 48 - (i % 2) * 5); GLYPHS[k](pen(g, z, 1.7), makeRng(i * 7 + 3), false); g.restore(); });
+}
+function markPaint() { const t = terr.tool; $$('#forge [data-ter=tool]').forEach(b => b.setAttribute('aria-checked', b.dataset.k === t)); const h = $('#paint-help'); if (h) h.textContent = PAINT_HELP[t] || 'Covers the ground, and levels any mountains under it.'; }
+function setPaint(t) {
+  terr.tool = t; markPaint(); document.body.classList.toggle('drawing', t !== 'move'); map.c.style.cursor = t === 'move' ? '' : 'crosshair'; map.dirty = true; if (t === 'move') { map.brush = null; return; }
+  const B = map.brush = {
+    pts: null, down(w) { if (building) return; B.pts = [w]; map.dirty = true; }, move(w) { if (B.pts) { B.pts.push(w); map.dirty = true; } }, cancel() { B.pts = null; map.dirty = true; },
+    up() { const pts = B.pts; if (!pts) return; B.held = pts; B.pts = null; const tool = terr.tool, size = terr.size; map.dirty = true; building = true; requestAnimationFrame(() => setTimeout(() => { building = false; try { strokeLand(tool, size, pts); } catch (e) { console.error(e); toast('Something went wrong: ' + e.message); } finally { B.held = null; map.dirty = true; } })); },
+    draw(v, g) {
+      const t = terr.tool, line = t === 'river', R = terr.size * v.s, col = t === 'clear' ? INK.paper : paintColor(t), pts = B.pts || B.held; g.save(); g.lineCap = g.lineJoin = 'round';
+      if (pts) { const l = pts.map(p => v.toScreen(p[0], p[1])); g.beginPath(); l.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); if (l.length === 1) g.lineTo(l[0][0] + .1, l[0][1]); g.globalAlpha = line ? 1 : .55; g.strokeStyle = col; g.lineWidth = line ? 4 : R * 2; g.stroke(); }
+      g.globalAlpha = 1; if (v.mouse) for (const [c, w] of [[INK.paper, 4], [INK.ink, 1.8]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(v.mouse[0], v.mouse[1], line ? 5 : R, 0, 7); g.stroke(); } g.restore();
+    }
+  };
+}
+function terClick(b) {
+  const a = b.dataset.ter; if (!a) return false;
+  if (a === 'open') openTerrain(); if (a === 'back') closeTerrain(); if (a === 'tool') setPaint(b.dataset.k);
+  if (a === 'reset') putLand(undefined, null, null, 'The land is back as it was made. Undo brings the painting back.'); return true;
+}
+
+// ----- one stroke -----
+// terrain cells under the brush. The rim is ragged, so coasts and woods don't come out as perfect circles
+function brushCells(T, pts, r, crisp) {
+  const out = new Set(), R = r / CELL, add = (x, y) => { const cx = x / CELL, cy = y / CELL; for (let j = Math.max(0, Math.floor(cy - R)); j <= Math.min(GH - 1, cy + R); j++) for (let i = Math.max(0, Math.floor(cx - R)); i <= Math.min(GW - 1, cx + R); i++) { const d = dist(i + .5, j + .5, cx, cy); if (d <= (crisp ? R : R * clamp(.86 + .3 * T.detail(i / 9, j / 9) + .14 * T.detail(i / 3, j / 3), .6, 1))) out.add(j * GW + i); } out.add(cellAt(x, y)); };
+  pts.forEach((p, k) => { if (!k) return add(p[0], p[1]); const q = pts[k - 1], n = Math.max(1, Math.ceil(dist(p[0], p[1], q[0], q[1]) / Math.max(CELL, r / 3))); for (let m = 1; m <= n; m++) add(lerp(q[0], p[0], m / n), lerp(q[1], p[1], m / n)); }); return out;
+}
+function strokeLand(tool, size, pts) {
+  const T = world.T, was = root.land || {}, inside = p => p[0] > 0 && p[1] > 0 && p[0] < WW && p[1] < WH;
+  if (tool === 'river') { const r = riverFrom(T, pts.filter(inside)); if (!r) return toast('Draw a longer line over land to make a river'); return putLand({ ...was, r: [...(was.r || []), r] }, new Set(), tool); }
+  const cells = brushCells(T, pts, size, tool === 'clear'), a = readLand(was.c); let n = 0;
+  for (const i of cells) {
+    const c = a[i], wet = !!T.water[i]; let v = c;
+    if (tool === 'clear') v = 0; else if (tool === 'water') v = wet ? c : 1; else if (tool === 'land') v = wet ? landCode(1, 0) : c;
+    else { const rel = c > 1 ? (c - 2) / 11 | 0 : 0, b = c > 1 ? (c - 2) % 11 : 0; v = tool === 'peak' ? landCode(3, b) : tool === 'hill' ? landCode(2, b) : tool === 'flat' ? wet ? c : landCode(1, b) : landCode(T.relief[i] === 1 && !wet ? rel : 1, +tool.slice(1) - 1); }
+    if (v !== c) { a[i] = v; n++; }
+  }
+  let r = was.r; if (tool === 'clear' && r) r = r.filter(l => { for (let k = 0; k < l.length; k += 2) if (cells.has(cellAt(l[k], l[k + 1]))) return false; return true; });
+  if (!n && (r || []).length === (was.r || []).length) return toast({ clear: 'Nothing is painted there', water: 'That is already water', land: 'That is already land. Pick what grows there, or a height.', flat: 'That is already water' }[tool] || 'Nothing to change there');
+  putLand({ c: writeClaims(a), r }, cells, tool);
+}
+// a drawn line, thinned out and joined to the water at its lower end
+function riverFrom(T, pts) {
+  let l = []; for (const p of pts) if (!l.length || dist(p[0], p[1], l.at(-1)[0], l.at(-1)[1]) > 7) l.push(p); const wet = p => T.water[cellAt(p[0], p[1])];
+  if (l.length > 1 && wet(l[0]) && !wet(l.at(-1))) l.reverse(); while (l.length && wet(l[0])) l.shift(); const k = l.findIndex(p => wet(p) === 1); if (k >= 0) l = l.slice(0, k + 1);
+  if (l.length < 3) return null; const end = l.at(-1);
+  if (!wet(end)) { let best = null, bd = 34; const near = T.nearRiver(end[0], end[1], 24); if (near) { best = [near.R.x[near.k], near.R.y[near.k]]; bd = dist(end[0], end[1], ...best); } const c = cellAt(end[0], end[1]); for (let y = -9; y <= 9; y++) for (let x = -9; x <= 9; x++) { const X = c % GW + x, Y = (c / GW | 0) + y; if (X < 0 || Y < 0 || X >= GW || Y >= GH || !T.water[Y * GW + X]) continue; const q = [(X + .5) * CELL, (Y + .5) * CELL], d = dist(end[0], end[1], q[0], q[1]); if (d < bd) { bd = d; best = q; } } if (best && bd > 1) l.push(best); }
+  return l.flatMap(p => [+p[0].toFixed(1), +p[1].toFixed(1)]);
+}
+
+// ----- putting it on the map: the terrain is worked out first, so the storyteller can be asked before a town floods -----
+function putLand(land, cells, tool, note) {
+  if (land && !land.c && !(land.r || []).length) land = undefined; if (land) land = JSON.parse(JSON.stringify(land));
+  const old = world.T, T = finishTerrain(old.base, land), lost = [], seen = new Set();
+  for (const d of allDocs()) for (const p of d.pois) if (p.kind !== 'wreck' && shoreAt(T, p.x, p.y, .05) < 0 && shoreAt(old, p.x, p.y, .05) >= 0) { lost.push([d, p]); seen.add(p.name); }
+  const go = () => {
+    change(() => {
+      if (land) root.land = land; else delete root.land; for (const [d, p] of lost) d.pois = d.pois.filter(q => q !== p); world.T = T; world.landStamp = world.homeStamp = null; world.cities.clear();
+      for (const d of allDocs()) { mendRoads(d, old, T); mendLabels(d, T); if (tool) nameStroke(d, T, cells, tool); } world.roadEdges = null; settleLabels(root);
+    }, {}); if (terr) drawTerrain(); if (note) toast(note); else if (lost.length) toast(`${lost.length === 1 ? lost[0][1].name + ' is' : lost.length + ' places are'} gone. Undo brings ${lost.length === 1 ? 'it' : 'them'} back.`);
+  };
+  if (!lost.length) return go(); const names = [...seen];
+  dialog(`<h2>${names.length === 1 ? `Flood ${esc(names[0])}?` : `Flood ${names.length} places?`}</h2><div class="warnbox"><b>The water would cover ${names.length === 1 ? 'this place' : 'these places'}</b><ul>${names.slice(0, 8).map(n => `<li>${esc(n)}</li>`).join('')}${names.length > 8 ? `<li>and ${names.length - 8} more</li>` : ''}</ul></div><p class="note">${names.length === 1 ? 'It is' : 'They are'} removed from the world. Undo brings everything back.</p>${dlgEnd('Flood and remove')}`, go);
+}
+// roads go around new water where they can, and stop at the shore where they can't. Sea routes go around new land
+function mendRoads(doc, old, T) {
+  const wet = p => !!T.water[cellAt(p[0], p[1])], news = (p, sea) => { const i = cellAt(p[0], p[1]); return sea ? old.water[i] === 1 && T.water[i] !== 1 : !old.water[i] && T.water[i]; }, keep = [], gaps = [];
+  for (const rd of doc.roads) {
+    const P = rd.pts, n = P.length, sea = rd.k === 'sea'; let hit = false; for (let k = 0; k < n && !hit; k++) { const q = P[Math.min(n - 1, k + 1)]; for (let m = 0; m < 4 && !hit; m++) hit = news([lerp(P[k][0], q[0], m / 4), lerp(P[k][1], q[1], m / 4)], sea); } if (!hit) { keep.push(rd); continue; }
+    if (sea) { gaps.push([P[0], P[n - 1], 'sea']); continue; }
+    let run = [], last = null; const flush = () => { if (run.length > 1) keep.push({ ...rd, pts: run }); run = []; };
+    for (const p of P) { if (wet(p)) { flush(); continue; } if (!run.length && last) gaps.push([last, p, rd.k]); run.push(p); last = p; } flush();
+  }
+  if (keep.length === doc.roads.length && !gaps.length) return; doc.roads = keep; const w = { doc, T }, isle = p => T.land.id[cellAt(p[0], p[1])];
+  for (const [a, b, k] of gaps) if (k === 'sea' ? [a, b].every(p => doc.pois.some(q => dist(q.x, q.y, p[0], p[1]) < 1)) : isle(a) === isle(b)) layRoad(w, { x: a[0], y: a[1] }, { x: b[0], y: b[1] }, k);
+}
+// names of things that are no longer there
+const LABEL_ON = { range: (T, i) => T.relief[i] === 2, forest: (T, i) => T.biome[i] === B.FOREST, taiga: (T, i) => T.biome[i] === B.TAIGA, jungle: (T, i) => T.biome[i] === B.JUNGLE, desert: (T, i) => T.biome[i] === B.DESERT, swamp: (T, i) => T.biome[i] === B.SWAMP, snow: (T, i) => T.biome[i] === B.SNOW, savanna: (T, i) => T.biome[i] === B.SAVANNA, plain: (T, i) => T.biome[i] === B.GRASS, special: (T, i) => T.biome[i] === B.SPECIAL, lake: (T, i) => T.water[i] === 2, sea: (T, i) => T.water[i] === 1, bay: (T, i) => T.water[i] === 1, island: (T, i) => T.water[i] !== 1 };
+function mendLabels(doc, T) { doc.labels = doc.labels.filter(l => l.kind === 'river' ? T.nearRiver(l.x, l.y, 8) : !LABEL_ON[l.kind] || LABEL_ON[l.kind](T, cellAt(l.x, l.y))); }
+// something big and new gets a name, unless it joins something that has one
+function nameStroke(doc, T, cells, tool) {
+  const theme = doc.params.theme, used = new Set([...doc.labels, ...doc.pois].map(q => q.name)), r = makeRng(`stroke:${doc.nextId}:${theme}`), put = (kind, x, y, size, ang) => doc.labels.push({ id: 'l' + doc.nextId++, kind, name: geoName(theme, kind, r, used), x, y, size, ang: ang || 0 });
+  if (tool === 'river') { const R = T.rivers.find(q => q.drawn === (root.land.r || []).length - 1); if (!R || R.len < 70) return; const k = R.x.length >> 1, a = Math.max(0, k - 12), b = Math.min(R.x.length - 1, k + 12); let g = Math.atan2(R.y[b] - R.y[a], R.x[b] - R.x[a]); if (g > Math.PI / 2) g -= Math.PI; if (g < -Math.PI / 2) g += Math.PI; return put('river', R.x[k], R.y[k], Math.min(130, R.len * .4), g); }
+  const kind = { peak: 'range', water: 'lake', land: 'island', b5: 'plain', b6: 'forest', b4: 'taiga', b7: 'jungle', b8: 'savanna', b9: 'desert', b10: 'swamp', b2: 'snow', b11: 'special' }[tool]; if (!kind) return;
+  const [min, most] = { range: [60, 420], lake: [10, 120], island: [25, 260], plain: [450, 320], savanna: [400, 320], snow: [250, 360], swamp: [60, 200], special: [70, 300] }[kind] || [160, 300], f = i => ((i / HW) | 0) * 2 * GW + (i % HW) * 2, half = new Set([...cells].map(i => ((i / GW) >> 1) * HW + ((i % GW) >> 1)));
+  const own = components(HW, HH, i => LABEL_ON[kind](T, f(i))), big = own.list.filter(c => c.size >= min && (kind !== 'island' || c.size < 1500) && c.cells.some(i => half.has(i))).sort((a, b) => b.size - a.size)[0]; if (!big) return;
+  const at = l => own.id[landCell(l.x, l.y)]; if (doc.labels.some(l => l.kind === kind && at(l) === big.id)) return; const o = orient(big.cells); put(kind, o.x, o.y, Math.min(most, o.len), kind === 'island' || kind === 'lake' ? 0 : o.ang);
 }
 
 // ---------- right-click tools: travel, notes, residents, additions to encounter rooms ----------
@@ -3727,16 +3888,17 @@ function busy(fn, msg) {
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
 
 // ---------- changes, undo, autosave ----------
-const edited = () => { const d = world.doc; return !!(d.touched || d.claims || d.ties || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.folk || p.insides || p.extras || p.extraShops)); };
+const edited = () => { const d = world.doc; return !!(d.touched || root.land || d.claims || d.ties || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.folk || p.insides || p.extras || p.extraShops)); };
 function snap() { undoStack.push({ s: JSON.stringify(root), at: hereId() }); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false; }
 function change(fn, opt = {}) {
   snap();
   fn(world.doc); if (!opt.soft) world.doc.touched = true; refreshWorld(world); if (!opt.light) map.invalidate(); map.dirty = true; stash();
 }
 function undo() {
-  const u = undoStack.pop(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), land = JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel; root = next;
+  const u = undoStack.pop(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), land = JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel, dug = land && JSON.stringify(next.land || 0) !== JSON.stringify(root.land || 0); root = next;
+  if (dug) { world.T = finishTerrain(world.T.base, next.land); world.landStamp = world.homeStamp = null; }
   if (same) { world.doc = doc; if (!$('#forge').hidden) drawForge(); drawRealms(); world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = dun.poi.inside ? world.byId.get(dun.poi.of.id) && siteOf(world, world.byId.get(dun.poi.of.id), dun.poi.ref) : world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
-  else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
+  else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc, next.land); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
 }
 function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(root)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
 function setInk(k) {
@@ -3744,15 +3906,15 @@ function setInk(k) {
 
 // ---------- world shaping panel ----------
 function drawForge() {
-  if (facs) return drawFactions(); if (world.doc.realm) return drawRealmPanel();
+  if (facs) return drawFactions(); if (terr && !world.doc.realm) return drawTerrain(); if (world.doc.realm) return drawRealmPanel();
   const p = world.doc.params, sl = (id, label, a, b, lo = 0, hi = 100) => `<div class="sl"><label for="s-${id}">${label}</label><input type="range" id="s-${id}" data-p="${id}" min="${lo}" max="${hi}" value="${p[id]}" aria-describedby="e-${id}"><div class="ends" id="e-${id}"><span>${a}</span><span>${b}</span></div></div>`;
   $('#forge').innerHTML = `<div class="head"><h2>Shape world</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll">
   <h3>Mood</h3><div class="moods" role="radiogroup" aria-label="Mood">${Object.values(THEMES).filter(t => !t.mirror).map(t => `<button role="radio" aria-checked="${t.id === p.theme}" data-theme="${t.id}"><canvas width="112" height="64" data-art="${t.id}"></canvas><b>${t.name}</b></button>`).join('')}</div><p class="note" id="mood-tag">${esc(THEMES[p.theme].tag)}.</p><button class="btn small" id="b-suit" hidden>Match the land to this mood</button>
-  <h3>Land</h3><div class="sl"><label for="s-shape">Shape of the land</label><select id="s-shape">${SHAPES.map(s => `<option value="${s[0]}" ${s[0] === p.landmass ? 'selected' : ''}>${s[1]}</option>`).join('')}</select></div>${SLIDERS.map(s => sl(...s)).join('')}
+  <h3>Land</h3><div class="sl"><label for="s-shape">Shape of the land</label><select id="s-shape">${SHAPES.map(s => `<option value="${s[0]}" ${s[0] === p.landmass ? 'selected' : ''}>${s[1]}</option>`).join('')}</select></div>${SLIDERS.map(s => sl(...s)).join('')}${terrainHtml()}<p class="note">Draw land, water, rivers, mountains and forests on the map by hand.</p>
   <h3>People and peril</h3>${PEOPLE.map(s => sl(...s)).join('')}
   <h3>Town names</h3><label for="s-names" class="note">One per line, biggest places first. Any left over are made up for you.</label><textarea id="s-names" rows="5" placeholder="Greywater&#10;Saint Orla&#10;Low Harrow">${esc((p.names || []).join('\n'))}</textarea>
   <h3>Seed</h3><div class="row"><input id="s-seed" value="${esc(p.seed)}" aria-label="World seed" maxlength="60" spellcheck="false"><button class="btn icon" id="b-dice" title="Roll a new seed" aria-label="Roll a new seed">${svg('dice')}</button></div><p class="note">The same seed and sliders always make the same world.</p>${factionsHtml()}${realmListHtml()}</div>
-  <div class="foot"><p class="note warn" id="stale" hidden>You have edited this world. Rebuilding keeps the places you added and redoes everything else, including borders you drew. Undo brings it back.</p><button class="btn solid wide" id="b-build">New random world</button></div>`;
+  <div class="foot"><p class="note warn" id="stale" hidden>You have edited this world. Rebuilding keeps the places you added and redoes everything else, including borders you drew. Painted terrain stays unless you change the seed or the shape of the land. Undo brings it back.</p><button class="btn solid wide" id="b-build">New random world</button></div>`;
   $$('[data-art]').forEach(moodArt);
   forgeState();
 }
@@ -3779,11 +3941,11 @@ function rebuild() {
   const focus = document.activeElement && document.activeElement.id, top = $('#forge .scroll').scrollTop;
   busy(() => {
     pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })), was = keep.map(p => p.id); snap();
-    world = newDoc(params, keep); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id])));
+    const sameSpot = params.seed === prev.params.seed && params.landmass === prev.params.landmass; world = newDoc(params, keep, sameSpot ? prev.land : undefined); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id])));
     show(!moved); if (moved) map.home(); stash(); $('#forge .scroll').scrollTop = top; const f = focus && document.getElementById(focus); if (f && $('#forge').contains(f)) f.focus();
   }, moved ? 'Raising mountains' : 'Founding towns');
 }
-function toggleForge(on) { const f = $('#forge'); if (!f) return; if (facs && (on === false || on === undefined && !f.hidden)) closeFactions(); f.hidden = on === undefined ? !f.hidden : !on; $('#b-world').setAttribute('aria-expanded', !f.hidden); document.body.classList.toggle('forge-open', !f.hidden); if (map.autoHome) map.home(); map.dirty = true; }
+function toggleForge(on) { const f = $('#forge'); if (!f) return; if (facs && (on === false || on === undefined && !f.hidden)) closeFactions(); if (terr && (on === false || on === undefined && !f.hidden)) closeTerrain(); f.hidden = on === undefined ? !f.hidden : !on; $('#b-world').setAttribute('aria-expanded', !f.hidden); document.body.classList.toggle('forge-open', !f.hidden); if (map.autoHome) map.home(); map.dirty = true; }
 
 // ---------- details panel ----------
 function panel(html) { if (innerWidth < 760) toggleForge(false); const e = $('#info'); e.innerHTML = html; e.hidden = false; document.body.classList.add('info-open'); const s = $('.scroll', e); if (s) s.scrollTop = 0; map.dirty = true; return e; }
@@ -3992,18 +4154,18 @@ function wire() {
   on('#find', 'input', e => find(e.target.value)); on('#find', 'keydown', e => { if (e.key === 'Enter') { const b = $('#found button'); if (b) b.click(); } if (e.key === 'Escape') { e.target.value = ''; find(''); } });
   document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; });
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) closeDungeon(); else if (map.brush) { map.brush.cancel(); setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) closeDungeon(); else if (map.brush) { map.brush.cancel(); terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
   on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
   on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));
-  const F = $('#forge'); F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (realmClick(b) || facClick(b)) return; if (b.hasAttribute('data-x')) toggleForge(false); if (b.id === 'b-suit') suitLand(); if (b.dataset.theme) { setMood(b.dataset.theme); $$('[data-theme]', F).forEach(q => q.setAttribute('aria-checked', q === b)); } const roll = () => { const r = Math.random; return SEEDS[(r() * SEEDS.length) | 0] + ' ' + ((r() * 900 + 100) | 0); }; if (b.id === 'b-dice') { const s = roll(); $('#s-seed').value = s; setParam('seed', s); } if (b.id === 'b-build') { clearTimeout(setParam.t); if (!pend) { if (edited() && !b.dataset.sure) { b.dataset.sure = 1; $('#stale').hidden = false; b.textContent = 'Yes, make a new world'; return; } pend = { ...world.doc.params, seed: roll() }; } rebuild(); } });
-  F.addEventListener('input', e => { if (e.target.dataset.facs === 'size') facChange(e.target); });
-  F.addEventListener('change', e => { const t = e.target; if (facChange(t)) return; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
+  const F = $('#forge'); F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (realmClick(b) || facClick(b) || terClick(b)) return; if (b.hasAttribute('data-x')) toggleForge(false); if (b.id === 'b-suit') suitLand(); if (b.dataset.theme) { setMood(b.dataset.theme); $$('[data-theme]', F).forEach(q => q.setAttribute('aria-checked', q === b)); } const roll = () => { const r = Math.random; return SEEDS[(r() * SEEDS.length) | 0] + ' ' + ((r() * 900 + 100) | 0); }; if (b.id === 'b-dice') { const s = roll(); $('#s-seed').value = s; setParam('seed', s); } if (b.id === 'b-build') { clearTimeout(setParam.t); if (!pend) { if (edited() && !b.dataset.sure) { b.dataset.sure = 1; $('#stale').hidden = false; b.textContent = 'Yes, make a new world'; return; } pend = { ...world.doc.params, seed: roll() }; } rebuild(); } });
+  F.addEventListener('input', e => { if (terr && e.target.dataset.tsize != null) { terr.size = +e.target.value; map.dirty = true; } if (e.target.dataset.facs === 'size') facChange(e.target); });
+  F.addEventListener('change', e => { const t = e.target; if (facChange(t) || t.dataset.tsize != null) return; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
   if (MODE === 'gm') addEventListener('beforeunload', e => { if (dirtyDoc) e.preventDefault(); });
 }
-window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, goRealm, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, goRealm, finishTerrain, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();
 
 })();

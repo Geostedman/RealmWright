@@ -36,7 +36,7 @@ function carryRealms(prev, next, ids) {
 
 // ----- moving between them. The view stays exactly where it is -----
 function goRealm(id, at) {
-  if (building) return; clearTimeout(setParam.t); pend = null; endPick(); closeFactions(true); if (!$('#dun').hidden) closeDungeon(); const doc = docOf(root, id);
+  if (building) return; clearTimeout(setParam.t); pend = null; endPick(); closeFactions(true); closeTerrain(true); if (!$('#dun').hidden) closeDungeon(); const doc = docOf(root, id);
   busy(() => { world = finishWorld({ doc, T: world.T }); setInk(doc.ink || 'white'); show(true); const p = at && world.byId.get(at); if (p) openPoi(p, true); }, `Crossing into ${doc.title}`);
 }
 function drawRealms() {

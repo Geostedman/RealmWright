@@ -106,7 +106,7 @@ function cellsInside(pts) { const out = []; const ys = pts.map(p => p[1]), xs = 
 
 // ----- the factions panel. `facs` is null unless it is open -----
 let facs = null;
-function openFactions(k) { if (k == null || k === 255) k = world.doc.nations.findIndex(n => !n.gone); facs = { sel: k, tool: 'move', size: facs ? facs.size : 60 }; closeInfo(); endPick(); drawForge(); toggleForge(true); setTool('move'); }
+function openFactions(k) { closeTerrain(true); if (k == null || k === 255) k = world.doc.nations.findIndex(n => !n.gone); facs = { sel: k, tool: 'move', size: facs ? facs.size : 60 }; closeInfo(); endPick(); drawForge(); toggleForge(true); setTool('move'); }
 function closeFactions(quiet) { if (!facs) return; facs = null; map.brush = null; document.body.classList.remove('drawing'); map.c.style.cursor = ''; map.dirty = true; if (!quiet) drawForge(); }
 const TOOLS = [['move', 'Move map', 'move'], ['brush', 'Brush', 'edit'], ['outline', 'Outline', 'outline'], ['erase', 'Unclaim', 'trash']];
 const TOOL_HELP = { move: 'Pick Brush or Outline, then draw on the map.', brush: 'Drag over the map to claim land. Scroll to zoom as usual.', outline: 'Draw around an area. Everything inside becomes theirs.', erase: 'Drag over land that should belong to nobody.' };

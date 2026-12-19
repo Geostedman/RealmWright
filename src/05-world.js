@@ -3,9 +3,9 @@
 
 const HW = GW / 2, HH = GH / 2, HC = CELL * 2;   // half-resolution grid for realms and naming
 
-function newDoc(params, keep) {
-  const p = { ...DEFAULT_PARAMS, ...params }, T = genTerrain(p), r = makeRng('people:' + p.seed + ':' + p.theme), theme = p.theme;
-  const doc = { format: 'realmwright', version: 1, params: p, title: worldName(theme, makeRng('title:' + p.seed + p.theme)), pois: [], nations: [], roads: [], labels: [], party: { level: 3, size: 4 }, nextId: 1 };
+function newDoc(params, keep, land) {
+  const p = { ...DEFAULT_PARAMS, ...params }, T = genTerrain(p, land), r = makeRng('people:' + p.seed + ':' + p.theme), theme = p.theme;
+  const doc = { format: 'realmwright', version: 1, params: p, title: worldName(theme, makeRng('title:' + p.seed + p.theme)), pois: [], nations: [], roads: [], labels: [], party: { level: 3, size: 4 }, nextId: 1 }; if (land) doc.land = land;
   const used = new Set(), world = { doc, T };
   const given = (p.names || []).map(s => s.trim()).filter(Boolean);
   given.forEach(n => used.add(n));
@@ -72,7 +72,7 @@ function newDoc(params, keep) {
 }
 
 // Rebuild everything derivable after loading or editing a doc
-function openDoc(doc) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }) }); }
+function openDoc(doc, land = doc.land) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }, land) }); }
 function finishWorld(world) {
   refreshWorld(world);
   return world;
