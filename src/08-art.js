@@ -399,7 +399,7 @@ const PROPS = {
 const ANIM_FRAMES = 5;
 let ANIM_WIND = 1;   // how hard the wind blows on outdoor maps: grass and trees lean and sway more
 // ---------- weather on outdoor maps ----------
-const WEATHERS = { clear: { name: 'Clear' }, wind: { name: 'Windy', wind: 2.2 }, rain: { name: 'Rain', rain: 1, dim: .08 }, storm: { name: 'Rainstorm', rain: 1.9, wind: 2.5, dim: .2 }, snow: { name: 'Snow', snow: 1, white: .1 }, blizzard: { name: 'Blizzard', snow: 2.2, wind: 2.7, white: .2 } };
+const WEATHERS = { clear: { name: 'Clear' }, wind: { name: 'Windy', wind: 2.2 }, rain: { name: 'Rain', rain: 1, dim: .08 }, storm: { name: 'Rainstorm', rain: 1.9, wind: 2.5, dim: .2 }, snow: { name: 'Snow', snow: 1, white: .1 }, blizzard: { name: 'Blizzard', snow: 2.2, wind: 2.7, white: .2 }, sand: { name: 'Sandstorm', sand: 1, wind: 2.8 } };
 // everything moves a whole number of map widths or heights per cycle, so the loop has no seam
 function drawWeather(g, D, img, frame, kind) {
   const W = WEATHERS[kind]; if (!W || kind === 'clear') return;
@@ -432,6 +432,16 @@ function drawWeather(g, D, img, frame, kind) {
       g.globalAlpha = .85; g.beginPath(); g.arc(x, y, s, 0, 7);
       if (line) { g.fillStyle = INK.paper; g.fill(); g.strokeStyle = INK.ink; g.lineWidth = .8; g.globalAlpha = .5; g.stroke(); } else { g.fillStyle = INK.dark ? INK.ink : '#ffffff'; g.fill(); }
     }
+  }
+  if (W.sand) {
+    // a tan haze that thickens and thins, with grit streaming across
+    const thick = .3 + Math.sin(u * 6.283 * 2) * .06;
+    g.fillStyle = INK.dark ? '#6b5a3a' : line ? INK.ink : '#d6b273'; g.globalAlpha = line ? thick * .22 : thick; g.fillRect(0, 0, w, h);
+    g.strokeStyle = INK.dark ? '#c9b48a' : line ? INK.ink : '#a8823f'; g.lineWidth = 1.2; g.globalAlpha = line ? .3 : .45; g.beginPath();
+    for (const p of img.wx.slice(0, n(.45))) { const x = (p.x + u * w * 3) % w, y = p.y + Math.sin(u * 6.283 * 3 + p.ph * 6.283) * P * .3, L = P * (.3 + p.s * .5); g.moveTo(x - L, y); g.lineTo(x, y + L * .08); }
+    g.stroke();
+    g.fillStyle = INK.dark ? '#e0cfa6' : line ? INK.ink : '#8a6a33';
+    for (const p of img.wx.slice(450, 450 + n(.25))) { const x = (p.y * 1.7 + u * w * 4) % w, y = (p.x * .6) % h; g.globalAlpha = .5; g.beginPath(); g.arc(x, y, P * .03, 0, 7); g.fill(); }
   }
   if (W.wind) {
     // gusts: curling streaks blowing across, fading in and out
@@ -723,7 +733,7 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
     const x = tok.x * P, y = tok.y * P;
     const isBoss = tok.role === 'boss';
     const r = P * (isBoss ? .52 : .44);
-    const active = tok.id === hoverId || tok.id === dragId;
+    const active = tok.id === hoverId || tok.id === dragId, hero = tok.role === 'hero', picked = opt && opt.sel && opt.sel.has(tok.id);
     g.save();
     if (tok.dead) g.globalAlpha = .48;
     // Soft tabletop drop shadow
@@ -735,8 +745,9 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
       g.lineWidth = 4;
       g.beginPath(); g.arc(x, y, r + 4, 0, 7); g.stroke();
     }
+    if (picked) { g.save(); g.strokeStyle = INK.ground ? '#f4c95d' : INK.ink; g.lineWidth = 3; g.setLineDash([5, 4]); g.beginPath(); g.arc(x, y, r + 7, 0, 7); g.stroke(); g.restore(); }
     // Token body
-    g.fillStyle = isBoss ? bossCol : accent;
+    g.fillStyle = hero ? (INK.ground ? '#2d6f94' : INK.paper) : isBoss ? bossCol : accent;
     g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
     g.strokeStyle = INK.paper; g.lineWidth = 2.4; g.stroke();
     g.strokeStyle = INK.ink; g.lineWidth = 1.6;
@@ -757,8 +768,9 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
       g.fillStyle = INK.paper; g.strokeStyle = INK.ink; g.lineWidth = 1.2;
       g.beginPath(); g.arc(x, y - r + 1, 3.2, 0, 7); g.fill(); g.stroke();
     }
+    if (hero) { g.strokeStyle = INK.ink; g.lineWidth = 2.2; g.beginPath(); g.arc(x, y, r - 4, 0, 7); g.stroke(); }
     // Crisp monogram + number
-    g.fillStyle = INK.paper;
+    g.fillStyle = hero && !INK.ground ? INK.ink : INK.paper;
     g.font = `700 ${Math.round(P * (tok.short.length > 2 ? .32 : .37))}px ${SERIF}`;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(tok.short, x, y + 1);
