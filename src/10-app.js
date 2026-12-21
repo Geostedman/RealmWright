@@ -239,21 +239,52 @@ const statHtml = (b, c, id) => `<details class="stat"><summary><b>${esc(cap1(b.n
   <div class="abil">${b.scores.map(q => `<div><b>${q[0]}</b>${q[1]}<span>${q[2]}</span></div>`).join('')}</div>
   ${b.times > 1 ? `<p><b>Attacks ${b.times === 2 ? 'twice' : 'three times'}</b> each turn, in any mix.</p>` : ''}${b.attacks.map(a => `<p><b>${esc(a.name)}</b> (${a.how}): ${a.hit} to hit, ${a.dmg} ${a.type} damage.</p>`).join('')}
   <p><b>${esc(b.special.name)}:</b> ${esc(b.special.text)}</p>${id ? `<p><button class="btn small" data-rm="${id}">Remove</button></p>` : ''}</details>`;
+let dunAnimTimer = null;
+function stopDunAnim() { if (dunAnimTimer) { clearInterval(dunAnimTimer); dunAnimTimer = null; } }
+function startDunAnim() {
+  stopDunAnim();
+  if (!dun || !dun.anim || $('#dun').hidden) return;
+  dunAnimTimer = setInterval(() => {
+    if (!dun || !dun.anim || $('#dun').hidden) return stopDunAnim();
+    dun.frame = (dun.frame + 1) % ANIM_FRAMES;
+    dunDraw();
+  }, 220);
+}
 function openDungeon(poi, level = 0) {
-  const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false), party = world.doc.party || { level: 3, size: 4 }; level = D.level;
-  dun = { poi, D, gm, grid, level, x: 0, y: 0, s: 1, hot: -1 };
+  stopDunAnim();
+  const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false);
+  const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = !(dun && dun.anim === false);
+  const party = world.doc.party || { level: 3, size: 4 }; level = D.level;
+  const tokens = spawnEnemyTokens(D, party);
+  dun = { poi, D, gm, grid, showEnemies, anim, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
   el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
-  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label>${PLAYER ? '' : `<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
-  el.hidden = false; paintDungeon(); fitDungeon(); $('[data-d=close]', el).focus({ preventScroll: true });
+  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${PLAYER ? '' : `<label class="check" title="Automatically place draggable tokens where enemies spawn"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> Enemy markers</label>${gm && tokens.length ? `<button class="btn small" data-d="respawn" title="Reset enemy tokens to spawn points" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  el.hidden = false; paintDungeon(); fitDungeon(); startDunAnim(); $('[data-d=close]', el).focus({ preventScroll: true });
 }
 const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
-function paintDungeon() { dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi) }); }
+function paintDungeon() { dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi), liveAnim: true, hideMarks: dun.showEnemies }); }
 function fitDungeon() { const st = $('#dun .stage'), c = $('canvas', st), d = devicePixelRatio || 1, r = st.getBoundingClientRect(); c.width = r.width * d; c.height = r.height * d; dun.d = d; dun.s = Math.min(r.width / dun.img.c.width, r.height / dun.img.c.height) * .97; dun.x = (r.width - dun.img.c.width * dun.s) / 2; dun.y = (r.height - dun.img.c.height * dun.s) / 2; dunDraw(); }
-function dunDraw() { const c = $('#dun canvas'), g = c.getContext('2d'), k = dun.d; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.setTransform(k * dun.s, 0, 0, k * dun.s, k * dun.x, k * dun.y); g.imageSmoothingQuality = 'high'; g.drawImage(dun.img.c, 0, 0); if (dun.hot >= 0) { const o = dun.D.rooms[dun.hot], P = dun.img.P; g.strokeStyle = INK.ink; g.lineWidth = 5; g.beginPath(); g.arc(o.cx * P + dun.img.pad, o.cy * P + dun.img.pad, P * .8, 0, 7); g.stroke(); } }
-function closeDungeon() { $('#dun').hidden = true; $('#dun').innerHTML = ''; map.c.focus({ preventScroll: true }); }
+function dunDraw() {
+  const c = $('#dun canvas'); if (!c || !dun || !dun.img) return;
+  const g = c.getContext('2d'), k = dun.d;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
+  g.setTransform(k * dun.s, 0, 0, k * dun.s, k * dun.x, k * dun.y); g.imageSmoothingQuality = 'high';
+  g.drawImage(dun.img.c, 0, 0);
+  drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm });
+  if (dun.hot >= 0) { const o = dun.D.rooms[dun.hot], P = dun.img.P; if (o) { g.strokeStyle = INK.ink; g.lineWidth = 5; g.beginPath(); g.arc(o.cx * P + dun.img.pad, o.cy * P + dun.img.pad, P * .8, 0, 7); g.stroke(); } }
+  if (dun.gm && dun.showEnemies && dun.tokens && dun.tokens.length) drawDungeonTokens(g, dun.D, dun.img, dun.tokens, { hoverId: dun.hoverTok && dun.hoverTok.id, dragId: dun.dragTok && dun.dragTok.id });
+}
+function closeDungeon() { stopDunAnim(); $('#dun').hidden = true; $('#dun').innerHTML = ''; map.c.focus({ preventScroll: true }); }
+function exportDungeonPng() {
+  const out = document.createElement('canvas'); out.width = dun.img.c.width; out.height = dun.img.c.height;
+  const g = out.getContext('2d'); g.drawImage(dun.img.c, 0, 0);
+  drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm });
+  if (dun.gm && dun.showEnemies && dun.tokens && dun.tokens.length) drawDungeonTokens(g, dun.D, dun.img, dun.tokens, {});
+  out.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
+}
 function newLayout(p, done) {
   const field = PLACE_KINDS[p.kind].layout === 'field', was = (p.plan && p.plan.want) || {}, opt = (v, label, sel) => `<option value="${v}" ${String(v) === String(sel || '') ? 'selected' : ''}>${label}</option>`;
   dialog(`<h2>New layout</h2>${field ? '<p class="note">This place is outdoors, so it has a single floor.</p>' : `<label>Floors<select name="floors">${opt('', 'Any', was.floors)}${[1, 2, 3, 4, 5].map(n => opt(n, n, was.floors)).join('')}</select></label>`}
@@ -265,20 +296,119 @@ function newLayout(p, done) {
     if (b.off) toast(`The closest fit for those settings is ${b.clocks} of 5 clocks`);
   });
 }
+function dunGridPos(e) {
+  const r = $('#dun .stage').getBoundingClientRect(), P = dun.img.P;
+  return { gx: ((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P, gy: ((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P, sx: e.clientX - r.left, sy: e.clientY - r.top };
+}
+function hitDunToken(gx, gy) {
+  if (!dun || !dun.gm || !dun.showEnemies || !dun.tokens) return null;
+  for (let i = dun.tokens.length - 1; i >= 0; i--) { const t = dun.tokens[i]; if (dist(gx, gy, t.x, t.y) <= (t.role === 'boss' ? .58 : .5)) return t; }
+  return null;
+}
+function hitDunProp(list, gx, gy) {
+  if (!list) return null;
+  for (let i = list.length - 1; i >= 0; i--) { const p = list[i]; if (dist(gx, gy, p.x + .5, p.y + .5) <= .55) return p; }
+  return null;
+}
 function wireDungeon() {
-  const el = $('#dun'); let drag = null; const redo = l => { const k = dun; openDungeon(k.poi, l); };
-  el.addEventListener('click', e => {
-    const rm = e.target.closest('[data-rm]'); if (rm) return dropExtra(rm.dataset.rm); if (e.target.closest('.stat')) return; const b = e.target.closest('button'), li = e.target.closest('li[data-r]'); if (li) { dun.hot = +li.dataset.r; const o = dun.D.rooms[dun.hot], P = dun.img.P, r = $('.stage', el).getBoundingClientRect(); dun.s = Math.max(dun.s, .9); dun.x = r.width / 2 - (o.cx * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - (o.cy * P + dun.img.pad) * dun.s; mark(); dunDraw(); return; }
-    if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d; if (k === 'close') closeDungeon(); if (k === 'trouble') newInside(dun.poi, s => openDungeon(s), true); if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => redo(0));
-    if (k === 'png') dun.img.c.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
-  });
+  const el = $('#dun'); let drag = null, tokDrag = null;
+  const redo = l => { const k = dun; openDungeon(k.poi, l); };
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
-  el.addEventListener('change', e => { const k = e.target.dataset.d; if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); } if (k === 'gm') { dun.gm = e.target.checked; redo(dun.level); } if (k === 'plevel' || k === 'psize') { const v = clamp(parseInt(e.target.value) || 1, 1, k === 'plevel' ? 20 : 10), par = { level: 3, size: 4, ...(world.doc.party || {}) }; par[k === 'plevel' ? 'level' : 'size'] = v; change(() => allDocs().forEach(d => d.party = { ...par }), { light: true, soft: true }); redo(dun.level); } });
+  const focusRoom = idx => { if (idx < 0 || idx >= dun.D.rooms.length) return; dun.hot = idx; mark(); const li = $('li[data-r="' + idx + '"]', el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  const showTip = (text, sx, sy) => {
+    const tip = $('.dun-tip', el); if (!tip) return;
+    if (!text) { tip.hidden = true; return; }
+    tip.textContent = text; tip.hidden = false;
+    tip.style.left = Math.max(10, Math.min(sx + 14, $('.stage', el).clientWidth - tip.offsetWidth - 10)) + 'px';
+    tip.style.top = Math.max(10, sy - tip.offsetHeight - 10) + 'px';
+  };
+  el.addEventListener('click', e => {
+    const rm = e.target.closest('[data-rm]'); if (rm) return dropExtra(rm.dataset.rm); if (e.target.closest('.stat')) return; const b = e.target.closest('button'), li = e.target.closest('li[data-r]');
+    if (li) { dun.hot = +li.dataset.r; const o = dun.D.rooms[dun.hot], P = dun.img.P, r = $('.stage', el).getBoundingClientRect(); dun.s = Math.max(dun.s, .9); dun.x = r.width / 2 - (o.cx * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - (o.cy * P + dun.img.pad) * dun.s; mark(); dunDraw(); return; }
+    if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d;
+    if (k === 'close') closeDungeon();
+    if (k === 'trouble') newInside(dun.poi, s => openDungeon(s), true);
+    if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => redo(0));
+    if (k === 'png') exportDungeonPng();
+    if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; } dunDraw(); toast('Enemy markers reset to spawn positions'); }
+  });
+  el.addEventListener('change', e => {
+    const k = e.target.dataset.d;
+    if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); }
+    if (k === 'anim') { dun.anim = e.target.checked; dun.anim ? startDunAnim() : stopDunAnim(); dunDraw(); }
+    if (k === 'enemies') { dun.showEnemies = e.target.checked; paintDungeon(); dunDraw(); const rb = $('[data-d=respawn]', el); if (rb) rb.hidden = !dun.showEnemies; }
+    if (k === 'gm') { dun.gm = e.target.checked; redo(dun.level); }
+    if (k === 'plevel' || k === 'psize') { const v = clamp(parseInt(e.target.value) || 1, 1, k === 'plevel' ? 20 : 10), par = { level: 3, size: 4, ...(world.doc.party || {}) }; par[k === 'plevel' ? 'level' : 'size'] = v; change(() => allDocs().forEach(d => d.party = { ...par }), { light: true, soft: true }); redo(dun.level); }
+  });
   el.addEventListener('wheel', e => { if (!e.target.closest('.stage')) return; e.preventDefault(); const r = $('.stage', el).getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = clamp(dun.s * Math.exp(-clamp(e.deltaY, -200, 200) * .002), .12, 4), k = s / dun.s; dun.x = x - (x - dun.x) * k; dun.y = y - (y - dun.y) * k; dun.s = s; dunDraw(); }, { passive: false });
-  el.addEventListener('contextmenu', e => { if (e.target.tagName !== 'CANVAS' || !dun.gm) return; e.preventDefault(); drag = null; const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P; roomMenu(Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P), e.clientX, e.clientY); });
-  el.addEventListener('pointerdown', e => { if (e.target.tagName === 'CANVAS' && !e.button) { drag = [e.clientX, e.clientY, 0]; e.target.setPointerCapture(e.pointerId); } });
-  el.addEventListener('pointermove', e => { if (!drag) return; dun.x += e.clientX - drag[0]; dun.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY, drag[2] + Math.abs(e.clientX - drag[0]) + Math.abs(e.clientY - drag[1])]; dunDraw(); });
-  el.addEventListener('pointerup', e => { if (drag && drag[2] < 5) { const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P, x = Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), y = Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P); const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in'); drag = null; if (st && st.to != null) { redo(st.to); return; } if (st) { const up = (st.dir === 'up') === (dun.D.layout === 'tower'); redo(dun.level + (up ? 1 : -1)); return; } dun.hot = dun.D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y)); mark(); const li = $(`li[data-r="${dun.hot}"]`, el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); dunDraw(); } drag = null; });
+  el.addEventListener('contextmenu', e => {
+    if (e.target.tagName !== 'CANVAS' || !dun.gm) return;
+    e.preventDefault(); drag = null; tokDrag = null;
+    const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy);
+    if (tok) {
+      focusRoom(tok.room); dunDraw();
+      const title = esc(tok.name) + (tok.num ? ' #' + tok.num : '') + ' (' + tok.hp + '/' + tok.maxHp + ' HP)';
+      showMenu(e.clientX, e.clientY, 'Enemy marker', '<b>' + title + '</b><button role="menuitem" data-a="dmg">Take 5 damage</button><button role="menuitem" data-a="heal">Heal 5 HP</button><button role="menuitem" data-a="dead">' + (tok.dead ? 'Revive' : 'Mark defeated') + '</button><button role="menuitem" data-a="reset">Reset to spawn</button>', b => {
+        const a = b.dataset.a;
+        if (a === 'dmg') { tok.hp = Math.max(0, tok.hp - 5); if (tok.hp === 0) tok.dead = true; }
+        if (a === 'heal') { tok.hp = Math.min(tok.maxHp, tok.hp + 5); if (tok.hp > 0) tok.dead = false; }
+        if (a === 'dead') { tok.dead = !tok.dead; if (!tok.dead && tok.hp === 0) tok.hp = tok.maxHp; }
+        if (a === 'reset') { tok.x = tok.spawnX; tok.y = tok.spawnY; tok.hp = tok.maxHp; tok.dead = false; }
+        dunDraw();
+      });
+      return;
+    }
+    roomMenu(Math.floor(gx), Math.floor(gy), e.clientX, e.clientY);
+  });
+  el.addEventListener('pointerdown', e => {
+    if (e.target.tagName !== 'CANVAS' || e.button) return;
+    const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy);
+    if (tok) { tokDrag = { tok, sx: e.clientX, sy: e.clientY, dist: 0, ox: tok.x - gx, oy: tok.y - gy }; dun.dragTok = tok; showTip(null); try { e.target.setPointerCapture(e.pointerId); } catch {} dunDraw(); return; }
+    drag = [e.clientX, e.clientY, 0]; try { e.target.setPointerCapture(e.pointerId); } catch {}
+  });
+  el.addEventListener('pointermove', e => {
+    if (tokDrag) {
+      const { gx, gy } = dunGridPos(e);
+      tokDrag.dist += Math.abs(e.clientX - tokDrag.sx) + Math.abs(e.clientY - tokDrag.sy);
+      tokDrag.sx = e.clientX; tokDrag.sy = e.clientY;
+      tokDrag.tok.x = clamp(gx + tokDrag.ox, .4, dun.D.w - .4);
+      tokDrag.tok.y = clamp(gy + tokDrag.oy, .4, dun.D.h - .4);
+      dunDraw(); return;
+    }
+    if (drag) { dun.x += e.clientX - drag[0]; dun.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY, drag[2] + Math.abs(e.clientX - drag[0]) + Math.abs(e.clientY - drag[1])]; showTip(null); dunDraw(); return; }
+    if (e.target.tagName === 'CANVAS' && dun && dun.img) {
+      const { gx, gy, sx, sy } = dunGridPos(e), tok = hitDunToken(gx, gy), prevHover = dun.hoverTok;
+      dun.hoverTok = tok;
+      if (tok) { e.target.style.cursor = 'pointer'; showTip(tok.name + (tok.num ? ' #' + tok.num : '') + ' • AC ' + tok.ac + ' • HP ' + tok.hp + '/' + tok.maxHp + (tok.dead ? ' (Defeated)' : '') + ' — Drag to move, click to toggle', sx, sy); if (prevHover !== tok) dunDraw(); return; }
+      const ch = hitDunProp(dun.img.anim && dun.img.anim.chests, gx, gy);
+      if (ch) { e.target.style.cursor = 'pointer'; const rm = ch.room != null ? dun.D.rooms[ch.room] : null; showTip('Treasure chest (' + (ch.opened ? 'Open' : 'Closed') + ')' + (rm && rm.loot ? ': ' + rm.loot : '') + ' — Click to ' + (ch.opened ? 'close' : 'open'), sx, sy); if (prevHover) dunDraw(); return; }
+      const tr = dun.gm ? hitDunProp(dun.img.anim && dun.img.anim.traps, gx, gy) : null;
+      if (tr) { e.target.style.cursor = 'pointer'; const rm = tr.room != null ? dun.D.rooms[tr.room] : null; showTip('Trap (' + (tr.disarmed ? 'Disarmed' : 'Armed') + ')' + (rm && rm.trap ? ': ' + rm.trap.name : '') + ' — Click to toggle', sx, sy); if (prevHover) dunDraw(); return; }
+      e.target.style.cursor = 'grab'; showTip(null); if (prevHover) dunDraw();
+    }
+  });
+  el.addEventListener('pointerup', e => {
+    if (tokDrag) {
+      const td = tokDrag; tokDrag = null; dun.dragTok = null;
+      if (td.dist < 5) { td.tok.dead = !td.tok.dead; focusRoom(td.tok.room); }
+      else if (dun.grid) { const cx = Math.floor(td.tok.x), cy = Math.floor(td.tok.y); if (G(dun.D, cx, cy) > 0) { td.tok.x = cx + .5; td.tok.y = cy + .5; } }
+      dunDraw(); return;
+    }
+    if (drag && drag[2] < 5) {
+      const { gx, gy } = dunGridPos(e), x = Math.floor(gx), y = Math.floor(gy);
+      const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in');
+      drag = null;
+      if (st && st.to != null) { redo(st.to); return; }
+      if (st) { const up = (st.dir === 'up') === (dun.D.layout === 'tower'); redo(dun.level + (up ? 1 : -1)); return; }
+      const ch = hitDunProp(dun.img.anim && dun.img.anim.chests, gx, gy);
+      if (ch) { ch.opened = !ch.opened; const rm = ch.room != null ? dun.D.rooms[ch.room] : null; if (ch.room != null) focusRoom(ch.room); toast(ch.opened ? (rm && rm.loot ? 'Opened chest: ' + rm.loot : 'Chest opened') : 'Chest closed'); dunDraw(); return; }
+      const tr = dun.gm ? hitDunProp(dun.img.anim && dun.img.anim.traps, gx, gy) : null;
+      if (tr) { tr.disarmed = !tr.disarmed; if (tr.room != null) focusRoom(tr.room); toast(tr.disarmed ? 'Trap disarmed / sprung' : 'Trap re-armed'); dunDraw(); return; }
+      dun.hot = dun.D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y));
+      mark(); const li = $('li[data-r="' + dun.hot + '"]', el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); dunDraw();
+    }
+    drag = null;
+  });
 }
 
 // ---------- files ----------
@@ -350,5 +480,5 @@ function wire() {
   F.addEventListener('change', e => { const t = e.target; if (facChange(t) || t.dataset.tsize != null) return; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
   if (MODE === 'gm') addEventListener('beforeunload', e => { if (dirtyDoc) e.preventDefault(); });
 }
-window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, goRealm, finishTerrain, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();

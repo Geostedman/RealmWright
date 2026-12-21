@@ -58,3 +58,59 @@ Object.assign(PROPS, {
   vines(g, P, i) { turned(g, i); g.lineWidth = 1.8; g.strokeStyle = INK.ink; g.beginPath(); g.moveTo(-P * .5, -P * .42); g.bezierCurveTo(-P * .2, -P * .1, P * .1, -P * .6, P * .5, -P * .3); g.moveTo(-P * .1, -P * .36); g.quadraticCurveTo(-P * .2, 0, P * .05, P * .2); g.stroke(); g.lineWidth = 1.2; for (const q of [[-.34, -.26], [-.12, -.12], [.12, -.38], [.34, -.3], [-.06, .12], [.06, .22]]) { g.beginPath(); g.ellipse(q[0] * P, q[1] * P, P * .1, P * .06, q[0] * 3, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } },
   pit(g, P, i) { g.lineWidth = 5; g.beginPath(); g.ellipse(0, 0, i.w * P / 2, i.h * P / 2, 0, 0, 7); g.fillStyle = INK.paper; g.globalAlpha = .8; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; g.stroke(); g.lineWidth = 1.4; g.beginPath(); g.ellipse(0, 0, i.w * P / 2 - 7, i.h * P / 2 - 7, 0, 0, 7); g.stroke(); g.globalAlpha = .4; for (let k = 0; k < 60; k++) { const a = hash01(71, k, 1) * 6.283, s = Math.sqrt(hash01(72, k, 1)) * .88; dot(g, Math.cos(a) * s * i.w * P / 2, Math.sin(a) * s * i.h * P / 2, 1.3); } g.globalAlpha = 1; }
 });
+
+// ---------- chamber event storytelling props ----------
+Object.assign(PROP_STUFF, { dais: 'stone', banner: 'cloth', barricade: 'wood', bedroll: 'cloth', plinth: 'stone', chalk: 'pale', tracks: 'pale', torch: 'gold' });
+Object.assign(PROPS, {
+  dais(g, P, i) {
+    const w = (i.w || 3) * P, h = (i.h || 2) * P;
+    g.lineWidth = 2.2; box(g, -w / 2, -h / 2, w, h);
+    g.lineWidth = 1.4; g.strokeRect(-w / 2 + 6, -h / 2 + 6, w - 12, h - 12);
+    g.lineWidth = 1;
+    line(g, -w / 2, -h / 2, -w / 2 + 6, -h / 2 + 6, w / 2, -h / 2, w / 2 - 6, -h / 2 + 6, -w / 2, h / 2, -w / 2 + 6, h / 2 - 6, w / 2, h / 2, w / 2 - 6, h / 2 - 6);
+  },
+  banner(g, P, i) {
+    turned(g, i); g.lineWidth = 2; g.strokeStyle = INK.ink;
+    g.beginPath(); g.moveTo(-P * .36, -P * .38); g.lineTo(P * .36, -P * .38); g.stroke();
+    g.beginPath(); g.moveTo(-P * .24, -P * .38); g.lineTo(P * .24, -P * .38); g.lineTo(P * .24, P * .26); g.lineTo(0, P * .06); g.lineTo(-P * .24, P * .26); g.closePath();
+    g.fillStyle = INK.paper; g.fill(); g.stroke();
+    g.lineWidth = 1.2; line(g, 0, -P * .28, 0, -P * .02, -P * .11, -P * .15, P * .11, -P * .15);
+  },
+  barricade(g, P, i) {
+    g.rotate(i.rot * 1.5708 + .25); g.lineWidth = 2;
+    box(g, -P * .44, -P * .18, P * .88, P * .26);
+    g.lineWidth = 1.5;
+    line(g, -P * .38, -P * .18, -P * .24, -P * .36, 0, -P * .18, .08 * P, -P * .38, P * .34, -P * .18, P * .24, -P * .35);
+    g.lineWidth = 1.1; line(g, -P * .44, -P * .05, P * .44, -P * .05);
+  },
+  bedroll(g, P, i) {
+    turned(g, i); g.lineWidth = 1.8;
+    box(g, -P * .24, -P * .4, P * .48, P * .8);
+    g.lineWidth = 1.3; g.beginPath(); g.ellipse(0, -P * .28, P * .22, P * .1, 0, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke();
+    line(g, -P * .24, -P * .1, P * .24, -P * .1);
+  },
+  plinth(g, P) {
+    g.lineWidth = 2; box(g, -P * .32, -P * .32, P * .64, P * .64);
+    g.lineWidth = 1.3; g.strokeRect(-P * .2, -P * .2, P * .4, P * .4);
+    dot(g, 0, 0, P * .07);
+  },
+  chalk(g, P) {
+    g.save(); g.strokeStyle = INK.ink; g.globalAlpha = .58; g.lineWidth = 1.3; g.setLineDash([3, 3]);
+    g.strokeRect(-P * .34, -P * .28, P * .36, P * .26);
+    g.strokeRect(P * .02, -P * .12, P * .3, P * .32);
+    line(g, -P * .16, -P * .02, -P * .16, P * .26, -P * .16, P * .26, P * .02, P * .1);
+    g.setLineDash([]); g.restore();
+  },
+  tracks(g, P, i) {
+    g.save(); g.rotate(i.rot * 1.5708); g.fillStyle = INK.ink; g.globalAlpha = .48;
+    for (const [x, y] of [[-.26, -.12], [-.06, .1], [.14, -.1], [.32, .12]]) {
+      g.beginPath(); g.ellipse(x * P, y * P, P * .09, P * .05, 0, 0, 7); g.fill();
+    }
+    g.restore();
+  },
+  torch(g, P) {
+    g.lineWidth = 1.8; g.strokeStyle = INK.ink;
+    ring(g, 0, 0, P * .17, INK.paper);
+    dot(g, 0, 0, P * .07);
+  }
+});

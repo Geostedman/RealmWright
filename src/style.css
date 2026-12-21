@@ -180,3 +180,10 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 .tilt-btn .tilt-deg { display: none; font-size: 10px; font-weight: 600; opacity: .88; margin-top: 1px; }
 .tilt-btn.has-deg .tilt-lbl { font-size: 11px; }
 .tilt-btn.has-deg .tilt-deg { display: block; }
+
+.dun-tip { position: absolute; pointer-events: none; z-index: 6; max-width: 310px; padding: 6px 10px; font: 600 13.5px/1.3 var(--serif); background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+#dun .etags { display: flex; flex-wrap: wrap; gap: 5px; margin: 5px 0 3px; }
+#dun .etag { font-size: 12px; font-weight: 600; padding: 1px 7px; border: 1.5px solid color-mix(in srgb, var(--ink) 55%, transparent); border-radius: 99px; background: var(--shade); }
+
+#dun header { gap: 8px; }
+@media (max-width: 1520px) { #dun header .btn[title] span { display: none; } }

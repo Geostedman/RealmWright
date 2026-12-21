@@ -56,6 +56,7 @@ function genDungeon(doc, poi, level) {
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
   stock(D, doc, poi, r, kind); addExtras(D, doc, poi);
+  stageEvents(D, r, kind);
   return D;
 }
 const bySize = (D, small, medium, large) => D.size === 'small' ? small : D.size === 'large' ? large : medium;
@@ -229,10 +230,204 @@ function stock(D, doc, poi, r, kind) {
       const tt = clamp(tier + (r2 < .3 ? -1 : 0), 1, 5), m = monster(tt, r1), step = (party.level - (m.t - 1) * 4) / 4, n = clamp(Math.round(party.size * (.35 + .6 * step) * (.7 + r2 * .6)), 1, 8);
       o.foes.push({ n: m.n, c: n, t: m.t }); const load = n / party.size / (.35 + .6 * step); o.threat = load > 1.1 ? 'Hard' : load > .75 ? 'Fair' : 'Easy';
     }
-    if (trapRoll < Math.min(.6, .2 * D.busy) && k && (!road || road.fight === 'gang')) { const c = spot(o); o.trap = trapFor(trap, dc, party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
-    if (boss || lootRoll < .42) { const c = spot(o); o.loot = loot(boss && !road ? prizes.b : prizes.a, k + D.level * 3); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); } else loot(prizes.a, k);
+    const isLootRoom = LOOT_ROOM_RE.test(o.name);
+    if (trapRoll < Math.min(.6, .2 * D.busy) && k && (!road || road.fight === 'gang')) { const c = spot(o); o.trap = trapFor(trap, dc, party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0, room: k, trapKind: trapKindOf(trap) }); }
+    if (boss || isLootRoom || lootRoll < .42) {
+      const c = chestSpot(D, o, r), big = !!(boss || /treasury|hoard|vault|reliquary/i.test(o.name));
+      o.loot = loot((boss || /treasury|hoard|vault/i.test(o.name)) && !road ? prizes.b : prizes.a, k + D.level * 3);
+      D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: k, big });
+      if (/treasury|hoard|vault/i.test(o.name) && o.cells.length >= 16) {
+        const c2 = chestSpot(D, o, r);
+        if (c2 && (c2[0] !== c[0] || c2[1] !== c[1])) D.items.push({ t: 'chest', x: c2[0], y: c2[1], rot: 0, v: 1, room: k });
+      }
+    } else loot(prizes.a, k);
     if (o.foes.length) { const c = spot(o); o.mark = c; }
   });
+}
+
+const LOOT_ROOM_RE = /treasury|hoard|vault|trophy|offering|reliquary|armoury|strongbox|store\s*room|powder\s*store/i;
+function trapKindOf(name) {
+  if (/pit|trench|floor/i.test(name)) return 'pit';
+  if (/tripwire|snare|bell|net|rope|cup|shield/i.test(name)) return 'tripwire';
+  if (/dart|blade|bear/i.test(name)) return 'dart';
+  return 'glyph';
+}
+const nearCell = (D, x, y, d) => D.items.some(i => Math.abs(i.x - x) < d && Math.abs(i.y - y) < d) || D.doors.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2) || D.stairs.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2);
+function chestSpot(D, o, r) {
+  const dry = o.cells.filter(c => G(D, c[0], c[1]) === 1 && !nearCell(D, c[0], c[1], 1));
+  const pool = dry.length ? dry : o.cells.filter(c => G(D, c[0], c[1]) === 1 && !D.items.some(i => i.x === c[0] && i.y === c[1]));
+  if (!pool.length) return o.cells[0] || [Math.floor(o.cx), Math.floor(o.cy)];
+  // Prefer alcove/wall-adjacent floor tiles away from room number badge
+  const scored = pool.map(c => {
+    let wall = 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!G(D, c[0] + dx, c[1] + dy)) wall++;
+    const cd = dist(c[0] + .5, c[1] + .5, o.cx, o.cy);
+    return { c, score: (D.field ? 0 : wall * 2.2) + (cd > 1.15 ? 2 : -2) + r() * .8 };
+  }).sort((a, b) => b.score - a.score);
+  return scored[0].c;
+}
+function eventSpot(D, o, r, prefer) {
+  const dry = o.cells.filter(c => G(D, c[0], c[1]) === 1 && !nearCell(D, c[0], c[1], 1));
+  if (!dry.length) return null;
+  const scored = dry.map(c => {
+    let wall = 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!G(D, c[0] + dx, c[1] + dy)) wall++;
+    const cd = dist(c[0] + .5, c[1] + .5, o.cx, o.cy);
+    let sc = r() * 1.1 + (cd > 1.1 ? 1.5 : -2.5);
+    if (prefer === 'wall') sc += wall * 2.4;
+    else if (prefer === 'center') sc += Math.max(0, 3 - Math.abs(cd - 1.6));
+    else if (prefer === 'door') {
+      const dd = D.doors.length ? Math.min(...D.doors.map(d => dist(c[0], c[1], d.x, d.y))) : 4;
+      sc += dd >= 1.8 && dd <= 4 ? 3 : 0;
+    }
+    return { c, sc };
+  }).sort((a, b) => b.sc - a.sc);
+  return scored[0].c;
+}
+// Draw out each chamber's event visually with hand-inked storytelling props & guaranteed loot chests
+function stageEvents(D, r, kind) {
+  const addProp = (o, k, t, prefer, extra) => {
+    const c = eventSpot(D, o, r, prefer);
+    if (!c) return null;
+    const item = { t, x: c[0], y: c[1], rot: r.int(0, 3), v: r.int(0, 3), room: k, ...(extra || {}) };
+    D.items.push(item);
+    return item;
+  };
+  D.rooms.forEach((o, k) => {
+    const tags = [], name = o.name || '', sight = o.sight || '';
+    const hasLoot = !!(o.loot || (o.moreLoot && o.moreLoot.length) || LOOT_ROOM_RE.test(name));
+    // 1. Guarantee every loot/treasure room has at least one visible treasure chest
+    if (hasLoot) {
+      tags.push('Treasure');
+      const hasChest = D.items.some(i => i.t === 'chest' && (i.room === k || o.cells.some(c => c[0] === i.x && c[1] === i.y)));
+      if (!hasChest) {
+        const c = chestSpot(D, o, r);
+        D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: k, big: !!(o.boss || /treasury|hoard|vault|reliquary/i.test(name)) });
+      }
+    }
+    // 2. Boss / climax staging: dais, banners, flanking braziers or campfire
+    if (o.boss) {
+      tags.push(D.field ? 'Climax' : 'Boss lair');
+      if (!D.field && !D.house) {
+        const focal = D.items.find(i => (i.t === 'throne' || i.t === 'altar' || i.t === 'tomb') && o.cells.some(c => c[0] === i.x && c[1] === i.y));
+        const dx = focal ? focal.x : Math.floor(o.cx), dy = focal ? focal.y : Math.floor(o.cy);
+        if (o.cells.length >= 12) D.items.push({ t: 'dais', x: dx, y: dy, w: 3, h: 2, rot: 0, v: 0, room: k });
+        addProp(o, k, 'brazier', 'center');
+        addProp(o, k, 'brazier', 'center');
+        addProp(o, k, 'banner', 'wall');
+      } else if (D.field) {
+        if (!D.items.some(i => i.t === 'fire' && dist(i.x, i.y, o.cx, o.cy) < 5)) addProp(o, k, 'fire', 'center');
+        addProp(o, k, 'banner', 'center');
+        if (o.foes.length) addProp(o, k, 'barricade', 'door');
+      }
+    }
+    // 3. Shrines / rituals / crypts / temples
+    if (/shrine|ritual|chapel|idol|summon|observatory|offering|sarcophagus|pool of visions|portal|stones/i.test(name) || (!o.boss && (kind === 'temple' || kind === 'stones' || kind === 'portal') && r.chance(.45))) {
+      tags.push('Ritual');
+      if (o.cells.length >= 14 && !D.items.some(i => i.t === 'circle' && o.cells.some(c => c[0] === i.x && c[1] === i.y))) {
+        addProp(o, k, 'circle', 'center', { w: 2, h: 2 });
+      }
+      addProp(o, k, 'plinth', 'wall');
+      if (!D.field) addProp(o, k, 'brazier', 'wall');
+    }
+    // 4. Guards, ambushes, camps & occupied combat chambers
+    if (o.foes.length && !o.boss) {
+      tags.push(/guard|barrack|watch|gate|lookout|ambush/i.test(name) ? 'Guard post' : 'Enemies');
+      if (!D.house || D.ruined) addProp(o, k, 'barricade', 'door');
+      if (/guard|barrack|armoury|watch|camp|mess|approach|lookout/i.test(name)) {
+        addProp(o, k, D.field ? 'fire' : 'brazier', 'center');
+        addProp(o, k, D.field ? 'bedroll' : 'rack', 'wall');
+      }
+    }
+    // 5. Traps badge
+    if (o.trap || (o.moreTraps && o.moreTraps.length)) tags.push('Trapped');
+    // 6. Sight-driven storytelling clues right on the map
+    if (/chalk|map/i.test(sight)) addProp(o, k, 'chalk', 'center');
+    else if (/footprints/i.test(sight)) addProp(o, k, 'tracks', 'door');
+    else if (/cooking fire|still warm|lantern/i.test(sight)) addProp(o, k, D.field ? 'fire' : 'brazier', 'center');
+    else if (/teeth|grave|bone/i.test(sight)) addProp(o, k, 'bones', 'wall');
+    else if (/roots/i.test(sight)) addProp(o, k, 'vines', 'wall');
+    // 7. Ambient flickering wall torches in indoor chambers so encounters feel alive
+    if (!D.field && !D.house && (k === 0 || o.boss || o.foes.length || r.chance(.45))) {
+      if (!D.items.some(i => (i.t === 'brazier' || i.t === 'fire' || i.t === 'torch') && o.cells.some(c => c[0] === i.x && c[1] === i.y))) {
+        addProp(o, k, 'torch', 'wall');
+      }
+    }
+    o.eventTags = [...new Set(tags)];
+  });
+}
+
+// Smart tactical enemy spawn tokens for every chamber that has enemies
+const RANGED_FOE_RE = /arch|bow|mage|witch|priest|cultist|gunner|wizard|shaman|caster|sling|dart|sniper|warlock|sorcer|necromanc|seer|alchem/i;
+function foeShortCode(name) {
+  const words = name.replace(/[^a-z0-9 ]/gi, '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return 'E';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+}
+function spawnEnemyTokens(D, party) {
+  const tokens = [], taken = new Set(), blocked = new Set();
+  const key = (x, y) => x + ',' + y;
+  const BLOCK_T = new Set(['pillar', 'chest', 'altar', 'throne', 'tomb', 'tree', 'fire', 'brazier', 'stairs', 'trap', 'menhir', 'gateway', 'statue', 'tent', 'wagon', 'log', 'barricade', 'plinth', 'forge', 'anvil', 'counter', 'bed', 'wardrobe']);
+  for (const i of D.items) if (BLOCK_T.has(i.t)) blocked.add(key(i.x, i.y));
+  D.rooms.forEach((o, roomIdx) => {
+    if (!o.foes || !o.foes.length) return;
+    const r = makeRng(hashStr((o.name || '') + ':' + roomIdx + ':' + D.w + ':' + D.level));
+    const dry = o.cells.filter(c => (G(D, c[0], c[1]) === 1 || G(D, c[0], c[1]) === 2) && !blocked.has(key(c[0], c[1])));
+    const fallback = o.cells.filter(c => G(D, c[0], c[1]) > 0);
+    const doors = D.doors.filter(d => d.room === roomIdx || dist(d.x, d.y, o.cx, o.cy) < 7);
+    const cover = D.items.filter(i => (i.t === 'barricade' || i.t === 'pillar' || i.t === 'table' || i.t === 'crate' || i.t === 'rubble') && o.cells.some(c => c[0] === i.x && c[1] === i.y));
+    const focal = D.items.find(i => (i.t === 'throne' || i.t === 'altar' || i.t === 'tomb' || i.t === 'dais') && o.cells.some(c => c[0] === i.x && c[1] === i.y));
+    o.foes.forEach((f, fi) => {
+      const b = statBlock(f, party);
+      const isBoss = !!(f.lead === 'boss' || f.lead === 'gang' || f.lead === 'road' || (o.boss && fi === 0 && f.c === 1));
+      const isRanged = !isBoss && (RANGED_FOE_RE.test(f.n) || b.attacks.some(a => /ranged/i.test(a.how)));
+      const role = isBoss ? 'boss' : isRanged ? 'ranged' : 'melee';
+      const code = foeShortCode(f.n);
+      const count = clamp(f.c || 1, 1, 16);
+      for (let m = 0; m < count; m++) {
+        const pool = dry.filter(c => !taken.has(key(c[0], c[1])));
+        const cand = pool.length ? pool : fallback.filter(c => !taken.has(key(c[0], c[1])));
+        let chosen = null;
+        if (cand.length) {
+          chosen = cand.map(c => {
+            const cx = c[0] + .5, cy = c[1] + .5;
+            const dDoor = doors.length ? Math.min(...doors.map(d => dist(cx, cy, d.x + .5, d.y + .5))) : 4;
+            const dCenter = dist(cx, cy, o.cx, o.cy);
+            const dFocal = focal ? dist(cx, cy, focal.x + .5, focal.y + .5) : dCenter;
+            const dCover = cover.length ? Math.min(...cover.map(v => dist(cx, cy, v.x + .5, v.y + .5))) : 3;
+            let sc = r() * .9;
+            if (dCenter < .75) sc -= 1.5;
+            if (role === 'boss') sc += (focal ? Math.max(0, 4 - dFocal) * 2.2 : dDoor * .9) + (dCenter < 2.5 ? 1.5 : 0);
+            else if (role === 'ranged') sc += dDoor * .7 + (dCover <= 1.8 ? 2.4 : 0);
+            else sc += (doors.length ? Math.max(0, 5 - Math.abs(dDoor - 2.6)) * .9 : Math.max(0, 4 - dCenter) * .7);
+            return { c, sc };
+          }).sort((a, b) => b.sc - a.sc)[0].c;
+        } else {
+          chosen = [Math.floor(o.cx), Math.floor(o.cy)];
+        }
+        taken.add(key(chosen[0], chosen[1]));
+        tokens.push({
+          id: 'tok_' + roomIdx + '_' + fi + '_' + m,
+          room: roomIdx,
+          roomName: o.name,
+          name: cap1(f.n),
+          short: count > 1 ? code + (m + 1) : code,
+          num: count > 1 ? m + 1 : 0,
+          role,
+          x: chosen[0] + .5,
+          y: chosen[1] + .5,
+          spawnX: chosen[0] + .5,
+          spawnY: chosen[1] + .5,
+          hp: b.hp,
+          maxHp: b.hp,
+          ac: b.ac,
+          dead: false
+        });
+      }
+    });
+  });
+  return tokens;
 }
 const plural = (n, c) => c === 1 ? n : /swarm$|pack$|flock$|crew$/.test(n) ? n + 's' : /(s|x|ch|sh)$/.test(n) ? n + 'es' : /man$/.test(n) ? n.replace(/man$/, 'men') : /wolf$/.test(n) ? n.replace(/wolf$/, 'wolves') : /thief$/.test(n) ? n.replace(/f$/, 'ves') : n + 's';
 

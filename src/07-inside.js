@@ -237,8 +237,10 @@ function stockInside(D, doc, site, party, r, w) {
     }
   }
   const goods = D.rooms.filter(o => /vault|strong|office|store|treasury|cellar|stacks|reliquary|locked|chamber|bedroom|best room/i.test(o.name) || ruin), o = goods.length && r.chance(D.level ? .7 : .55) ? r.pick(goods) : null;
-  if (o) { const c = free(o); o.loot = r.pick([`a cash box holding ${gold()} ${t.coin}`, `${gold()} ${t.coin} in a sock`, r.pick(TREASURE).replace('{g}', gold()).replace('{c}', t.coin)]); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); }
-  const risky = D.rooms.filter(q => /vault|strong|treasury|locked|sealed|tunnel|hidden|restricted/i.test(q.name)); if ((tr || ruin) && risky.length && r.chance(.6)) { const q = r.pick(risky), c = free(q); q.trap = trapFor(r.pick(TRAPS.filter(n => !/trench|Pit under|Ceiling/.test(n))), 10 + r.int(0, 3) + Math.floor(party.level / 4), party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
+  if (o) { const c = free(o), rk = D.rooms.indexOf(o); o.loot = r.pick([`a cash box holding ${gold()} ${t.coin}`, `${gold()} ${t.coin} in a sock`, r.pick(TREASURE).replace('{g}', gold()).replace('{c}', t.coin)]); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: rk, big: /vault|treasury|reliquary/i.test(o.name) }); }
+  D.rooms.forEach((rm, rk) => { if (/vault|treasury|reliquary|strongroom/i.test(rm.name) && !rm.loot) { const c = free(rm); rm.loot = r.pick(TREASURE).replace('{g}', gold()).replace('{c}', t.coin); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: rk, big: true }); } });
+  const risky = D.rooms.filter(q => /vault|strong|treasury|locked|sealed|tunnel|hidden|restricted/i.test(q.name)); if ((tr || ruin) && risky.length && r.chance(.6)) { const q = r.pick(risky), c = free(q), rk = D.rooms.indexOf(q), tn = r.pick(TRAPS.filter(n => !/trench|Pit under|Ceiling/.test(n))); q.trap = trapFor(tn, 10 + r.int(0, 3) + Math.floor(party.level / 4), party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0, room: rk, trapKind: trapKindOf(tn) }); }
+  stageEvents(D, r, 'dungeon');
 }
 
 // ----- drawing: floors, then walls with their windows. Doors and furniture use the same code as everywhere else -----

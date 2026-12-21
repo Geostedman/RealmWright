@@ -186,6 +186,13 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 .tilt-btn .tilt-deg { display: none; font-size: 10px; font-weight: 600; opacity: .88; margin-top: 1px; }
 .tilt-btn.has-deg .tilt-lbl { font-size: 11px; }
 .tilt-btn.has-deg .tilt-deg { display: block; }
+
+.dun-tip { position: absolute; pointer-events: none; z-index: 6; max-width: 310px; padding: 6px 10px; font: 600 13.5px/1.3 var(--serif); background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+#dun .etags { display: flex; flex-wrap: wrap; gap: 5px; margin: 5px 0 3px; }
+#dun .etag { font-size: 12px; font-weight: 600; padding: 1px 7px; border: 1.5px solid color-mix(in srgb, var(--ink) 55%, transparent); border-radius: 99px; background: var(--shade); }
+
+#dun header { gap: 8px; }
+@media (max-width: 1520px) { #dun header .btn[title] span { display: none; } }
 </style>
 </head>
 <body>
@@ -1875,6 +1882,7 @@ function genDungeon(doc, poi, level) {
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
   stock(D, doc, poi, r, kind); addExtras(D, doc, poi);
+  stageEvents(D, r, kind);
   return D;
 }
 const bySize = (D, small, medium, large) => D.size === 'small' ? small : D.size === 'large' ? large : medium;
@@ -2048,10 +2056,204 @@ function stock(D, doc, poi, r, kind) {
       const tt = clamp(tier + (r2 < .3 ? -1 : 0), 1, 5), m = monster(tt, r1), step = (party.level - (m.t - 1) * 4) / 4, n = clamp(Math.round(party.size * (.35 + .6 * step) * (.7 + r2 * .6)), 1, 8);
       o.foes.push({ n: m.n, c: n, t: m.t }); const load = n / party.size / (.35 + .6 * step); o.threat = load > 1.1 ? 'Hard' : load > .75 ? 'Fair' : 'Easy';
     }
-    if (trapRoll < Math.min(.6, .2 * D.busy) && k && (!road || road.fight === 'gang')) { const c = spot(o); o.trap = trapFor(trap, dc, party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
-    if (boss || lootRoll < .42) { const c = spot(o); o.loot = loot(boss && !road ? prizes.b : prizes.a, k + D.level * 3); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); } else loot(prizes.a, k);
+    const isLootRoom = LOOT_ROOM_RE.test(o.name);
+    if (trapRoll < Math.min(.6, .2 * D.busy) && k && (!road || road.fight === 'gang')) { const c = spot(o); o.trap = trapFor(trap, dc, party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0, room: k, trapKind: trapKindOf(trap) }); }
+    if (boss || isLootRoom || lootRoll < .42) {
+      const c = chestSpot(D, o, r), big = !!(boss || /treasury|hoard|vault|reliquary/i.test(o.name));
+      o.loot = loot((boss || /treasury|hoard|vault/i.test(o.name)) && !road ? prizes.b : prizes.a, k + D.level * 3);
+      D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: k, big });
+      if (/treasury|hoard|vault/i.test(o.name) && o.cells.length >= 16) {
+        const c2 = chestSpot(D, o, r);
+        if (c2 && (c2[0] !== c[0] || c2[1] !== c[1])) D.items.push({ t: 'chest', x: c2[0], y: c2[1], rot: 0, v: 1, room: k });
+      }
+    } else loot(prizes.a, k);
     if (o.foes.length) { const c = spot(o); o.mark = c; }
   });
+}
+
+const LOOT_ROOM_RE = /treasury|hoard|vault|trophy|offering|reliquary|armoury|strongbox|store\s*room|powder\s*store/i;
+function trapKindOf(name) {
+  if (/pit|trench|floor/i.test(name)) return 'pit';
+  if (/tripwire|snare|bell|net|rope|cup|shield/i.test(name)) return 'tripwire';
+  if (/dart|blade|bear/i.test(name)) return 'dart';
+  return 'glyph';
+}
+const nearCell = (D, x, y, d) => D.items.some(i => Math.abs(i.x - x) < d && Math.abs(i.y - y) < d) || D.doors.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2) || D.stairs.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2);
+function chestSpot(D, o, r) {
+  const dry = o.cells.filter(c => G(D, c[0], c[1]) === 1 && !nearCell(D, c[0], c[1], 1));
+  const pool = dry.length ? dry : o.cells.filter(c => G(D, c[0], c[1]) === 1 && !D.items.some(i => i.x === c[0] && i.y === c[1]));
+  if (!pool.length) return o.cells[0] || [Math.floor(o.cx), Math.floor(o.cy)];
+  // Prefer alcove/wall-adjacent floor tiles away from room number badge
+  const scored = pool.map(c => {
+    let wall = 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!G(D, c[0] + dx, c[1] + dy)) wall++;
+    const cd = dist(c[0] + .5, c[1] + .5, o.cx, o.cy);
+    return { c, score: (D.field ? 0 : wall * 2.2) + (cd > 1.15 ? 2 : -2) + r() * .8 };
+  }).sort((a, b) => b.score - a.score);
+  return scored[0].c;
+}
+function eventSpot(D, o, r, prefer) {
+  const dry = o.cells.filter(c => G(D, c[0], c[1]) === 1 && !nearCell(D, c[0], c[1], 1));
+  if (!dry.length) return null;
+  const scored = dry.map(c => {
+    let wall = 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!G(D, c[0] + dx, c[1] + dy)) wall++;
+    const cd = dist(c[0] + .5, c[1] + .5, o.cx, o.cy);
+    let sc = r() * 1.1 + (cd > 1.1 ? 1.5 : -2.5);
+    if (prefer === 'wall') sc += wall * 2.4;
+    else if (prefer === 'center') sc += Math.max(0, 3 - Math.abs(cd - 1.6));
+    else if (prefer === 'door') {
+      const dd = D.doors.length ? Math.min(...D.doors.map(d => dist(c[0], c[1], d.x, d.y))) : 4;
+      sc += dd >= 1.8 && dd <= 4 ? 3 : 0;
+    }
+    return { c, sc };
+  }).sort((a, b) => b.sc - a.sc);
+  return scored[0].c;
+}
+// Draw out each chamber's event visually with hand-inked storytelling props & guaranteed loot chests
+function stageEvents(D, r, kind) {
+  const addProp = (o, k, t, prefer, extra) => {
+    const c = eventSpot(D, o, r, prefer);
+    if (!c) return null;
+    const item = { t, x: c[0], y: c[1], rot: r.int(0, 3), v: r.int(0, 3), room: k, ...(extra || {}) };
+    D.items.push(item);
+    return item;
+  };
+  D.rooms.forEach((o, k) => {
+    const tags = [], name = o.name || '', sight = o.sight || '';
+    const hasLoot = !!(o.loot || (o.moreLoot && o.moreLoot.length) || LOOT_ROOM_RE.test(name));
+    // 1. Guarantee every loot/treasure room has at least one visible treasure chest
+    if (hasLoot) {
+      tags.push('Treasure');
+      const hasChest = D.items.some(i => i.t === 'chest' && (i.room === k || o.cells.some(c => c[0] === i.x && c[1] === i.y)));
+      if (!hasChest) {
+        const c = chestSpot(D, o, r);
+        D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: k, big: !!(o.boss || /treasury|hoard|vault|reliquary/i.test(name)) });
+      }
+    }
+    // 2. Boss / climax staging: dais, banners, flanking braziers or campfire
+    if (o.boss) {
+      tags.push(D.field ? 'Climax' : 'Boss lair');
+      if (!D.field && !D.house) {
+        const focal = D.items.find(i => (i.t === 'throne' || i.t === 'altar' || i.t === 'tomb') && o.cells.some(c => c[0] === i.x && c[1] === i.y));
+        const dx = focal ? focal.x : Math.floor(o.cx), dy = focal ? focal.y : Math.floor(o.cy);
+        if (o.cells.length >= 12) D.items.push({ t: 'dais', x: dx, y: dy, w: 3, h: 2, rot: 0, v: 0, room: k });
+        addProp(o, k, 'brazier', 'center');
+        addProp(o, k, 'brazier', 'center');
+        addProp(o, k, 'banner', 'wall');
+      } else if (D.field) {
+        if (!D.items.some(i => i.t === 'fire' && dist(i.x, i.y, o.cx, o.cy) < 5)) addProp(o, k, 'fire', 'center');
+        addProp(o, k, 'banner', 'center');
+        if (o.foes.length) addProp(o, k, 'barricade', 'door');
+      }
+    }
+    // 3. Shrines / rituals / crypts / temples
+    if (/shrine|ritual|chapel|idol|summon|observatory|offering|sarcophagus|pool of visions|portal|stones/i.test(name) || (!o.boss && (kind === 'temple' || kind === 'stones' || kind === 'portal') && r.chance(.45))) {
+      tags.push('Ritual');
+      if (o.cells.length >= 14 && !D.items.some(i => i.t === 'circle' && o.cells.some(c => c[0] === i.x && c[1] === i.y))) {
+        addProp(o, k, 'circle', 'center', { w: 2, h: 2 });
+      }
+      addProp(o, k, 'plinth', 'wall');
+      if (!D.field) addProp(o, k, 'brazier', 'wall');
+    }
+    // 4. Guards, ambushes, camps & occupied combat chambers
+    if (o.foes.length && !o.boss) {
+      tags.push(/guard|barrack|watch|gate|lookout|ambush/i.test(name) ? 'Guard post' : 'Enemies');
+      if (!D.house || D.ruined) addProp(o, k, 'barricade', 'door');
+      if (/guard|barrack|armoury|watch|camp|mess|approach|lookout/i.test(name)) {
+        addProp(o, k, D.field ? 'fire' : 'brazier', 'center');
+        addProp(o, k, D.field ? 'bedroll' : 'rack', 'wall');
+      }
+    }
+    // 5. Traps badge
+    if (o.trap || (o.moreTraps && o.moreTraps.length)) tags.push('Trapped');
+    // 6. Sight-driven storytelling clues right on the map
+    if (/chalk|map/i.test(sight)) addProp(o, k, 'chalk', 'center');
+    else if (/footprints/i.test(sight)) addProp(o, k, 'tracks', 'door');
+    else if (/cooking fire|still warm|lantern/i.test(sight)) addProp(o, k, D.field ? 'fire' : 'brazier', 'center');
+    else if (/teeth|grave|bone/i.test(sight)) addProp(o, k, 'bones', 'wall');
+    else if (/roots/i.test(sight)) addProp(o, k, 'vines', 'wall');
+    // 7. Ambient flickering wall torches in indoor chambers so encounters feel alive
+    if (!D.field && !D.house && (k === 0 || o.boss || o.foes.length || r.chance(.45))) {
+      if (!D.items.some(i => (i.t === 'brazier' || i.t === 'fire' || i.t === 'torch') && o.cells.some(c => c[0] === i.x && c[1] === i.y))) {
+        addProp(o, k, 'torch', 'wall');
+      }
+    }
+    o.eventTags = [...new Set(tags)];
+  });
+}
+
+// Smart tactical enemy spawn tokens for every chamber that has enemies
+const RANGED_FOE_RE = /arch|bow|mage|witch|priest|cultist|gunner|wizard|shaman|caster|sling|dart|sniper|warlock|sorcer|necromanc|seer|alchem/i;
+function foeShortCode(name) {
+  const words = name.replace(/[^a-z0-9 ]/gi, '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return 'E';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+}
+function spawnEnemyTokens(D, party) {
+  const tokens = [], taken = new Set(), blocked = new Set();
+  const key = (x, y) => x + ',' + y;
+  const BLOCK_T = new Set(['pillar', 'chest', 'altar', 'throne', 'tomb', 'tree', 'fire', 'brazier', 'stairs', 'trap', 'menhir', 'gateway', 'statue', 'tent', 'wagon', 'log', 'barricade', 'plinth', 'forge', 'anvil', 'counter', 'bed', 'wardrobe']);
+  for (const i of D.items) if (BLOCK_T.has(i.t)) blocked.add(key(i.x, i.y));
+  D.rooms.forEach((o, roomIdx) => {
+    if (!o.foes || !o.foes.length) return;
+    const r = makeRng(hashStr((o.name || '') + ':' + roomIdx + ':' + D.w + ':' + D.level));
+    const dry = o.cells.filter(c => (G(D, c[0], c[1]) === 1 || G(D, c[0], c[1]) === 2) && !blocked.has(key(c[0], c[1])));
+    const fallback = o.cells.filter(c => G(D, c[0], c[1]) > 0);
+    const doors = D.doors.filter(d => d.room === roomIdx || dist(d.x, d.y, o.cx, o.cy) < 7);
+    const cover = D.items.filter(i => (i.t === 'barricade' || i.t === 'pillar' || i.t === 'table' || i.t === 'crate' || i.t === 'rubble') && o.cells.some(c => c[0] === i.x && c[1] === i.y));
+    const focal = D.items.find(i => (i.t === 'throne' || i.t === 'altar' || i.t === 'tomb' || i.t === 'dais') && o.cells.some(c => c[0] === i.x && c[1] === i.y));
+    o.foes.forEach((f, fi) => {
+      const b = statBlock(f, party);
+      const isBoss = !!(f.lead === 'boss' || f.lead === 'gang' || f.lead === 'road' || (o.boss && fi === 0 && f.c === 1));
+      const isRanged = !isBoss && (RANGED_FOE_RE.test(f.n) || b.attacks.some(a => /ranged/i.test(a.how)));
+      const role = isBoss ? 'boss' : isRanged ? 'ranged' : 'melee';
+      const code = foeShortCode(f.n);
+      const count = clamp(f.c || 1, 1, 16);
+      for (let m = 0; m < count; m++) {
+        const pool = dry.filter(c => !taken.has(key(c[0], c[1])));
+        const cand = pool.length ? pool : fallback.filter(c => !taken.has(key(c[0], c[1])));
+        let chosen = null;
+        if (cand.length) {
+          chosen = cand.map(c => {
+            const cx = c[0] + .5, cy = c[1] + .5;
+            const dDoor = doors.length ? Math.min(...doors.map(d => dist(cx, cy, d.x + .5, d.y + .5))) : 4;
+            const dCenter = dist(cx, cy, o.cx, o.cy);
+            const dFocal = focal ? dist(cx, cy, focal.x + .5, focal.y + .5) : dCenter;
+            const dCover = cover.length ? Math.min(...cover.map(v => dist(cx, cy, v.x + .5, v.y + .5))) : 3;
+            let sc = r() * .9;
+            if (dCenter < .75) sc -= 1.5;
+            if (role === 'boss') sc += (focal ? Math.max(0, 4 - dFocal) * 2.2 : dDoor * .9) + (dCenter < 2.5 ? 1.5 : 0);
+            else if (role === 'ranged') sc += dDoor * .7 + (dCover <= 1.8 ? 2.4 : 0);
+            else sc += (doors.length ? Math.max(0, 5 - Math.abs(dDoor - 2.6)) * .9 : Math.max(0, 4 - dCenter) * .7);
+            return { c, sc };
+          }).sort((a, b) => b.sc - a.sc)[0].c;
+        } else {
+          chosen = [Math.floor(o.cx), Math.floor(o.cy)];
+        }
+        taken.add(key(chosen[0], chosen[1]));
+        tokens.push({
+          id: 'tok_' + roomIdx + '_' + fi + '_' + m,
+          room: roomIdx,
+          roomName: o.name,
+          name: cap1(f.n),
+          short: count > 1 ? code + (m + 1) : code,
+          num: count > 1 ? m + 1 : 0,
+          role,
+          x: chosen[0] + .5,
+          y: chosen[1] + .5,
+          spawnX: chosen[0] + .5,
+          spawnY: chosen[1] + .5,
+          hp: b.hp,
+          maxHp: b.hp,
+          ac: b.ac,
+          dead: false
+        });
+      }
+    });
+  });
+  return tokens;
 }
 const plural = (n, c) => c === 1 ? n : /swarm$|pack$|flock$|crew$/.test(n) ? n + 's' : /(s|x|ch|sh)$/.test(n) ? n + 'es' : /man$/.test(n) ? n.replace(/man$/, 'men') : /wolf$/.test(n) ? n.replace(/wolf$/, 'wolves') : /thief$/.test(n) ? n.replace(/f$/, 'ves') : n + 's';
 
@@ -2427,8 +2629,10 @@ function stockInside(D, doc, site, party, r, w) {
     }
   }
   const goods = D.rooms.filter(o => /vault|strong|office|store|treasury|cellar|stacks|reliquary|locked|chamber|bedroom|best room/i.test(o.name) || ruin), o = goods.length && r.chance(D.level ? .7 : .55) ? r.pick(goods) : null;
-  if (o) { const c = free(o); o.loot = r.pick([`a cash box holding ${gold()} ${t.coin}`, `${gold()} ${t.coin} in a sock`, r.pick(TREASURE).replace('{g}', gold()).replace('{c}', t.coin)]); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); }
-  const risky = D.rooms.filter(q => /vault|strong|treasury|locked|sealed|tunnel|hidden|restricted/i.test(q.name)); if ((tr || ruin) && risky.length && r.chance(.6)) { const q = r.pick(risky), c = free(q); q.trap = trapFor(r.pick(TRAPS.filter(n => !/trench|Pit under|Ceiling/.test(n))), 10 + r.int(0, 3) + Math.floor(party.level / 4), party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
+  if (o) { const c = free(o), rk = D.rooms.indexOf(o); o.loot = r.pick([`a cash box holding ${gold()} ${t.coin}`, `${gold()} ${t.coin} in a sock`, r.pick(TREASURE).replace('{g}', gold()).replace('{c}', t.coin)]); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: rk, big: /vault|treasury|reliquary/i.test(o.name) }); }
+  D.rooms.forEach((rm, rk) => { if (/vault|treasury|reliquary|strongroom/i.test(rm.name) && !rm.loot) { const c = free(rm); rm.loot = r.pick(TREASURE).replace('{g}', gold()).replace('{c}', t.coin); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: rk, big: true }); } });
+  const risky = D.rooms.filter(q => /vault|strong|treasury|locked|sealed|tunnel|hidden|restricted/i.test(q.name)); if ((tr || ruin) && risky.length && r.chance(.6)) { const q = r.pick(risky), c = free(q), rk = D.rooms.indexOf(q), tn = r.pick(TRAPS.filter(n => !/trench|Pit under|Ceiling/.test(n))); q.trap = trapFor(tn, 10 + r.int(0, 3) + Math.floor(party.level / 4), party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0, room: rk, trapKind: trapKindOf(tn) }); }
+  stageEvents(D, r, 'dungeon');
 }
 
 // ----- drawing: floors, then walls with their windows. Doors and furniture use the same code as everywhere else -----
@@ -2673,6 +2877,8 @@ function madeOf(k, draw) { const was = INK; INK = { ...was, paper: stuff(k) }; t
 function drawDungeon(D, opt) {
   const P = CELLPX, pad = P, c = document.createElement('canvas'); c.width = D.w * P + pad * 2; c.height = D.h * P + pad * 2;
   const g = c.getContext('2d'), r = makeRng(D.w * 31 + D.rooms.length * 7 + D.level); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.translate(pad, pad); g.lineCap = g.lineJoin = 'round';
+  const liveAnim = !!opt.liveAnim;
+  const anim = { water: [], grass: [], trees: [], fires: [], motes: [], chests: [], traps: [] };
   if (D.house && !D.cellar) houseGround(g, D, P, opt);
   const floor = !INK.ground ? INK.paper : D.field ? INK.ground[opt.ground || 0] : D.cave ? INK.rock[0] : INK.street;
   const shape = new Path2D();
@@ -2697,29 +2903,82 @@ function drawDungeon(D, opt) {
   }
   g.fillStyle = floor; g.fill(shape, D.cave ? 'evenodd' : 'nonzero');
   g.save(); g.clip(shape, D.cave ? 'evenodd' : 'nonzero');
-  if (D.house) houseFloors(g, D, P); wetCells(D, g, P, r);
+  if (D.house) houseFloors(g, D, P);
+  wetCells(D, g, P, r, anim, liveAnim);
   if (D.road != null) drawRoad(g, D, P);
   if (opt.grid !== false) { g.strokeStyle = INK.ink; g.globalAlpha = .32; g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); for (let x = 1; x < D.w; x++) { g.moveTo(x * P, 0); g.lineTo(x * P, D.h * P); } for (let y = 1; y < D.h; y++) { g.moveTo(0, y * P); g.lineTo(D.w * P, y * P); } g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
-  if (D.field) for (let k = 0; k < 170; k++) { const x = r() * D.w, y = r() * D.h; if (G(D, x | 0, y | 0) === 1 && (D.road == null || Math.abs(y - roadY(D, x)) > 2)) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
+  if (D.field) {
+    for (let k = 0; k < 200; k++) {
+      const x = r() * D.w, y = r() * D.h, gx = x | 0, gy = y | 0;
+      if (G(D, gx, gy) === 1 && (D.road == null || Math.abs(y - roadY(D, x)) > 1.9)) {
+        const nearW = G(D, gx + 1, gy) === 3 || G(D, gx - 1, gy) === 3 || G(D, gx, gy + 1) === 3 || G(D, gx, gy - 1) === 3;
+        anim.grass.push({ x, y, kind: k % 3, phase: r() * 6.283, h: nearW ? 1.28 : r.range(.85, 1.15), reed: nearW });
+      }
+    }
+    if (!liveAnim) drawAnimGrass(g, anim.grass, P, 0);
+  }
   g.restore();
   if (D.inner) { g.fillStyle = INK.ink; for (const q of D.inner) g.fillRect(q[0] * P - .5, q[1] * P - .5, P + 1, P + 1); g.lineWidth = 9; g.strokeStyle = INK.ink; g.beginPath(); g.arc(D.shapes[0].c[0] * P, D.shapes[0].c[1] * P, D.shapes[0].c[2] * P, 0, 7); g.stroke(); }
   if (D.ship) madeOf('wood', () => shipwreck(g, D.ship, P));
   if (D.house) houseWalls(g, D, P);
-  for (const d of D.doors) drawDoor(g, d.t === 'secret' && !opt.gm ? { ...d, t: 'wall' } : d, P);   // players see plain wall
+  for (const d of D.doors) drawDoor(g, d.t === 'secret' && !opt.gm ? { ...d, t: 'wall' } : d, P);
   if (D.field) { g.save(); g.beginPath(); g.rect(0, 0, D.w * P, D.h * P); g.clip(); }
-  const order = { tree: 2, tent: 1, rug: -1, pit: -2 }; D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => { if (i.gm && !opt.gm) return; if (i.t === 'chest' && !opt.gm) return; g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); madeOf(PROPS[i.t] ? PROP_STUFF[i.t] : 'stone', () => (PROPS[i.t] || PROPS.rubble)(g, P, i, r)); g.restore(); });
+  const order = { tree: 2, tent: 1, banner: 1, rug: -1, circle: -1, pit: -2, dais: -2, chalk: -2, tracks: -2 };
+  const FIRE_T = new Set(['fire', 'brazier', 'torch', 'hearth', 'forge', 'candles']);
+  D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => {
+    if (i.gm && !opt.gm) return;
+    if (FIRE_T.has(i.t)) anim.fires.push({ x: i.x + .5, y: i.y + .5, big: i.t === 'fire' || i.t === 'hearth' || i.t === 'forge', phase: hash01(19, i.x, i.y) * 6.283 });
+    if (i.t === 'chest') {
+      anim.chests.push(i);
+      if (liveAnim) return;
+    }
+    if (i.t === 'trap') {
+      anim.traps.push(i);
+      if (liveAnim) return;
+    }
+    if (i.t === 'tree') {
+      const tr = makeRng(i.x * 13 + i.y * 7), s = P * tr.range(.75, 1.15);
+      anim.trees.push({ x: i.x + .5, y: i.y + .5, s, seed: i.x * 13 + i.y * 7, phase: hash01(23, i.x, i.y) * 6.283 });
+      // Grounded soft shadow & trunk base stays anchored on the static canvas
+      g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P);
+      g.fillStyle = INK.ink; g.globalAlpha = .14; g.beginPath(); g.ellipse(s * .14, s * .18, s * .92, s * .72, 0, 0, 7); g.fill();
+      g.globalAlpha = 1; g.fillStyle = stuff('wood'); g.strokeStyle = INK.ink; g.lineWidth = 1.6;
+      g.beginPath(); g.arc(0, 0, P * .14, 0, 7); g.fill(); g.stroke();
+      g.restore();
+      if (liveAnim) return;
+      g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); drawTreeCanopy(g, s, i.x * 13 + i.y * 7, 0); g.restore();
+      return;
+    }
+    g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); madeOf(PROPS[i.t] ? PROP_STUFF[i.t] : 'stone', () => (PROPS[i.t] || PROPS.rubble)(g, P, i, r)); g.restore();
+  });
   if (D.field) { g.restore(); g.strokeStyle = INK.ink; g.lineWidth = 5; g.strokeRect(0, 0, D.w * P, D.h * P); }
+  // Ambient drifting motes (outdoor fireflies/pollen or indoor dust/spores)
+  const moteN = D.field ? 18 : 12;
+  for (let k = 0; k < moteN; k++) {
+    const rm = D.rooms[k % D.rooms.length];
+    const c0 = rm && rm.cells.length ? rm.cells[Math.floor(hash01(81, k, D.w) * rm.cells.length)] : [D.w / 2, D.h / 2];
+    anim.motes.push({ x: c0[0] + hash01(82, k, D.h), y: c0[1] + hash01(83, k, D.w), phase: hash01(84, k, 3) * 6.283, r: hash01(85, k, 7) });
+  }
+  if (!liveAnim) drawAnimFires(g, anim.fires, P, 0);
   if (opt.keys !== false) for (const o of D.rooms) {
     const x = o.cx * P, y = o.cy * P; g.font = `700 ${P * .62}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.beginPath(); g.arc(x, y, P * .48, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = 2; g.strokeStyle = INK.ink; g.stroke(); g.fillStyle = INK.ink; g.fillText(o.n, x, y + 1);
-    if (opt.gm) for (const m of [...(o.mark ? [o.mark] : []), ...(o.marks || [])]) { const X = (m[0] + .5) * P, Y = (m[1] + .5) * P; g.beginPath(); g.arc(X, Y, P * .46, 0, 7); g.fillStyle = INK.ink; g.fill(); g.strokeStyle = INK.paper; g.lineWidth = 2; g.stroke(); g.save(); g.translate(X, Y + P * .27); g.strokeStyle = INK.ink; const q = pen(g, P * .78, 1.2); GLYPHS.skull(q, r); g.restore(); }
+    if (opt.gm && !opt.hideMarks) for (const m of [...(o.mark ? [o.mark] : []), ...(o.marks || [])]) { const X = (m[0] + .5) * P, Y = (m[1] + .5) * P; g.beginPath(); g.arc(X, Y, P * .46, 0, 7); g.fillStyle = INK.ink; g.fill(); g.strokeStyle = INK.paper; g.lineWidth = 2; g.stroke(); g.save(); g.translate(X, Y + P * .27); g.strokeStyle = INK.ink; const q = pen(g, P * .78, 1.2); GLYPHS.skull(q, r); g.restore(); }
   }
-  return { c, pad, P };
+  return { c, pad, P, anim };
 }
 const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
-function wetCells(D, g, P, r) {
-  g.fillStyle = INK.sea; for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (G(D, x, y) === 3) { g.beginPath(); g.arc((x + .5) * P, (y + .5) * P, P * .82, 0, 7); g.fill(); }
-  g.strokeStyle = INK.ink; g.lineWidth = 1.3; for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (G(D, x, y) === 3 && hash01(5, x, y) < .4) { g.save(); g.globalAlpha = .6; g.beginPath(); const X = (x + .2) * P, Y = (y + .5) * P; g.moveTo(X, Y); g.quadraticCurveTo(X + P * .18, Y - P * .16, X + P * .34, Y); g.quadraticCurveTo(X + P * .5, Y - P * .16, X + P * .66, Y); g.stroke(); g.restore(); }
+function wetCells(D, g, P, r, anim, liveAnim) {
+  g.fillStyle = INK.sea;
+  const vertical = D.kind === 'bridge';
+  for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (G(D, x, y) === 3) {
+    g.beginPath(); g.arc((x + .5) * P, (y + .5) * P, P * .82, 0, 7); g.fill();
+    if (anim) {
+      const bank = G(D, x + 1, y) !== 3 || G(D, x - 1, y) !== 3 || G(D, x, y + 1) !== 3 || G(D, x, y - 1) !== 3;
+      if (hash01(5, x, y) < .62 || bank) anim.water.push({ x, y, bank, vertical, phase: hash01(9, x, y) });
+    }
+  }
+  if (!liveAnim && anim) drawAnimWater(g, anim.water, P, 0);
 }
 // outline of the cave cells as smooth closed curves
 function caveLoops(D) {
@@ -2785,10 +3044,325 @@ const PROPS = {
   menhir(g, P, i) { g.rotate(i.x * .7 + i.y); g.lineWidth = 2.6; g.strokeStyle = INK.ink; g.fillStyle = INK.paper; g.beginPath(); g.moveTo(-P * .4, P * .2); g.lineTo(-P * .34, -P * .2); g.lineTo(P * .3, -P * .26); g.lineTo(P * .42, P * .16); g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1.2; g.beginPath(); g.moveTo(-P * .1, -P * .12); g.lineTo(P * .06, P * .1); g.lineTo(P * .16, -P * .08); g.stroke(); },
   gateway(g, P) { g.strokeStyle = INK.ink; for (let k = 5; k > 0; k--) { g.lineWidth = k % 2 ? 2.5 : 1.2; g.beginPath(); g.ellipse(0, 0, P * .36 * k, P * .3 * k, k * .4, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } },
   tree(g, P, i) { const r = makeRng(i.x * 13 + i.y * 7), s = P * r.range(.75, 1.15); g.strokeStyle = INK.ink; g.fillStyle = inkFill('leafy'); g.lineWidth = 2.2; g.beginPath(); for (let k = 0; k <= 9; k++) { const a = k / 9 * 6.283, b = (k - .5) / 9 * 6.283; if (!k) g.moveTo(s, 0); else g.quadraticCurveTo(Math.cos(b) * s * 1.32, Math.sin(b) * s * 1.32, Math.cos(a) * s, Math.sin(a) * s); } g.fill(); g.stroke(); g.lineWidth = 1.3; g.beginPath(); g.arc(s * .1, s * .1, s * .55, .2, 1.6); g.stroke(); g.beginPath(); g.arc(-s * .1, -s * .1, s * .3, 3.4, 4.8); g.stroke(); },
-  chest(g, P) { g.lineWidth = 2.2; box(g, -P * .34, -P * .24, P * .68, P * .48); g.beginPath(); g.moveTo(-P * .34, -P * .04); g.lineTo(P * .34, -P * .04); g.stroke(); box(g, -P * .07, -P * .1, P * .14, P * .16, INK.ink); },
-  trap(g, P) { g.strokeStyle = INK.mark || INK.ink; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(-P * .4, -P * .4, P * .8, P * .8); g.setLineDash([]); g.beginPath(); g.moveTo(-P * .22, -P * .22); g.lineTo(P * .22, P * .22); g.moveTo(P * .22, -P * .22); g.lineTo(-P * .22, P * .22); g.stroke(); },
+  chest(g, P, i) {
+    const s = i && i.big ? 1.18 : 1, w = P * .72 * s, h = P * .5 * s;
+    g.lineWidth = 2.2;
+    if (i && i.opened) {
+      // Open lid folded behind + gleaming treasure coins inside
+      box(g, -w / 2, -h * .92, w, h * .46);
+      box(g, -w / 2, -h * .42, w, h * .92, INK.ground ? INK.shop || '#e0b84c' : INK.paper);
+      g.lineWidth = 1.3; g.strokeStyle = INK.ink;
+      for (const [cx, cy] of [[-.2, -.08], [.05, .04], [.22, -.1], [-.08, .18], [.16, .2]]) {
+        g.beginPath(); g.arc(cx * w, cy * h, P * .075, 0, 7); g.fillStyle = INK.ground ? '#f6d860' : INK.paper; g.fill(); g.stroke();
+      }
+      return;
+    }
+    box(g, -w / 2, -h / 2, w, h);
+    // Iron bands & lid seam
+    g.lineWidth = 1.5; g.strokeStyle = INK.ink;
+    g.beginPath();
+    g.moveTo(-w / 2, -h * .08); g.lineTo(w / 2, -h * .08);
+    g.moveTo(-w * .28, -h / 2); g.lineTo(-w * .28, h / 2);
+    g.moveTo(w * .28, -h / 2); g.lineTo(w * .28, h / 2);
+    g.stroke();
+    // Heavy clasp / lockplate
+    box(g, -P * .09 * s, -P * .12 * s, P * .18 * s, P * .22 * s, INK.ink);
+    g.fillStyle = INK.paper; g.beginPath(); g.arc(0, -P * .01 * s, P * .035 * s, 0, 7); g.fill();
+  },
+  trap(g, P, i) {
+    const col = INK.mark || INK.ink, kind = (i && i.trapKind) || 'dart';
+    g.save();
+    if (i && i.disarmed) g.globalAlpha = .42;
+    g.strokeStyle = col; g.lineWidth = 1.9;
+    if (kind === 'pit') {
+      g.setLineDash([4, 3]); g.strokeRect(-P * .42, -P * .42, P * .84, P * .84); g.setLineDash([]);
+      g.lineWidth = 1.3; g.beginPath();
+      for (const q of [-.24, 0, .24]) { g.moveTo(q * P, -P * .38); g.lineTo(q * P, P * .38); }
+      g.moveTo(-P * .34, -P * .12); g.lineTo(P * .34, P * .12); g.stroke();
+    } else if (kind === 'tripwire') {
+      g.beginPath(); g.moveTo(-P * .44, P * .22); g.lineTo(P * .44, -P * .22); g.stroke();
+      for (const [px, py] of [[-.44, .22], [.44, -.22]]) { g.beginPath(); g.arc(px * P, py * P, P * .08, 0, 7); g.fillStyle = col; g.fill(); }
+      g.lineWidth = 1.3; g.beginPath(); g.arc(0, 0, P * .16, 0, 7); g.stroke();
+    } else if (kind === 'glyph') {
+      g.beginPath(); g.arc(0, 0, P * .38, 0, 7); g.stroke();
+      g.lineWidth = 1.3; g.beginPath();
+      for (let k = 0; k < 6; k++) { const a = k * 1.0472; k ? g.lineTo(Math.cos(a) * P * .32, Math.sin(a) * P * .32) : g.moveTo(Math.cos(a) * P * .32, Math.sin(a) * P * .32); }
+      g.closePath(); g.stroke();
+    } else {
+      g.setLineDash([4, 3]); g.strokeRect(-P * .38, -P * .38, P * .76, P * .76); g.setLineDash([]);
+      g.beginPath(); g.moveTo(-P * .2, -P * .2); g.lineTo(P * .2, P * .2); g.moveTo(P * .2, -P * .2); g.lineTo(-P * .2, P * .2); g.stroke();
+    }
+    if (i && i.disarmed) {
+      g.globalAlpha = .85; g.lineWidth = 2.4; g.beginPath(); g.moveTo(-P * .44, P * .44); g.lineTo(P * .44, -P * .44); g.stroke();
+    }
+    g.restore();
+  },
   stairs(g, P, i) { g.lineWidth = 2; box(g, -P * .5, -P * .5, P, P); for (let k = 0; k < 6; k++) { const y = -P * .42 + k * P * .17, w = P * (i.dir === 'down' ? .45 - k * .065 : .12 + k * .065); g.beginPath(); g.moveTo(-w, y); g.lineTo(w, y); g.stroke(); } if (i.dir === 'in') { g.font = `italic 700 ${P * .5}px ${SERIF}`; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = INK.paper; g.strokeText('Way in', 0, i.above ? -P * .62 : P * 1.02); g.fillStyle = INK.ink; g.fillText('Way in', 0, i.above ? -P * .62 : P * 1.02); } }
 };
+
+// ---------- 5-frame stepped ambient encounter animations & interactive enemy tokens ----------
+const ANIM_FRAMES = 5;
+function drawAnimWater(g, water, P, frame) {
+  if (!water || !water.length) return;
+  const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
+  const shift = (f / ANIM_FRAMES);
+  g.save();
+  g.lineCap = 'round';
+  for (const w of water) {
+    const ph = (shift + w.phase) % 1;
+    const X = w.x * P, Y = w.y * P;
+    // Flowing current wavelets
+    g.strokeStyle = INK.ink;
+    g.lineWidth = 1.35;
+    g.globalAlpha = .48 + Math.sin(ph * 6.283) * .16;
+    if (w.vertical) {
+      const oy = (ph - .5) * P * .55;
+      g.beginPath();
+      g.moveTo(X + P * .32, Y + P * .15 + oy);
+      g.quadraticCurveTo(X + P * .18, Y + P * .36 + oy, X + P * .32, Y + P * .58 + oy);
+      g.moveTo(X + P * .66, Y + P * .28 + oy * .8);
+      g.quadraticCurveTo(X + P * .78, Y + P * .48 + oy * .8, X + P * .66, Y + P * .68 + oy * .8);
+      g.stroke();
+    } else {
+      const ox = (ph - .5) * P * .55;
+      g.beginPath();
+      g.moveTo(X + P * .12 + ox, Y + P * .48);
+      g.quadraticCurveTo(X + P * .3 + ox, Y + P * .34, X + P * .46 + ox, Y + P * .48);
+      g.quadraticCurveTo(X + P * .62 + ox, Y + P * .34, X + P * .78 + ox, Y + P * .48);
+      g.stroke();
+    }
+    // Soft highlight shimmer / bank foam ripple
+    if (w.bank || ph > .55) {
+      g.strokeStyle = INK.paper;
+      g.lineWidth = 1.2;
+      g.globalAlpha = w.bank ? .42 : .35;
+      const sx = X + P * (.25 + ((ph * .6) % .5)), sy = Y + P * (.25 + (w.phase * .5));
+      g.beginPath();
+      g.moveTo(sx, sy);
+      g.lineTo(sx + (w.vertical ? 0 : P * .26), sy + (w.vertical ? P * .26 : 0));
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+
+function drawAnimGrass(g, grass, P, frame) {
+  if (!grass || !grass.length) return;
+  const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
+  const t = (f / ANIM_FRAMES) * 6.283;
+  g.save();
+  g.strokeStyle = INK.ink;
+  g.lineCap = 'round';
+  for (const b of grass) {
+    const sway = Math.sin(t + b.x * .38 + b.y * .16 + b.phase) * P * .16;
+    const bx = b.x * P, by = b.y * P, h = P * .3 * b.h;
+    g.lineWidth = b.reed ? 1.45 : 1.15;
+    g.globalAlpha = b.reed ? .68 : .52;
+    g.beginPath();
+    // 3 hand-inked grass blades swaying together in the breeze
+    g.moveTo(bx - P * .07, by);
+    g.quadraticCurveTo(bx - P * .1 + sway * .5, by - h * .55, bx - P * .14 + sway, by - h * .85);
+    g.moveTo(bx, by);
+    g.quadraticCurveTo(bx + sway * .55, by - h * .6, bx + sway * 1.15, by - h);
+    g.moveTo(bx + P * .07, by);
+    g.quadraticCurveTo(bx + P * .1 + sway * .5, by - h * .5, bx + P * .15 + sway * .95, by - h * .78);
+    g.stroke();
+  }
+  g.restore();
+}
+
+function drawTreeCanopy(g, s, seed, swayRad) {
+  g.save();
+  g.rotate(swayRad);
+  g.strokeStyle = INK.ink; g.fillStyle = inkFill('leafy'); g.lineWidth = 2.2;
+  g.beginPath();
+  for (let k = 0; k <= 9; k++) {
+    const a = k / 9 * 6.283, b = (k - .5) / 9 * 6.283;
+    const bump = 1.28 + Math.sin(seed + k * 2.1) * .06;
+    if (!k) g.moveTo(s, 0);
+    else g.quadraticCurveTo(Math.cos(b) * s * bump, Math.sin(b) * s * bump, Math.cos(a) * s, Math.sin(a) * s);
+  }
+  g.fill(); g.stroke();
+  g.lineWidth = 1.3;
+  g.beginPath(); g.arc(s * .1, s * .1, s * .55, .2, 1.6); g.stroke();
+  g.beginPath(); g.arc(-s * .1, -s * .1, s * .3, 3.4, 4.8); g.stroke();
+  g.restore();
+}
+
+function drawAnimTrees(g, trees, P, frame) {
+  if (!trees || !trees.length) return;
+  const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
+  const t = (f / ANIM_FRAMES) * 6.283;
+  for (const tr of trees) {
+    const w = Math.sin(t + tr.x * .28 + tr.y * .14 + tr.phase);
+    const dx = w * P * .1, dy = Math.cos(t + tr.phase) * P * .04;
+    g.save();
+    g.translate(tr.x * P + dx, tr.y * P + dy);
+    drawTreeCanopy(g, tr.s, tr.seed, w * .085);
+    g.restore();
+  }
+}
+
+function drawAnimFires(g, fires, P, frame) {
+  if (!fires || !fires.length) return;
+  const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
+  const t = (f / ANIM_FRAMES) * 6.283;
+  g.save();
+  for (const fl of fires) {
+    const pulse = Math.sin(t + fl.phase), pulse2 = Math.cos(t * 2 + fl.phase);
+    const x = fl.x * P, y = fl.y * P, rad = P * (fl.big ? 1.85 : 1.15) * (1 + pulse * .12);
+    // Warm flickering radial glow halo
+    const grd = g.createRadialGradient(x, y, P * .08, x, y, rad);
+    if (INK.ground) {
+      grd.addColorStop(0, 'rgba(255, 196, 72, 0.42)');
+      grd.addColorStop(.55, 'rgba(242, 132, 42, 0.16)');
+      grd.addColorStop(1, 'rgba(242, 132, 42, 0)');
+    } else {
+      grd.addColorStop(0, 'rgba(180, 130, 50, 0.22)');
+      grd.addColorStop(1, 'rgba(180, 130, 50, 0)');
+    }
+    g.fillStyle = grd;
+    g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+    // 5-frame dancing flame tongue
+    const fs = P * (fl.big ? .34 : .2);
+    const lean = pulse * fs * .35;
+    g.fillStyle = INK.ground ? '#f4a236' : INK.paper;
+    g.strokeStyle = INK.ink; g.lineWidth = 1.4;
+    g.beginPath();
+    g.moveTo(x - fs * .55, y + fs * .22);
+    g.quadraticCurveTo(x - fs * .4, y - fs * .45, x + lean, y - fs * (1.05 + pulse2 * .18));
+    g.quadraticCurveTo(x + fs * .45, y - fs * .4, x + fs * .55, y + fs * .22);
+    g.closePath();
+    g.fill(); g.stroke();
+    // Tiny rising ember spark
+    const ey = ((f + Math.floor(fl.phase * 3)) % ANIM_FRAMES) / ANIM_FRAMES;
+    g.fillStyle = INK.ground ? '#ffde73' : INK.ink;
+    g.globalAlpha = 1 - ey * .8;
+    g.beginPath(); g.arc(x + Math.sin(fl.phase + ey * 5) * fs * .65, y - fs * (.8 + ey * 1.4), P * .045, 0, 7); g.fill();
+    g.globalAlpha = 1;
+  }
+  g.restore();
+}
+
+function drawAnimMotes(g, motes, D, P, frame) {
+  if (!motes || !motes.length) return;
+  const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
+  const t = (f / ANIM_FRAMES) * 6.283;
+  g.save();
+  for (const m of motes) {
+    const a = .22 + .42 * (.5 + .5 * Math.sin(t + m.phase));
+    const mx = (m.x + Math.sin(t + m.phase) * .28) * P;
+    const my = (m.y + Math.cos(t + m.phase * 1.3) * .22) * P;
+    g.globalAlpha = a;
+    g.fillStyle = D.field && INK.ground ? '#fff4a8' : INK.ink;
+    g.beginPath(); g.arc(mx, my, P * (D.field ? .07 : .045), 0, 7); g.fill();
+  }
+  g.restore();
+}
+
+function drawDungeonAnim(g, D, img, frame, opt) {
+  const P = img.P, a = img.anim;
+  if (!a) return;
+  g.save();
+  g.translate(img.pad, img.pad);
+  g.lineCap = g.lineJoin = 'round';
+  if (D.field) { g.save(); g.beginPath(); g.rect(0, 0, D.w * P, D.h * P); g.clip(); }
+  drawAnimWater(g, a.water, P, frame);
+  if (D.field) drawAnimGrass(g, a.grass, P, frame);
+  // Live interactive traps (Storyteller view) & chests
+  if (opt.gm) {
+    for (const tr of a.traps) {
+      g.save(); g.translate((tr.x + .5) * P, (tr.y + .5) * P);
+      PROPS.trap(g, P, tr);
+      g.restore();
+    }
+  }
+  for (const ch of a.chests) {
+    g.save(); g.translate((ch.x + .5) * P, (ch.y + .5) * P);
+    madeOf('gold', () => PROPS.chest(g, P, ch));
+    // Subtle 5-frame treasure glint on closed chests
+    if (!ch.opened && ((frame + ch.x + ch.y) % ANIM_FRAMES) === 0) {
+      g.strokeStyle = INK.ground ? '#fff6b8' : INK.ink; g.lineWidth = 1.6;
+      const gx = P * .26, gy = -P * .22, s = P * .12;
+      g.beginPath(); g.moveTo(gx - s, gy); g.lineTo(gx + s, gy); g.moveTo(gx, gy - s); g.lineTo(gx, gy + s); g.stroke();
+    }
+    g.restore();
+  }
+  drawAnimFires(g, a.fires, P, frame);
+  if (D.field) drawAnimTrees(g, a.trees, P, frame);
+  drawAnimMotes(g, a.motes, D, P, frame);
+  if (D.field) g.restore();
+  g.restore();
+}
+
+function drawDungeonTokens(g, D, img, tokens, opt) {
+  if (!tokens || !tokens.length) return;
+  const P = img.P, hoverId = opt && opt.hoverId, dragId = opt && opt.dragId;
+  g.save();
+  g.translate(img.pad, img.pad);
+  g.lineCap = g.lineJoin = 'round';
+  const accent = INK.ground ? '#9e2a2b' : INK.ink;
+  const bossCol = INK.ground ? '#7b1e26' : INK.ink;
+  for (const tok of tokens) {
+    const x = tok.x * P, y = tok.y * P;
+    const isBoss = tok.role === 'boss';
+    const r = P * (isBoss ? .52 : .44);
+    const active = tok.id === hoverId || tok.id === dragId;
+    g.save();
+    if (tok.dead) g.globalAlpha = .48;
+    // Soft tabletop drop shadow
+    g.fillStyle = 'rgba(0,0,0,0.26)';
+    g.beginPath(); g.arc(x + 2, y + 3, r, 0, 7); g.fill();
+    // Hover / drag halo
+    if (active) {
+      g.strokeStyle = INK.ground ? '#f4c95d' : INK.ink;
+      g.lineWidth = 4;
+      g.beginPath(); g.arc(x, y, r + 4, 0, 7); g.stroke();
+    }
+    // Token body
+    g.fillStyle = isBoss ? bossCol : accent;
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.strokeStyle = INK.paper; g.lineWidth = 2.4; g.stroke();
+    g.strokeStyle = INK.ink; g.lineWidth = 1.6;
+    g.beginPath(); g.arc(x, y, r + 1.2, 0, 7); g.stroke();
+    if (isBoss) {
+      // Boss double-ring + crisp mini crown
+      g.strokeStyle = INK.paper; g.lineWidth = 1.3;
+      g.beginPath(); g.arc(x, y, r - 4, 0, 7); g.stroke();
+      const cy = y - r - 3;
+      g.fillStyle = INK.ground ? '#f4c95d' : INK.paper;
+      g.strokeStyle = INK.ink; g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(x - 7, cy + 3); g.lineTo(x - 8, cy - 4); g.lineTo(x - 3, cy); g.lineTo(x, cy - 6);
+      g.lineTo(x + 3, cy); g.lineTo(x + 8, cy - 4); g.lineTo(x + 7, cy + 3); g.closePath();
+      g.fill(); g.stroke();
+    } else if (tok.role === 'ranged') {
+      // Small ranged pip at top
+      g.fillStyle = INK.paper; g.strokeStyle = INK.ink; g.lineWidth = 1.2;
+      g.beginPath(); g.arc(x, y - r + 1, 3.2, 0, 7); g.fill(); g.stroke();
+    }
+    // Crisp monogram + number
+    g.fillStyle = INK.paper;
+    g.font = `700 ${Math.round(P * (tok.short.length > 2 ? .32 : .37))}px ${SERIF}`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(tok.short, x, y + 1);
+    // Mini HP bar if damaged and alive
+    if (!tok.dead && tok.hp < tok.maxHp && tok.maxHp > 0) {
+      const bw = r * 1.5, bh = 4, bx = x - bw / 2, by = y + r + 3;
+      g.fillStyle = INK.ink; g.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+      g.fillStyle = '#4caf50'; g.fillRect(bx, by, bw * clamp(tok.hp / tok.maxHp, 0, 1), bh);
+    }
+    // Defeated inked X
+    if (tok.dead) {
+      g.globalAlpha = .92;
+      g.strokeStyle = INK.paper; g.lineWidth = 4.2;
+      g.beginPath(); g.moveTo(x - r * .55, y - r * .55); g.lineTo(x + r * .55, y + r * .55); g.moveTo(x + r * .55, y - r * .55); g.lineTo(x - r * .55, y + r * .55); g.stroke();
+      g.strokeStyle = INK.ink; g.lineWidth = 2.2; g.stroke();
+    }
+    g.restore();
+  }
+  g.restore();
+}
 
 // ---------- map icons for each mood ----------
 // Same 24x24 grid as ICONS. "(x y r)" is a circle. Anything a mood leaves out uses the shared icon.
@@ -2911,6 +3485,62 @@ Object.assign(PROPS, {
   plant(g, P, i) { g.lineWidth = 1.6; g.strokeStyle = INK.ink; g.fillStyle = INK.paper; for (let k = 0; k < 6; k++) { g.save(); g.rotate(k * 1.047 + i.v * .3); g.beginPath(); g.ellipse(0, -P * .25, P * .1, P * .2, 0, 0, 7); g.fill(); g.stroke(); g.restore(); } ring(g, 0, 0, P * .13, stuff('wood')); },
   vines(g, P, i) { turned(g, i); g.lineWidth = 1.8; g.strokeStyle = INK.ink; g.beginPath(); g.moveTo(-P * .5, -P * .42); g.bezierCurveTo(-P * .2, -P * .1, P * .1, -P * .6, P * .5, -P * .3); g.moveTo(-P * .1, -P * .36); g.quadraticCurveTo(-P * .2, 0, P * .05, P * .2); g.stroke(); g.lineWidth = 1.2; for (const q of [[-.34, -.26], [-.12, -.12], [.12, -.38], [.34, -.3], [-.06, .12], [.06, .22]]) { g.beginPath(); g.ellipse(q[0] * P, q[1] * P, P * .1, P * .06, q[0] * 3, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } },
   pit(g, P, i) { g.lineWidth = 5; g.beginPath(); g.ellipse(0, 0, i.w * P / 2, i.h * P / 2, 0, 0, 7); g.fillStyle = INK.paper; g.globalAlpha = .8; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; g.stroke(); g.lineWidth = 1.4; g.beginPath(); g.ellipse(0, 0, i.w * P / 2 - 7, i.h * P / 2 - 7, 0, 0, 7); g.stroke(); g.globalAlpha = .4; for (let k = 0; k < 60; k++) { const a = hash01(71, k, 1) * 6.283, s = Math.sqrt(hash01(72, k, 1)) * .88; dot(g, Math.cos(a) * s * i.w * P / 2, Math.sin(a) * s * i.h * P / 2, 1.3); } g.globalAlpha = 1; }
+});
+
+// ---------- chamber event storytelling props ----------
+Object.assign(PROP_STUFF, { dais: 'stone', banner: 'cloth', barricade: 'wood', bedroll: 'cloth', plinth: 'stone', chalk: 'pale', tracks: 'pale', torch: 'gold' });
+Object.assign(PROPS, {
+  dais(g, P, i) {
+    const w = (i.w || 3) * P, h = (i.h || 2) * P;
+    g.lineWidth = 2.2; box(g, -w / 2, -h / 2, w, h);
+    g.lineWidth = 1.4; g.strokeRect(-w / 2 + 6, -h / 2 + 6, w - 12, h - 12);
+    g.lineWidth = 1;
+    line(g, -w / 2, -h / 2, -w / 2 + 6, -h / 2 + 6, w / 2, -h / 2, w / 2 - 6, -h / 2 + 6, -w / 2, h / 2, -w / 2 + 6, h / 2 - 6, w / 2, h / 2, w / 2 - 6, h / 2 - 6);
+  },
+  banner(g, P, i) {
+    turned(g, i); g.lineWidth = 2; g.strokeStyle = INK.ink;
+    g.beginPath(); g.moveTo(-P * .36, -P * .38); g.lineTo(P * .36, -P * .38); g.stroke();
+    g.beginPath(); g.moveTo(-P * .24, -P * .38); g.lineTo(P * .24, -P * .38); g.lineTo(P * .24, P * .26); g.lineTo(0, P * .06); g.lineTo(-P * .24, P * .26); g.closePath();
+    g.fillStyle = INK.paper; g.fill(); g.stroke();
+    g.lineWidth = 1.2; line(g, 0, -P * .28, 0, -P * .02, -P * .11, -P * .15, P * .11, -P * .15);
+  },
+  barricade(g, P, i) {
+    g.rotate(i.rot * 1.5708 + .25); g.lineWidth = 2;
+    box(g, -P * .44, -P * .18, P * .88, P * .26);
+    g.lineWidth = 1.5;
+    line(g, -P * .38, -P * .18, -P * .24, -P * .36, 0, -P * .18, .08 * P, -P * .38, P * .34, -P * .18, P * .24, -P * .35);
+    g.lineWidth = 1.1; line(g, -P * .44, -P * .05, P * .44, -P * .05);
+  },
+  bedroll(g, P, i) {
+    turned(g, i); g.lineWidth = 1.8;
+    box(g, -P * .24, -P * .4, P * .48, P * .8);
+    g.lineWidth = 1.3; g.beginPath(); g.ellipse(0, -P * .28, P * .22, P * .1, 0, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke();
+    line(g, -P * .24, -P * .1, P * .24, -P * .1);
+  },
+  plinth(g, P) {
+    g.lineWidth = 2; box(g, -P * .32, -P * .32, P * .64, P * .64);
+    g.lineWidth = 1.3; g.strokeRect(-P * .2, -P * .2, P * .4, P * .4);
+    dot(g, 0, 0, P * .07);
+  },
+  chalk(g, P) {
+    g.save(); g.strokeStyle = INK.ink; g.globalAlpha = .58; g.lineWidth = 1.3; g.setLineDash([3, 3]);
+    g.strokeRect(-P * .34, -P * .28, P * .36, P * .26);
+    g.strokeRect(P * .02, -P * .12, P * .3, P * .32);
+    line(g, -P * .16, -P * .02, -P * .16, P * .26, -P * .16, P * .26, P * .02, P * .1);
+    g.setLineDash([]); g.restore();
+  },
+  tracks(g, P, i) {
+    g.save(); g.rotate(i.rot * 1.5708); g.fillStyle = INK.ink; g.globalAlpha = .48;
+    for (const [x, y] of [[-.26, -.12], [-.06, .1], [.14, -.1], [.32, .12]]) {
+      g.beginPath(); g.ellipse(x * P, y * P, P * .09, P * .05, 0, 0, 7); g.fill();
+    }
+    g.restore();
+  },
+  torch(g, P) {
+    g.lineWidth = 1.8; g.strokeStyle = INK.ink;
+    ring(g, 0, 0, P * .17, INK.paper);
+    dot(g, 0, 0, P * .07);
+  }
 });
 
 // ---------- factions: who owns what, who is fighting whom ----------
@@ -5157,8 +5787,8 @@ function addExtras(D, doc, poi) {
   for (const q of list) {
     const o = D.rooms[q.room]; if (!o) continue; const c = G(D, q.x, q.y) ? [q.x, q.y] : o.cells[0] || [Math.floor(o.cx), Math.floor(o.cy)];
     if (q.t === 'foe') { o.foes.push({ n: q.n, t: q.tier, c: q.c, lead: q.lead ? 'boss' : 0, id: q.id }); (o.marks = o.marks || []).push(c); o.threat = threatOf(o.foes, party); }
-    if (q.t === 'trap') { (o.moreTraps = o.moreTraps || []).push({ ...trapFor(q.name, 10 + hashStr(q.id) % 4 + Math.floor(party.level / 4), party.level), id: q.id }); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
-    if (q.t === 'loot') { (o.moreLoot = o.moreLoot || []).push({ text: q.text, id: q.id }); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); }
+    if (q.t === 'trap') { (o.moreTraps = o.moreTraps || []).push({ ...trapFor(q.name, 10 + hashStr(q.id) % 4 + Math.floor(party.level / 4), party.level), id: q.id }); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0, room: q.room, trapKind: trapKindOf(q.name) }); }
+    if (q.t === 'loot') { (o.moreLoot = o.moreLoot || []).push({ text: q.text, id: q.id }); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: q.room }); }
   }
 }
 function roomAt(D, x, y) { let i = D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y)), bd = 1e9; if (i < 0 && G(D, x, y)) D.rooms.forEach((o, k) => { const d = dist(x + .5, y + .5, o.cx, o.cy); if (d < bd) { bd = d; i = k; } }); return i; }
@@ -5469,21 +6099,52 @@ const statHtml = (b, c, id) => `<details class="stat"><summary><b>${esc(cap1(b.n
   <div class="abil">${b.scores.map(q => `<div><b>${q[0]}</b>${q[1]}<span>${q[2]}</span></div>`).join('')}</div>
   ${b.times > 1 ? `<p><b>Attacks ${b.times === 2 ? 'twice' : 'three times'}</b> each turn, in any mix.</p>` : ''}${b.attacks.map(a => `<p><b>${esc(a.name)}</b> (${a.how}): ${a.hit} to hit, ${a.dmg} ${a.type} damage.</p>`).join('')}
   <p><b>${esc(b.special.name)}:</b> ${esc(b.special.text)}</p>${id ? `<p><button class="btn small" data-rm="${id}">Remove</button></p>` : ''}</details>`;
+let dunAnimTimer = null;
+function stopDunAnim() { if (dunAnimTimer) { clearInterval(dunAnimTimer); dunAnimTimer = null; } }
+function startDunAnim() {
+  stopDunAnim();
+  if (!dun || !dun.anim || $('#dun').hidden) return;
+  dunAnimTimer = setInterval(() => {
+    if (!dun || !dun.anim || $('#dun').hidden) return stopDunAnim();
+    dun.frame = (dun.frame + 1) % ANIM_FRAMES;
+    dunDraw();
+  }, 220);
+}
 function openDungeon(poi, level = 0) {
-  const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false), party = world.doc.party || { level: 3, size: 4 }; level = D.level;
-  dun = { poi, D, gm, grid, level, x: 0, y: 0, s: 1, hot: -1 };
+  stopDunAnim();
+  const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false);
+  const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = !(dun && dun.anim === false);
+  const party = world.doc.party || { level: 3, size: 4 }; level = D.level;
+  const tokens = spawnEnemyTokens(D, party);
+  dun = { poi, D, gm, grid, showEnemies, anim, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
   el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
-  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label>${PLAYER ? '' : `<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas></div>${gm ? `<aside><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3><p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
-  el.hidden = false; paintDungeon(); fitDungeon(); $('[data-d=close]', el).focus({ preventScroll: true });
+  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${PLAYER ? '' : `<label class="check" title="Automatically place draggable tokens where enemies spawn"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> Enemy markers</label>${gm && tokens.length ? `<button class="btn small" data-d="respawn" title="Reset enemy tokens to spawn points" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  el.hidden = false; paintDungeon(); fitDungeon(); startDunAnim(); $('[data-d=close]', el).focus({ preventScroll: true });
 }
 const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
-function paintDungeon() { dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi) }); }
+function paintDungeon() { dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi), liveAnim: true, hideMarks: dun.showEnemies }); }
 function fitDungeon() { const st = $('#dun .stage'), c = $('canvas', st), d = devicePixelRatio || 1, r = st.getBoundingClientRect(); c.width = r.width * d; c.height = r.height * d; dun.d = d; dun.s = Math.min(r.width / dun.img.c.width, r.height / dun.img.c.height) * .97; dun.x = (r.width - dun.img.c.width * dun.s) / 2; dun.y = (r.height - dun.img.c.height * dun.s) / 2; dunDraw(); }
-function dunDraw() { const c = $('#dun canvas'), g = c.getContext('2d'), k = dun.d; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.setTransform(k * dun.s, 0, 0, k * dun.s, k * dun.x, k * dun.y); g.imageSmoothingQuality = 'high'; g.drawImage(dun.img.c, 0, 0); if (dun.hot >= 0) { const o = dun.D.rooms[dun.hot], P = dun.img.P; g.strokeStyle = INK.ink; g.lineWidth = 5; g.beginPath(); g.arc(o.cx * P + dun.img.pad, o.cy * P + dun.img.pad, P * .8, 0, 7); g.stroke(); } }
-function closeDungeon() { $('#dun').hidden = true; $('#dun').innerHTML = ''; map.c.focus({ preventScroll: true }); }
+function dunDraw() {
+  const c = $('#dun canvas'); if (!c || !dun || !dun.img) return;
+  const g = c.getContext('2d'), k = dun.d;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
+  g.setTransform(k * dun.s, 0, 0, k * dun.s, k * dun.x, k * dun.y); g.imageSmoothingQuality = 'high';
+  g.drawImage(dun.img.c, 0, 0);
+  drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm });
+  if (dun.hot >= 0) { const o = dun.D.rooms[dun.hot], P = dun.img.P; if (o) { g.strokeStyle = INK.ink; g.lineWidth = 5; g.beginPath(); g.arc(o.cx * P + dun.img.pad, o.cy * P + dun.img.pad, P * .8, 0, 7); g.stroke(); } }
+  if (dun.gm && dun.showEnemies && dun.tokens && dun.tokens.length) drawDungeonTokens(g, dun.D, dun.img, dun.tokens, { hoverId: dun.hoverTok && dun.hoverTok.id, dragId: dun.dragTok && dun.dragTok.id });
+}
+function closeDungeon() { stopDunAnim(); $('#dun').hidden = true; $('#dun').innerHTML = ''; map.c.focus({ preventScroll: true }); }
+function exportDungeonPng() {
+  const out = document.createElement('canvas'); out.width = dun.img.c.width; out.height = dun.img.c.height;
+  const g = out.getContext('2d'); g.drawImage(dun.img.c, 0, 0);
+  drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm });
+  if (dun.gm && dun.showEnemies && dun.tokens && dun.tokens.length) drawDungeonTokens(g, dun.D, dun.img, dun.tokens, {});
+  out.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
+}
 function newLayout(p, done) {
   const field = PLACE_KINDS[p.kind].layout === 'field', was = (p.plan && p.plan.want) || {}, opt = (v, label, sel) => `<option value="${v}" ${String(v) === String(sel || '') ? 'selected' : ''}>${label}</option>`;
   dialog(`<h2>New layout</h2>${field ? '<p class="note">This place is outdoors, so it has a single floor.</p>' : `<label>Floors<select name="floors">${opt('', 'Any', was.floors)}${[1, 2, 3, 4, 5].map(n => opt(n, n, was.floors)).join('')}</select></label>`}
@@ -5495,20 +6156,119 @@ function newLayout(p, done) {
     if (b.off) toast(`The closest fit for those settings is ${b.clocks} of 5 clocks`);
   });
 }
+function dunGridPos(e) {
+  const r = $('#dun .stage').getBoundingClientRect(), P = dun.img.P;
+  return { gx: ((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P, gy: ((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P, sx: e.clientX - r.left, sy: e.clientY - r.top };
+}
+function hitDunToken(gx, gy) {
+  if (!dun || !dun.gm || !dun.showEnemies || !dun.tokens) return null;
+  for (let i = dun.tokens.length - 1; i >= 0; i--) { const t = dun.tokens[i]; if (dist(gx, gy, t.x, t.y) <= (t.role === 'boss' ? .58 : .5)) return t; }
+  return null;
+}
+function hitDunProp(list, gx, gy) {
+  if (!list) return null;
+  for (let i = list.length - 1; i >= 0; i--) { const p = list[i]; if (dist(gx, gy, p.x + .5, p.y + .5) <= .55) return p; }
+  return null;
+}
 function wireDungeon() {
-  const el = $('#dun'); let drag = null; const redo = l => { const k = dun; openDungeon(k.poi, l); };
-  el.addEventListener('click', e => {
-    const rm = e.target.closest('[data-rm]'); if (rm) return dropExtra(rm.dataset.rm); if (e.target.closest('.stat')) return; const b = e.target.closest('button'), li = e.target.closest('li[data-r]'); if (li) { dun.hot = +li.dataset.r; const o = dun.D.rooms[dun.hot], P = dun.img.P, r = $('.stage', el).getBoundingClientRect(); dun.s = Math.max(dun.s, .9); dun.x = r.width / 2 - (o.cx * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - (o.cy * P + dun.img.pad) * dun.s; mark(); dunDraw(); return; }
-    if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d; if (k === 'close') closeDungeon(); if (k === 'trouble') newInside(dun.poi, s => openDungeon(s), true); if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => redo(0));
-    if (k === 'png') dun.img.c.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
-  });
+  const el = $('#dun'); let drag = null, tokDrag = null;
+  const redo = l => { const k = dun; openDungeon(k.poi, l); };
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
-  el.addEventListener('change', e => { const k = e.target.dataset.d; if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); } if (k === 'gm') { dun.gm = e.target.checked; redo(dun.level); } if (k === 'plevel' || k === 'psize') { const v = clamp(parseInt(e.target.value) || 1, 1, k === 'plevel' ? 20 : 10), par = { level: 3, size: 4, ...(world.doc.party || {}) }; par[k === 'plevel' ? 'level' : 'size'] = v; change(() => allDocs().forEach(d => d.party = { ...par }), { light: true, soft: true }); redo(dun.level); } });
+  const focusRoom = idx => { if (idx < 0 || idx >= dun.D.rooms.length) return; dun.hot = idx; mark(); const li = $('li[data-r="' + idx + '"]', el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  const showTip = (text, sx, sy) => {
+    const tip = $('.dun-tip', el); if (!tip) return;
+    if (!text) { tip.hidden = true; return; }
+    tip.textContent = text; tip.hidden = false;
+    tip.style.left = Math.max(10, Math.min(sx + 14, $('.stage', el).clientWidth - tip.offsetWidth - 10)) + 'px';
+    tip.style.top = Math.max(10, sy - tip.offsetHeight - 10) + 'px';
+  };
+  el.addEventListener('click', e => {
+    const rm = e.target.closest('[data-rm]'); if (rm) return dropExtra(rm.dataset.rm); if (e.target.closest('.stat')) return; const b = e.target.closest('button'), li = e.target.closest('li[data-r]');
+    if (li) { dun.hot = +li.dataset.r; const o = dun.D.rooms[dun.hot], P = dun.img.P, r = $('.stage', el).getBoundingClientRect(); dun.s = Math.max(dun.s, .9); dun.x = r.width / 2 - (o.cx * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - (o.cy * P + dun.img.pad) * dun.s; mark(); dunDraw(); return; }
+    if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d;
+    if (k === 'close') closeDungeon();
+    if (k === 'trouble') newInside(dun.poi, s => openDungeon(s), true);
+    if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => redo(0));
+    if (k === 'png') exportDungeonPng();
+    if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; } dunDraw(); toast('Enemy markers reset to spawn positions'); }
+  });
+  el.addEventListener('change', e => {
+    const k = e.target.dataset.d;
+    if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); }
+    if (k === 'anim') { dun.anim = e.target.checked; dun.anim ? startDunAnim() : stopDunAnim(); dunDraw(); }
+    if (k === 'enemies') { dun.showEnemies = e.target.checked; paintDungeon(); dunDraw(); const rb = $('[data-d=respawn]', el); if (rb) rb.hidden = !dun.showEnemies; }
+    if (k === 'gm') { dun.gm = e.target.checked; redo(dun.level); }
+    if (k === 'plevel' || k === 'psize') { const v = clamp(parseInt(e.target.value) || 1, 1, k === 'plevel' ? 20 : 10), par = { level: 3, size: 4, ...(world.doc.party || {}) }; par[k === 'plevel' ? 'level' : 'size'] = v; change(() => allDocs().forEach(d => d.party = { ...par }), { light: true, soft: true }); redo(dun.level); }
+  });
   el.addEventListener('wheel', e => { if (!e.target.closest('.stage')) return; e.preventDefault(); const r = $('.stage', el).getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = clamp(dun.s * Math.exp(-clamp(e.deltaY, -200, 200) * .002), .12, 4), k = s / dun.s; dun.x = x - (x - dun.x) * k; dun.y = y - (y - dun.y) * k; dun.s = s; dunDraw(); }, { passive: false });
-  el.addEventListener('contextmenu', e => { if (e.target.tagName !== 'CANVAS' || !dun.gm) return; e.preventDefault(); drag = null; const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P; roomMenu(Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P), e.clientX, e.clientY); });
-  el.addEventListener('pointerdown', e => { if (e.target.tagName === 'CANVAS' && !e.button) { drag = [e.clientX, e.clientY, 0]; e.target.setPointerCapture(e.pointerId); } });
-  el.addEventListener('pointermove', e => { if (!drag) return; dun.x += e.clientX - drag[0]; dun.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY, drag[2] + Math.abs(e.clientX - drag[0]) + Math.abs(e.clientY - drag[1])]; dunDraw(); });
-  el.addEventListener('pointerup', e => { if (drag && drag[2] < 5) { const r = $('.stage', el).getBoundingClientRect(), P = dun.img.P, x = Math.floor(((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P), y = Math.floor(((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P); const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in'); drag = null; if (st && st.to != null) { redo(st.to); return; } if (st) { const up = (st.dir === 'up') === (dun.D.layout === 'tower'); redo(dun.level + (up ? 1 : -1)); return; } dun.hot = dun.D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y)); mark(); const li = $(`li[data-r="${dun.hot}"]`, el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); dunDraw(); } drag = null; });
+  el.addEventListener('contextmenu', e => {
+    if (e.target.tagName !== 'CANVAS' || !dun.gm) return;
+    e.preventDefault(); drag = null; tokDrag = null;
+    const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy);
+    if (tok) {
+      focusRoom(tok.room); dunDraw();
+      const title = esc(tok.name) + (tok.num ? ' #' + tok.num : '') + ' (' + tok.hp + '/' + tok.maxHp + ' HP)';
+      showMenu(e.clientX, e.clientY, 'Enemy marker', '<b>' + title + '</b><button role="menuitem" data-a="dmg">Take 5 damage</button><button role="menuitem" data-a="heal">Heal 5 HP</button><button role="menuitem" data-a="dead">' + (tok.dead ? 'Revive' : 'Mark defeated') + '</button><button role="menuitem" data-a="reset">Reset to spawn</button>', b => {
+        const a = b.dataset.a;
+        if (a === 'dmg') { tok.hp = Math.max(0, tok.hp - 5); if (tok.hp === 0) tok.dead = true; }
+        if (a === 'heal') { tok.hp = Math.min(tok.maxHp, tok.hp + 5); if (tok.hp > 0) tok.dead = false; }
+        if (a === 'dead') { tok.dead = !tok.dead; if (!tok.dead && tok.hp === 0) tok.hp = tok.maxHp; }
+        if (a === 'reset') { tok.x = tok.spawnX; tok.y = tok.spawnY; tok.hp = tok.maxHp; tok.dead = false; }
+        dunDraw();
+      });
+      return;
+    }
+    roomMenu(Math.floor(gx), Math.floor(gy), e.clientX, e.clientY);
+  });
+  el.addEventListener('pointerdown', e => {
+    if (e.target.tagName !== 'CANVAS' || e.button) return;
+    const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy);
+    if (tok) { tokDrag = { tok, sx: e.clientX, sy: e.clientY, dist: 0, ox: tok.x - gx, oy: tok.y - gy }; dun.dragTok = tok; showTip(null); try { e.target.setPointerCapture(e.pointerId); } catch {} dunDraw(); return; }
+    drag = [e.clientX, e.clientY, 0]; try { e.target.setPointerCapture(e.pointerId); } catch {}
+  });
+  el.addEventListener('pointermove', e => {
+    if (tokDrag) {
+      const { gx, gy } = dunGridPos(e);
+      tokDrag.dist += Math.abs(e.clientX - tokDrag.sx) + Math.abs(e.clientY - tokDrag.sy);
+      tokDrag.sx = e.clientX; tokDrag.sy = e.clientY;
+      tokDrag.tok.x = clamp(gx + tokDrag.ox, .4, dun.D.w - .4);
+      tokDrag.tok.y = clamp(gy + tokDrag.oy, .4, dun.D.h - .4);
+      dunDraw(); return;
+    }
+    if (drag) { dun.x += e.clientX - drag[0]; dun.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY, drag[2] + Math.abs(e.clientX - drag[0]) + Math.abs(e.clientY - drag[1])]; showTip(null); dunDraw(); return; }
+    if (e.target.tagName === 'CANVAS' && dun && dun.img) {
+      const { gx, gy, sx, sy } = dunGridPos(e), tok = hitDunToken(gx, gy), prevHover = dun.hoverTok;
+      dun.hoverTok = tok;
+      if (tok) { e.target.style.cursor = 'pointer'; showTip(tok.name + (tok.num ? ' #' + tok.num : '') + ' • AC ' + tok.ac + ' • HP ' + tok.hp + '/' + tok.maxHp + (tok.dead ? ' (Defeated)' : '') + ' — Drag to move, click to toggle', sx, sy); if (prevHover !== tok) dunDraw(); return; }
+      const ch = hitDunProp(dun.img.anim && dun.img.anim.chests, gx, gy);
+      if (ch) { e.target.style.cursor = 'pointer'; const rm = ch.room != null ? dun.D.rooms[ch.room] : null; showTip('Treasure chest (' + (ch.opened ? 'Open' : 'Closed') + ')' + (rm && rm.loot ? ': ' + rm.loot : '') + ' — Click to ' + (ch.opened ? 'close' : 'open'), sx, sy); if (prevHover) dunDraw(); return; }
+      const tr = dun.gm ? hitDunProp(dun.img.anim && dun.img.anim.traps, gx, gy) : null;
+      if (tr) { e.target.style.cursor = 'pointer'; const rm = tr.room != null ? dun.D.rooms[tr.room] : null; showTip('Trap (' + (tr.disarmed ? 'Disarmed' : 'Armed') + ')' + (rm && rm.trap ? ': ' + rm.trap.name : '') + ' — Click to toggle', sx, sy); if (prevHover) dunDraw(); return; }
+      e.target.style.cursor = 'grab'; showTip(null); if (prevHover) dunDraw();
+    }
+  });
+  el.addEventListener('pointerup', e => {
+    if (tokDrag) {
+      const td = tokDrag; tokDrag = null; dun.dragTok = null;
+      if (td.dist < 5) { td.tok.dead = !td.tok.dead; focusRoom(td.tok.room); }
+      else if (dun.grid) { const cx = Math.floor(td.tok.x), cy = Math.floor(td.tok.y); if (G(dun.D, cx, cy) > 0) { td.tok.x = cx + .5; td.tok.y = cy + .5; } }
+      dunDraw(); return;
+    }
+    if (drag && drag[2] < 5) {
+      const { gx, gy } = dunGridPos(e), x = Math.floor(gx), y = Math.floor(gy);
+      const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in');
+      drag = null;
+      if (st && st.to != null) { redo(st.to); return; }
+      if (st) { const up = (st.dir === 'up') === (dun.D.layout === 'tower'); redo(dun.level + (up ? 1 : -1)); return; }
+      const ch = hitDunProp(dun.img.anim && dun.img.anim.chests, gx, gy);
+      if (ch) { ch.opened = !ch.opened; const rm = ch.room != null ? dun.D.rooms[ch.room] : null; if (ch.room != null) focusRoom(ch.room); toast(ch.opened ? (rm && rm.loot ? 'Opened chest: ' + rm.loot : 'Chest opened') : 'Chest closed'); dunDraw(); return; }
+      const tr = dun.gm ? hitDunProp(dun.img.anim && dun.img.anim.traps, gx, gy) : null;
+      if (tr) { tr.disarmed = !tr.disarmed; if (tr.room != null) focusRoom(tr.room); toast(tr.disarmed ? 'Trap disarmed / sprung' : 'Trap re-armed'); dunDraw(); return; }
+      dun.hot = dun.D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y));
+      mark(); const li = $('li[data-r="' + dun.hot + '"]', el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); dunDraw();
+    }
+    drag = null;
+  });
 }
 
 // ---------- files ----------
@@ -5580,7 +6340,7 @@ function wire() {
   F.addEventListener('change', e => { const t = e.target; if (facChange(t) || t.dataset.tsize != null) return; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
   if (MODE === 'gm') addEventListener('beforeunload', e => { if (dirtyDoc) e.preventDefault(); });
 }
-window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, goRealm, finishTerrain, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();
 
 })();

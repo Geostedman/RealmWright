@@ -136,6 +136,8 @@ function madeOf(k, draw) { const was = INK; INK = { ...was, paper: stuff(k) }; t
 function drawDungeon(D, opt) {
   const P = CELLPX, pad = P, c = document.createElement('canvas'); c.width = D.w * P + pad * 2; c.height = D.h * P + pad * 2;
   const g = c.getContext('2d'), r = makeRng(D.w * 31 + D.rooms.length * 7 + D.level); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.translate(pad, pad); g.lineCap = g.lineJoin = 'round';
+  const liveAnim = !!opt.liveAnim;
+  const anim = { water: [], grass: [], trees: [], fires: [], motes: [], chests: [], traps: [] };
   if (D.house && !D.cellar) houseGround(g, D, P, opt);
   const floor = !INK.ground ? INK.paper : D.field ? INK.ground[opt.ground || 0] : D.cave ? INK.rock[0] : INK.street;
   const shape = new Path2D();
@@ -160,29 +162,82 @@ function drawDungeon(D, opt) {
   }
   g.fillStyle = floor; g.fill(shape, D.cave ? 'evenodd' : 'nonzero');
   g.save(); g.clip(shape, D.cave ? 'evenodd' : 'nonzero');
-  if (D.house) houseFloors(g, D, P); wetCells(D, g, P, r);
+  if (D.house) houseFloors(g, D, P);
+  wetCells(D, g, P, r, anim, liveAnim);
   if (D.road != null) drawRoad(g, D, P);
   if (opt.grid !== false) { g.strokeStyle = INK.ink; g.globalAlpha = .32; g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); for (let x = 1; x < D.w; x++) { g.moveTo(x * P, 0); g.lineTo(x * P, D.h * P); } for (let y = 1; y < D.h; y++) { g.moveTo(0, y * P); g.lineTo(D.w * P, y * P); } g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
-  if (D.field) for (let k = 0; k < 170; k++) { const x = r() * D.w, y = r() * D.h; if (G(D, x | 0, y | 0) === 1 && (D.road == null || Math.abs(y - roadY(D, x)) > 2)) stamp(g, glyph('tuft', k % 3, 13, 1), x * P, y * P); }
+  if (D.field) {
+    for (let k = 0; k < 200; k++) {
+      const x = r() * D.w, y = r() * D.h, gx = x | 0, gy = y | 0;
+      if (G(D, gx, gy) === 1 && (D.road == null || Math.abs(y - roadY(D, x)) > 1.9)) {
+        const nearW = G(D, gx + 1, gy) === 3 || G(D, gx - 1, gy) === 3 || G(D, gx, gy + 1) === 3 || G(D, gx, gy - 1) === 3;
+        anim.grass.push({ x, y, kind: k % 3, phase: r() * 6.283, h: nearW ? 1.28 : r.range(.85, 1.15), reed: nearW });
+      }
+    }
+    if (!liveAnim) drawAnimGrass(g, anim.grass, P, 0);
+  }
   g.restore();
   if (D.inner) { g.fillStyle = INK.ink; for (const q of D.inner) g.fillRect(q[0] * P - .5, q[1] * P - .5, P + 1, P + 1); g.lineWidth = 9; g.strokeStyle = INK.ink; g.beginPath(); g.arc(D.shapes[0].c[0] * P, D.shapes[0].c[1] * P, D.shapes[0].c[2] * P, 0, 7); g.stroke(); }
   if (D.ship) madeOf('wood', () => shipwreck(g, D.ship, P));
   if (D.house) houseWalls(g, D, P);
-  for (const d of D.doors) drawDoor(g, d.t === 'secret' && !opt.gm ? { ...d, t: 'wall' } : d, P);   // players see plain wall
+  for (const d of D.doors) drawDoor(g, d.t === 'secret' && !opt.gm ? { ...d, t: 'wall' } : d, P);
   if (D.field) { g.save(); g.beginPath(); g.rect(0, 0, D.w * P, D.h * P); g.clip(); }
-  const order = { tree: 2, tent: 1, rug: -1, pit: -2 }; D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => { if (i.gm && !opt.gm) return; if (i.t === 'chest' && !opt.gm) return; g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); madeOf(PROPS[i.t] ? PROP_STUFF[i.t] : 'stone', () => (PROPS[i.t] || PROPS.rubble)(g, P, i, r)); g.restore(); });
+  const order = { tree: 2, tent: 1, banner: 1, rug: -1, circle: -1, pit: -2, dais: -2, chalk: -2, tracks: -2 };
+  const FIRE_T = new Set(['fire', 'brazier', 'torch', 'hearth', 'forge', 'candles']);
+  D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => {
+    if (i.gm && !opt.gm) return;
+    if (FIRE_T.has(i.t)) anim.fires.push({ x: i.x + .5, y: i.y + .5, big: i.t === 'fire' || i.t === 'hearth' || i.t === 'forge', phase: hash01(19, i.x, i.y) * 6.283 });
+    if (i.t === 'chest') {
+      anim.chests.push(i);
+      if (liveAnim) return;
+    }
+    if (i.t === 'trap') {
+      anim.traps.push(i);
+      if (liveAnim) return;
+    }
+    if (i.t === 'tree') {
+      const tr = makeRng(i.x * 13 + i.y * 7), s = P * tr.range(.75, 1.15);
+      anim.trees.push({ x: i.x + .5, y: i.y + .5, s, seed: i.x * 13 + i.y * 7, phase: hash01(23, i.x, i.y) * 6.283 });
+      // Grounded soft shadow & trunk base stays anchored on the static canvas
+      g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P);
+      g.fillStyle = INK.ink; g.globalAlpha = .14; g.beginPath(); g.ellipse(s * .14, s * .18, s * .92, s * .72, 0, 0, 7); g.fill();
+      g.globalAlpha = 1; g.fillStyle = stuff('wood'); g.strokeStyle = INK.ink; g.lineWidth = 1.6;
+      g.beginPath(); g.arc(0, 0, P * .14, 0, 7); g.fill(); g.stroke();
+      g.restore();
+      if (liveAnim) return;
+      g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); drawTreeCanopy(g, s, i.x * 13 + i.y * 7, 0); g.restore();
+      return;
+    }
+    g.save(); g.translate((i.x + .5) * P, (i.y + .5) * P); madeOf(PROPS[i.t] ? PROP_STUFF[i.t] : 'stone', () => (PROPS[i.t] || PROPS.rubble)(g, P, i, r)); g.restore();
+  });
   if (D.field) { g.restore(); g.strokeStyle = INK.ink; g.lineWidth = 5; g.strokeRect(0, 0, D.w * P, D.h * P); }
+  // Ambient drifting motes (outdoor fireflies/pollen or indoor dust/spores)
+  const moteN = D.field ? 18 : 12;
+  for (let k = 0; k < moteN; k++) {
+    const rm = D.rooms[k % D.rooms.length];
+    const c0 = rm && rm.cells.length ? rm.cells[Math.floor(hash01(81, k, D.w) * rm.cells.length)] : [D.w / 2, D.h / 2];
+    anim.motes.push({ x: c0[0] + hash01(82, k, D.h), y: c0[1] + hash01(83, k, D.w), phase: hash01(84, k, 3) * 6.283, r: hash01(85, k, 7) });
+  }
+  if (!liveAnim) drawAnimFires(g, anim.fires, P, 0);
   if (opt.keys !== false) for (const o of D.rooms) {
     const x = o.cx * P, y = o.cy * P; g.font = `700 ${P * .62}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.beginPath(); g.arc(x, y, P * .48, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = 2; g.strokeStyle = INK.ink; g.stroke(); g.fillStyle = INK.ink; g.fillText(o.n, x, y + 1);
-    if (opt.gm) for (const m of [...(o.mark ? [o.mark] : []), ...(o.marks || [])]) { const X = (m[0] + .5) * P, Y = (m[1] + .5) * P; g.beginPath(); g.arc(X, Y, P * .46, 0, 7); g.fillStyle = INK.ink; g.fill(); g.strokeStyle = INK.paper; g.lineWidth = 2; g.stroke(); g.save(); g.translate(X, Y + P * .27); g.strokeStyle = INK.ink; const q = pen(g, P * .78, 1.2); GLYPHS.skull(q, r); g.restore(); }
+    if (opt.gm && !opt.hideMarks) for (const m of [...(o.mark ? [o.mark] : []), ...(o.marks || [])]) { const X = (m[0] + .5) * P, Y = (m[1] + .5) * P; g.beginPath(); g.arc(X, Y, P * .46, 0, 7); g.fillStyle = INK.ink; g.fill(); g.strokeStyle = INK.paper; g.lineWidth = 2; g.stroke(); g.save(); g.translate(X, Y + P * .27); g.strokeStyle = INK.ink; const q = pen(g, P * .78, 1.2); GLYPHS.skull(q, r); g.restore(); }
   }
-  return { c, pad, P };
+  return { c, pad, P, anim };
 }
 const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
-function wetCells(D, g, P, r) {
-  g.fillStyle = INK.sea; for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (G(D, x, y) === 3) { g.beginPath(); g.arc((x + .5) * P, (y + .5) * P, P * .82, 0, 7); g.fill(); }
-  g.strokeStyle = INK.ink; g.lineWidth = 1.3; for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (G(D, x, y) === 3 && hash01(5, x, y) < .4) { g.save(); g.globalAlpha = .6; g.beginPath(); const X = (x + .2) * P, Y = (y + .5) * P; g.moveTo(X, Y); g.quadraticCurveTo(X + P * .18, Y - P * .16, X + P * .34, Y); g.quadraticCurveTo(X + P * .5, Y - P * .16, X + P * .66, Y); g.stroke(); g.restore(); }
+function wetCells(D, g, P, r, anim, liveAnim) {
+  g.fillStyle = INK.sea;
+  const vertical = D.kind === 'bridge';
+  for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (G(D, x, y) === 3) {
+    g.beginPath(); g.arc((x + .5) * P, (y + .5) * P, P * .82, 0, 7); g.fill();
+    if (anim) {
+      const bank = G(D, x + 1, y) !== 3 || G(D, x - 1, y) !== 3 || G(D, x, y + 1) !== 3 || G(D, x, y - 1) !== 3;
+      if (hash01(5, x, y) < .62 || bank) anim.water.push({ x, y, bank, vertical, phase: hash01(9, x, y) });
+    }
+  }
+  if (!liveAnim && anim) drawAnimWater(g, anim.water, P, 0);
 }
 // outline of the cave cells as smooth closed curves
 function caveLoops(D) {
@@ -248,7 +303,322 @@ const PROPS = {
   menhir(g, P, i) { g.rotate(i.x * .7 + i.y); g.lineWidth = 2.6; g.strokeStyle = INK.ink; g.fillStyle = INK.paper; g.beginPath(); g.moveTo(-P * .4, P * .2); g.lineTo(-P * .34, -P * .2); g.lineTo(P * .3, -P * .26); g.lineTo(P * .42, P * .16); g.closePath(); g.fill(); g.stroke(); g.lineWidth = 1.2; g.beginPath(); g.moveTo(-P * .1, -P * .12); g.lineTo(P * .06, P * .1); g.lineTo(P * .16, -P * .08); g.stroke(); },
   gateway(g, P) { g.strokeStyle = INK.ink; for (let k = 5; k > 0; k--) { g.lineWidth = k % 2 ? 2.5 : 1.2; g.beginPath(); g.ellipse(0, 0, P * .36 * k, P * .3 * k, k * .4, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } },
   tree(g, P, i) { const r = makeRng(i.x * 13 + i.y * 7), s = P * r.range(.75, 1.15); g.strokeStyle = INK.ink; g.fillStyle = inkFill('leafy'); g.lineWidth = 2.2; g.beginPath(); for (let k = 0; k <= 9; k++) { const a = k / 9 * 6.283, b = (k - .5) / 9 * 6.283; if (!k) g.moveTo(s, 0); else g.quadraticCurveTo(Math.cos(b) * s * 1.32, Math.sin(b) * s * 1.32, Math.cos(a) * s, Math.sin(a) * s); } g.fill(); g.stroke(); g.lineWidth = 1.3; g.beginPath(); g.arc(s * .1, s * .1, s * .55, .2, 1.6); g.stroke(); g.beginPath(); g.arc(-s * .1, -s * .1, s * .3, 3.4, 4.8); g.stroke(); },
-  chest(g, P) { g.lineWidth = 2.2; box(g, -P * .34, -P * .24, P * .68, P * .48); g.beginPath(); g.moveTo(-P * .34, -P * .04); g.lineTo(P * .34, -P * .04); g.stroke(); box(g, -P * .07, -P * .1, P * .14, P * .16, INK.ink); },
-  trap(g, P) { g.strokeStyle = INK.mark || INK.ink; g.lineWidth = 2; g.setLineDash([4, 3]); g.strokeRect(-P * .4, -P * .4, P * .8, P * .8); g.setLineDash([]); g.beginPath(); g.moveTo(-P * .22, -P * .22); g.lineTo(P * .22, P * .22); g.moveTo(P * .22, -P * .22); g.lineTo(-P * .22, P * .22); g.stroke(); },
+  chest(g, P, i) {
+    const s = i && i.big ? 1.18 : 1, w = P * .72 * s, h = P * .5 * s;
+    g.lineWidth = 2.2;
+    if (i && i.opened) {
+      // Open lid folded behind + gleaming treasure coins inside
+      box(g, -w / 2, -h * .92, w, h * .46);
+      box(g, -w / 2, -h * .42, w, h * .92, INK.ground ? INK.shop || '#e0b84c' : INK.paper);
+      g.lineWidth = 1.3; g.strokeStyle = INK.ink;
+      for (const [cx, cy] of [[-.2, -.08], [.05, .04], [.22, -.1], [-.08, .18], [.16, .2]]) {
+        g.beginPath(); g.arc(cx * w, cy * h, P * .075, 0, 7); g.fillStyle = INK.ground ? '#f6d860' : INK.paper; g.fill(); g.stroke();
+      }
+      return;
+    }
+    box(g, -w / 2, -h / 2, w, h);
+    // Iron bands & lid seam
+    g.lineWidth = 1.5; g.strokeStyle = INK.ink;
+    g.beginPath();
+    g.moveTo(-w / 2, -h * .08); g.lineTo(w / 2, -h * .08);
+    g.moveTo(-w * .28, -h / 2); g.lineTo(-w * .28, h / 2);
+    g.moveTo(w * .28, -h / 2); g.lineTo(w * .28, h / 2);
+    g.stroke();
+    // Heavy clasp / lockplate
+    box(g, -P * .09 * s, -P * .12 * s, P * .18 * s, P * .22 * s, INK.ink);
+    g.fillStyle = INK.paper; g.beginPath(); g.arc(0, -P * .01 * s, P * .035 * s, 0, 7); g.fill();
+  },
+  trap(g, P, i) {
+    const col = INK.mark || INK.ink, kind = (i && i.trapKind) || 'dart';
+    g.save();
+    if (i && i.disarmed) g.globalAlpha = .42;
+    g.strokeStyle = col; g.lineWidth = 1.9;
+    if (kind === 'pit') {
+      g.setLineDash([4, 3]); g.strokeRect(-P * .42, -P * .42, P * .84, P * .84); g.setLineDash([]);
+      g.lineWidth = 1.3; g.beginPath();
+      for (const q of [-.24, 0, .24]) { g.moveTo(q * P, -P * .38); g.lineTo(q * P, P * .38); }
+      g.moveTo(-P * .34, -P * .12); g.lineTo(P * .34, P * .12); g.stroke();
+    } else if (kind === 'tripwire') {
+      g.beginPath(); g.moveTo(-P * .44, P * .22); g.lineTo(P * .44, -P * .22); g.stroke();
+      for (const [px, py] of [[-.44, .22], [.44, -.22]]) { g.beginPath(); g.arc(px * P, py * P, P * .08, 0, 7); g.fillStyle = col; g.fill(); }
+      g.lineWidth = 1.3; g.beginPath(); g.arc(0, 0, P * .16, 0, 7); g.stroke();
+    } else if (kind === 'glyph') {
+      g.beginPath(); g.arc(0, 0, P * .38, 0, 7); g.stroke();
+      g.lineWidth = 1.3; g.beginPath();
+      for (let k = 0; k < 6; k++) { const a = k * 1.0472; k ? g.lineTo(Math.cos(a) * P * .32, Math.sin(a) * P * .32) : g.moveTo(Math.cos(a) * P * .32, Math.sin(a) * P * .32); }
+      g.closePath(); g.stroke();
+    } else {
+      g.setLineDash([4, 3]); g.strokeRect(-P * .38, -P * .38, P * .76, P * .76); g.setLineDash([]);
+      g.beginPath(); g.moveTo(-P * .2, -P * .2); g.lineTo(P * .2, P * .2); g.moveTo(P * .2, -P * .2); g.lineTo(-P * .2, P * .2); g.stroke();
+    }
+    if (i && i.disarmed) {
+      g.globalAlpha = .85; g.lineWidth = 2.4; g.beginPath(); g.moveTo(-P * .44, P * .44); g.lineTo(P * .44, -P * .44); g.stroke();
+    }
+    g.restore();
+  },
   stairs(g, P, i) { g.lineWidth = 2; box(g, -P * .5, -P * .5, P, P); for (let k = 0; k < 6; k++) { const y = -P * .42 + k * P * .17, w = P * (i.dir === 'down' ? .45 - k * .065 : .12 + k * .065); g.beginPath(); g.moveTo(-w, y); g.lineTo(w, y); g.stroke(); } if (i.dir === 'in') { g.font = `italic 700 ${P * .5}px ${SERIF}`; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = INK.paper; g.strokeText('Way in', 0, i.above ? -P * .62 : P * 1.02); g.fillStyle = INK.ink; g.fillText('Way in', 0, i.above ? -P * .62 : P * 1.02); } }
 };
+
+// ---------- 5-frame stepped ambient encounter animations & interactive enemy tokens ----------
+const ANIM_FRAMES = 5;
+function drawAnimWater(g, water, P, frame) {
+  if (!water || !water.length) return;
+  const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
+  const shift = (f / ANIM_FRAMES);
+  g.save();
+  g.lineCap = 'round';
+  for (const w of water) {
+    const ph = (shift + w.phase) % 1;
+    const X = w.x * P, Y = w.y * P;
+    // Flowing current wavelets
+    g.strokeStyle = INK.ink;
+    g.lineWidth = 1.35;
+    g.globalAlpha = .48 + Math.sin(ph * 6.283) * .16;
+    if (w.vertical) {
+      const oy = (ph - .5) * P * .55;
+      g.beginPath();
+      g.moveTo(X + P * .32, Y + P * .15 + oy);
+      g.quadraticCurveTo(X + P * .18, Y + P * .36 + oy, X + P * .32, Y + P * .58 + oy);
+      g.moveTo(X + P * .66, Y + P * .28 + oy * .8);
+      g.quadraticCurveTo(X + P * .78, Y + P * .48 + oy * .8, X + P * .66, Y + P * .68 + oy * .8);
+      g.stroke();
+    } else {
+      const ox = (ph - .5) * P * .55;
+      g.beginPath();
+      g.moveTo(X + P * .12 + ox, Y + P * .48);
+      g.quadraticCurveTo(X + P * .3 + ox, Y + P * .34, X + P * .46 + ox, Y + P * .48);
+      g.quadraticCurveTo(X + P * .62 + ox, Y + P * .34, X + P * .78 + ox, Y + P * .48);
+      g.stroke();
+    }
+    // Soft highlight shimmer / bank foam ripple
+    if (w.bank || ph > .55) {
+      g.strokeStyle = INK.paper;
+      g.lineWidth = 1.2;
+      g.globalAlpha = w.bank ? .42 : .35;
+      const sx = X + P * (.25 + ((ph * .6) % .5)), sy = Y + P * (.25 + (w.phase * .5));
+      g.beginPath();
+      g.moveTo(sx, sy);
+      g.lineTo(sx + (w.vertical ? 0 : P * .26), sy + (w.vertical ? P * .26 : 0));
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+
+function drawAnimGrass(g, grass, P, frame) {
+  if (!grass || !grass.length) return;
+  const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
+  const t = (f / ANIM_FRAMES) * 6.283;
+  g.save();
+  g.strokeStyle = INK.ink;
+  g.lineCap = 'round';
+  for (const b of grass) {
+    const sway = Math.sin(t + b.x * .38 + b.y * .16 + b.phase) * P * .16;
+    const bx = b.x * P, by = b.y * P, h = P * .3 * b.h;
+    g.lineWidth = b.reed ? 1.45 : 1.15;
+    g.globalAlpha = b.reed ? .68 : .52;
+    g.beginPath();
+    // 3 hand-inked grass blades swaying together in the breeze
+    g.moveTo(bx - P * .07, by);
+    g.quadraticCurveTo(bx - P * .1 + sway * .5, by - h * .55, bx - P * .14 + sway, by - h * .85);
+    g.moveTo(bx, by);
+    g.quadraticCurveTo(bx + sway * .55, by - h * .6, bx + sway * 1.15, by - h);
+    g.moveTo(bx + P * .07, by);
+    g.quadraticCurveTo(bx + P * .1 + sway * .5, by - h * .5, bx + P * .15 + sway * .95, by - h * .78);
+    g.stroke();
+  }
+  g.restore();
+}
+
+function drawTreeCanopy(g, s, seed, swayRad) {
+  g.save();
+  g.rotate(swayRad);
+  g.strokeStyle = INK.ink; g.fillStyle = inkFill('leafy'); g.lineWidth = 2.2;
+  g.beginPath();
+  for (let k = 0; k <= 9; k++) {
+    const a = k / 9 * 6.283, b = (k - .5) / 9 * 6.283;
+    const bump = 1.28 + Math.sin(seed + k * 2.1) * .06;
+    if (!k) g.moveTo(s, 0);
+    else g.quadraticCurveTo(Math.cos(b) * s * bump, Math.sin(b) * s * bump, Math.cos(a) * s, Math.sin(a) * s);
+  }
+  g.fill(); g.stroke();
+  g.lineWidth = 1.3;
+  g.beginPath(); g.arc(s * .1, s * .1, s * .55, .2, 1.6); g.stroke();
+  g.beginPath(); g.arc(-s * .1, -s * .1, s * .3, 3.4, 4.8); g.stroke();
+  g.restore();
+}
+
+function drawAnimTrees(g, trees, P, frame) {
+  if (!trees || !trees.length) return;
+  const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
+  const t = (f / ANIM_FRAMES) * 6.283;
+  for (const tr of trees) {
+    const w = Math.sin(t + tr.x * .28 + tr.y * .14 + tr.phase);
+    const dx = w * P * .1, dy = Math.cos(t + tr.phase) * P * .04;
+    g.save();
+    g.translate(tr.x * P + dx, tr.y * P + dy);
+    drawTreeCanopy(g, tr.s, tr.seed, w * .085);
+    g.restore();
+  }
+}
+
+function drawAnimFires(g, fires, P, frame) {
+  if (!fires || !fires.length) return;
+  const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
+  const t = (f / ANIM_FRAMES) * 6.283;
+  g.save();
+  for (const fl of fires) {
+    const pulse = Math.sin(t + fl.phase), pulse2 = Math.cos(t * 2 + fl.phase);
+    const x = fl.x * P, y = fl.y * P, rad = P * (fl.big ? 1.85 : 1.15) * (1 + pulse * .12);
+    // Warm flickering radial glow halo
+    const grd = g.createRadialGradient(x, y, P * .08, x, y, rad);
+    if (INK.ground) {
+      grd.addColorStop(0, 'rgba(255, 196, 72, 0.42)');
+      grd.addColorStop(.55, 'rgba(242, 132, 42, 0.16)');
+      grd.addColorStop(1, 'rgba(242, 132, 42, 0)');
+    } else {
+      grd.addColorStop(0, 'rgba(180, 130, 50, 0.22)');
+      grd.addColorStop(1, 'rgba(180, 130, 50, 0)');
+    }
+    g.fillStyle = grd;
+    g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+    // 5-frame dancing flame tongue
+    const fs = P * (fl.big ? .34 : .2);
+    const lean = pulse * fs * .35;
+    g.fillStyle = INK.ground ? '#f4a236' : INK.paper;
+    g.strokeStyle = INK.ink; g.lineWidth = 1.4;
+    g.beginPath();
+    g.moveTo(x - fs * .55, y + fs * .22);
+    g.quadraticCurveTo(x - fs * .4, y - fs * .45, x + lean, y - fs * (1.05 + pulse2 * .18));
+    g.quadraticCurveTo(x + fs * .45, y - fs * .4, x + fs * .55, y + fs * .22);
+    g.closePath();
+    g.fill(); g.stroke();
+    // Tiny rising ember spark
+    const ey = ((f + Math.floor(fl.phase * 3)) % ANIM_FRAMES) / ANIM_FRAMES;
+    g.fillStyle = INK.ground ? '#ffde73' : INK.ink;
+    g.globalAlpha = 1 - ey * .8;
+    g.beginPath(); g.arc(x + Math.sin(fl.phase + ey * 5) * fs * .65, y - fs * (.8 + ey * 1.4), P * .045, 0, 7); g.fill();
+    g.globalAlpha = 1;
+  }
+  g.restore();
+}
+
+function drawAnimMotes(g, motes, D, P, frame) {
+  if (!motes || !motes.length) return;
+  const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
+  const t = (f / ANIM_FRAMES) * 6.283;
+  g.save();
+  for (const m of motes) {
+    const a = .22 + .42 * (.5 + .5 * Math.sin(t + m.phase));
+    const mx = (m.x + Math.sin(t + m.phase) * .28) * P;
+    const my = (m.y + Math.cos(t + m.phase * 1.3) * .22) * P;
+    g.globalAlpha = a;
+    g.fillStyle = D.field && INK.ground ? '#fff4a8' : INK.ink;
+    g.beginPath(); g.arc(mx, my, P * (D.field ? .07 : .045), 0, 7); g.fill();
+  }
+  g.restore();
+}
+
+function drawDungeonAnim(g, D, img, frame, opt) {
+  const P = img.P, a = img.anim;
+  if (!a) return;
+  g.save();
+  g.translate(img.pad, img.pad);
+  g.lineCap = g.lineJoin = 'round';
+  if (D.field) { g.save(); g.beginPath(); g.rect(0, 0, D.w * P, D.h * P); g.clip(); }
+  drawAnimWater(g, a.water, P, frame);
+  if (D.field) drawAnimGrass(g, a.grass, P, frame);
+  // Live interactive traps (Storyteller view) & chests
+  if (opt.gm) {
+    for (const tr of a.traps) {
+      g.save(); g.translate((tr.x + .5) * P, (tr.y + .5) * P);
+      PROPS.trap(g, P, tr);
+      g.restore();
+    }
+  }
+  for (const ch of a.chests) {
+    g.save(); g.translate((ch.x + .5) * P, (ch.y + .5) * P);
+    madeOf('gold', () => PROPS.chest(g, P, ch));
+    // Subtle 5-frame treasure glint on closed chests
+    if (!ch.opened && ((frame + ch.x + ch.y) % ANIM_FRAMES) === 0) {
+      g.strokeStyle = INK.ground ? '#fff6b8' : INK.ink; g.lineWidth = 1.6;
+      const gx = P * .26, gy = -P * .22, s = P * .12;
+      g.beginPath(); g.moveTo(gx - s, gy); g.lineTo(gx + s, gy); g.moveTo(gx, gy - s); g.lineTo(gx, gy + s); g.stroke();
+    }
+    g.restore();
+  }
+  drawAnimFires(g, a.fires, P, frame);
+  if (D.field) drawAnimTrees(g, a.trees, P, frame);
+  drawAnimMotes(g, a.motes, D, P, frame);
+  if (D.field) g.restore();
+  g.restore();
+}
+
+function drawDungeonTokens(g, D, img, tokens, opt) {
+  if (!tokens || !tokens.length) return;
+  const P = img.P, hoverId = opt && opt.hoverId, dragId = opt && opt.dragId;
+  g.save();
+  g.translate(img.pad, img.pad);
+  g.lineCap = g.lineJoin = 'round';
+  const accent = INK.ground ? '#9e2a2b' : INK.ink;
+  const bossCol = INK.ground ? '#7b1e26' : INK.ink;
+  for (const tok of tokens) {
+    const x = tok.x * P, y = tok.y * P;
+    const isBoss = tok.role === 'boss';
+    const r = P * (isBoss ? .52 : .44);
+    const active = tok.id === hoverId || tok.id === dragId;
+    g.save();
+    if (tok.dead) g.globalAlpha = .48;
+    // Soft tabletop drop shadow
+    g.fillStyle = 'rgba(0,0,0,0.26)';
+    g.beginPath(); g.arc(x + 2, y + 3, r, 0, 7); g.fill();
+    // Hover / drag halo
+    if (active) {
+      g.strokeStyle = INK.ground ? '#f4c95d' : INK.ink;
+      g.lineWidth = 4;
+      g.beginPath(); g.arc(x, y, r + 4, 0, 7); g.stroke();
+    }
+    // Token body
+    g.fillStyle = isBoss ? bossCol : accent;
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.strokeStyle = INK.paper; g.lineWidth = 2.4; g.stroke();
+    g.strokeStyle = INK.ink; g.lineWidth = 1.6;
+    g.beginPath(); g.arc(x, y, r + 1.2, 0, 7); g.stroke();
+    if (isBoss) {
+      // Boss double-ring + crisp mini crown
+      g.strokeStyle = INK.paper; g.lineWidth = 1.3;
+      g.beginPath(); g.arc(x, y, r - 4, 0, 7); g.stroke();
+      const cy = y - r - 3;
+      g.fillStyle = INK.ground ? '#f4c95d' : INK.paper;
+      g.strokeStyle = INK.ink; g.lineWidth = 1.4;
+      g.beginPath();
+      g.moveTo(x - 7, cy + 3); g.lineTo(x - 8, cy - 4); g.lineTo(x - 3, cy); g.lineTo(x, cy - 6);
+      g.lineTo(x + 3, cy); g.lineTo(x + 8, cy - 4); g.lineTo(x + 7, cy + 3); g.closePath();
+      g.fill(); g.stroke();
+    } else if (tok.role === 'ranged') {
+      // Small ranged pip at top
+      g.fillStyle = INK.paper; g.strokeStyle = INK.ink; g.lineWidth = 1.2;
+      g.beginPath(); g.arc(x, y - r + 1, 3.2, 0, 7); g.fill(); g.stroke();
+    }
+    // Crisp monogram + number
+    g.fillStyle = INK.paper;
+    g.font = `700 ${Math.round(P * (tok.short.length > 2 ? .32 : .37))}px ${SERIF}`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(tok.short, x, y + 1);
+    // Mini HP bar if damaged and alive
+    if (!tok.dead && tok.hp < tok.maxHp && tok.maxHp > 0) {
+      const bw = r * 1.5, bh = 4, bx = x - bw / 2, by = y + r + 3;
+      g.fillStyle = INK.ink; g.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+      g.fillStyle = '#4caf50'; g.fillRect(bx, by, bw * clamp(tok.hp / tok.maxHp, 0, 1), bh);
+    }
+    // Defeated inked X
+    if (tok.dead) {
+      g.globalAlpha = .92;
+      g.strokeStyle = INK.paper; g.lineWidth = 4.2;
+      g.beginPath(); g.moveTo(x - r * .55, y - r * .55); g.lineTo(x + r * .55, y + r * .55); g.moveTo(x + r * .55, y - r * .55); g.lineTo(x - r * .55, y + r * .55); g.stroke();
+      g.strokeStyle = INK.ink; g.lineWidth = 2.2; g.stroke();
+    }
+    g.restore();
+  }
+  g.restore();
+}

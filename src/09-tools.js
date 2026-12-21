@@ -729,8 +729,8 @@ function addExtras(D, doc, poi) {
   for (const q of list) {
     const o = D.rooms[q.room]; if (!o) continue; const c = G(D, q.x, q.y) ? [q.x, q.y] : o.cells[0] || [Math.floor(o.cx), Math.floor(o.cy)];
     if (q.t === 'foe') { o.foes.push({ n: q.n, t: q.tier, c: q.c, lead: q.lead ? 'boss' : 0, id: q.id }); (o.marks = o.marks || []).push(c); o.threat = threatOf(o.foes, party); }
-    if (q.t === 'trap') { (o.moreTraps = o.moreTraps || []).push({ ...trapFor(q.name, 10 + hashStr(q.id) % 4 + Math.floor(party.level / 4), party.level), id: q.id }); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0 }); }
-    if (q.t === 'loot') { (o.moreLoot = o.moreLoot || []).push({ text: q.text, id: q.id }); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0 }); }
+    if (q.t === 'trap') { (o.moreTraps = o.moreTraps || []).push({ ...trapFor(q.name, 10 + hashStr(q.id) % 4 + Math.floor(party.level / 4), party.level), id: q.id }); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0, room: q.room, trapKind: trapKindOf(q.name) }); }
+    if (q.t === 'loot') { (o.moreLoot = o.moreLoot || []).push({ text: q.text, id: q.id }); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: q.room }); }
   }
 }
 function roomAt(D, x, y) { let i = D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y)), bd = 1e9; if (i < 0 && G(D, x, y)) D.rooms.forEach((o, k) => { const d = dist(x + .5, y + .5, o.cx, o.cy); if (d < bd) { bd = d; i = k; } }); return i; }
