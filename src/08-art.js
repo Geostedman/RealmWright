@@ -774,6 +774,12 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
     g.font = `700 ${Math.round(P * (tok.short.length > 2 ? .32 : .37))}px ${SERIF}`;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(tok.short, x, y + 1);
+    // the adventurer's name under their marker
+    if (hero && tok.name) {
+      g.font = `700 ${Math.round(P * .3)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'top';
+      const ny = y + r + (tok.hp < tok.maxHp && !tok.dead ? 9 : 3), label = tok.name.length > 16 ? tok.name.slice(0, 15) + '…' : tok.name;
+      g.lineWidth = 3.5; g.strokeStyle = INK.paper; g.lineJoin = 'round'; g.strokeText(label, x, ny); g.fillStyle = INK.ink; g.fillText(label, x, ny); g.textBaseline = 'middle';
+    }
     // Mini HP bar if damaged and alive
     if (!tok.dead && tok.hp < tok.maxHp && tok.maxHp > 0) {
       const bw = r * 1.5, bh = 4, bx = x - bw / 2, by = y + r + 3;

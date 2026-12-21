@@ -343,6 +343,8 @@ function fogLayer() {
 }
 // players see nothing under the fog; the storyteller sees through a heavy veil so the map can still be run
 // ---------- the adventurers: kept on the world, so their hit points carry from one encounter to the next ----------
+// up to two letters for a marker: 'Brakka' gives BR, 'Ilsa Vane' gives IV
+const initials = n => { const w = n.trim().split(/\s+/).filter(Boolean); return (w.length > 1 ? w[0][0] + w[w.length - 1][0] : (w[0] || '?').slice(0, 2)).toUpperCase(); };
 const visTokens = () => dun && dun.tokens ? dun.tokens.filter(t => t.role === 'hero' || dun.gm && dun.showEnemies) : [];
 function heroTokens(D, taken) {
   const hs = root.heroes || []; if (!hs.length) return [];
@@ -350,7 +352,7 @@ function heroTokens(D, taken) {
   const s = D.stairs.find(q => q.dir === 'in'), o = D.rooms[0], start = s ? [s.x, s.y] : D.road != null ? [1, Math.floor(roadY(D, 1))] : [Math.floor(o.cx), Math.floor(o.cy)];
   const used = new Set(taken.map(t => Math.floor(t.x) + ',' + Math.floor(t.y))), seen = new Set([start.join()]), q = [start], spots = [];
   while (q.length && spots.length < hs.length) { const [x, y] = q.shift(); if (G(D, x, y) === 1 && !used.has(x + ',' + y) && !(s && x === s.x && y === s.y) && !D.items.some(i => i.x === x && i.y === y && i.t !== 'rug')) spots.push([x, y]); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (x + dx) + ',' + (y + dy); if (!seen.has(k) && G(D, x + dx, y + dy)) { seen.add(k); q.push([x + dx, y + dy]); } } }
-  return hs.map((h, i) => { const c = spots[i] || start; return { id: 'hero_' + h.id, hero: h.id, role: 'hero', name: h.name, short: String(i + 1), num: 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp: h.hp, maxHp: h.max, ac: h.ac, dead: h.hp <= 0 }; });
+  return hs.map((h, i) => { const c = spots[i] || start; return { id: 'hero_' + h.id, hero: h.id, role: 'hero', name: h.name, short: initials(h.name), num: 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp: h.hp, maxHp: h.max, ac: h.ac, dead: h.hp <= 0 }; });
 }
 // copy adventurers' hit points back onto the world, so they are saved
 function heroSave(list) {
@@ -359,7 +361,7 @@ function heroSave(list) {
 }
 function heroesHtml() {
   const hs = root.heroes || [];
-  return `<div class="heroes"><h3>Adventurers</h3>${hs.length ? hs.map((h, i) => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${i + 1}</span><b>${esc(h.name)}</b><span>AC ${h.ac}</span><span>HP ${h.hp}/${h.max}</span><button class="btn small" data-hedit="${h.id}" aria-label="Edit ${esc(h.name)}">Edit</button></div>`).join('') : '<p>Add the party to put their markers on the map. Their hit points carry over between encounters.</p>'}<div class="row"><button class="btn small" data-d="hadd">Add adventurer</button>${hs.length ? '<button class="btn small" data-d="hrest">Long rest</button>' : ''}</div></div>`;
+  return `<div class="heroes"><h3>Adventurers</h3>${hs.length ? hs.map((h, i) => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><b>${esc(h.name)}</b><span>AC ${h.ac}</span><span>HP ${h.hp}/${h.max}</span><button class="btn small" data-hedit="${h.id}" aria-label="Edit ${esc(h.name)}">Edit</button></div>`).join('') : '<p>Add the party to put their markers on the map. Their hit points carry over between encounters.</p>'}<div class="row"><button class="btn small" data-d="hadd">Add adventurer</button>${hs.length ? '<button class="btn small" data-d="hrest">Long rest</button>' : ''}</div></div>`;
 }
 function heroPanel() { const e = $('#dun .heroes'); if (e) e.outerHTML = heroesHtml(); }
 // after the party changes: keep markers where they stand, add newcomers by the way in, drop those who left
@@ -370,7 +372,7 @@ function heroRefresh() {
 }
 function heroEdit(id) {
   const h = id && (root.heroes || []).find(q => q.id === id), n = (root.heroes || []).length;
-  dialog(`<h2>${h ? 'Edit adventurer' : 'Add adventurer'}</h2><label>Name<input name="name" value="${esc(h ? h.name : '')}" required maxlength="40" placeholder="Who are they?"></label><div class="row"><label>Armour class<input name="ac" type="number" min="1" max="40" value="${h ? h.ac : 14}" required></label><label>Most hit points<input name="max" type="number" min="1" max="999" value="${h ? h.max : 24}" required></label>${h ? `<label>Hit points now<input name="hp" type="number" min="0" max="999" value="${h.hp}" required></label>` : ''}</div>${h ? '' : `<p class="note">They will be number ${n + 1} on the map.</p>`}<div class="end">${h ? '<button type="button" class="btn" data-del>Remove from party</button><span class="gap"></span>' : ''}<button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid" value="ok">${h ? 'Save' : 'Add'}</button></div>`, v => {
+  dialog(`<h2>${h ? 'Edit adventurer' : 'Add adventurer'}</h2><label>Name<input name="name" value="${esc(h ? h.name : '')}" required maxlength="40" placeholder="Who are they?"></label><div class="row"><label>Armour class<input name="ac" type="number" min="1" max="40" value="${h ? h.ac : 14}" required></label><label>Most hit points<input name="max" type="number" min="1" max="999" value="${h ? h.max : 24}" required></label>${h ? `<label>Hit points now<input name="hp" type="number" min="0" max="999" value="${h.hp}" required></label>` : ''}</div>${h ? '' : '<p class="note">Their marker shows their initials, with their name underneath.</p>'}<div class="end">${h ? '<button type="button" class="btn" data-del>Remove from party</button><span class="gap"></span>' : ''}<button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid" value="ok">${h ? 'Save' : 'Add'}</button></div>`, v => {
     const ac = clamp(parseInt(v.ac) || 10, 1, 40), max = clamp(parseInt(v.max) || 1, 1, 999), name = v.name.trim() || 'Adventurer';
     change(() => { root.heroes = root.heroes || []; if (h) Object.assign(h, { name, ac, max, hp: clamp(parseInt(v.hp) || 0, 0, max) }); else root.heroes.push({ id: 'h' + Date.now().toString(36), name, ac, max, hp: max }); }, { light: true, soft: true });
     heroRefresh();
