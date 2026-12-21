@@ -164,7 +164,7 @@ function drawDungeon(D, opt) {
   g.save(); g.clip(shape, D.cave ? 'evenodd' : 'nonzero');
   if (D.house) houseFloors(g, D, P);
   wetCells(D, g, P, r, anim, liveAnim);
-  if (D.road != null) drawRoad(g, D, P);
+  if (D.road != null) { drawRoad(g, D, P); if (onRiver(D.kind) === 'bridge') drawDeck(g, D, P); }
   if (opt.grid !== false) { g.strokeStyle = INK.ink; g.globalAlpha = .32; g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); for (let x = 1; x < D.w; x++) { g.moveTo(x * P, 0); g.lineTo(x * P, D.h * P); } for (let y = 1; y < D.h; y++) { g.moveTo(0, y * P); g.lineTo(D.w * P, y * P); } g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
   if (D.field) {
     for (let k = 0; k < 200; k++) {
@@ -236,7 +236,7 @@ function drawKeys(g, D, P, opt) {
 const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
 function wetCells(D, g, P, r, anim, liveAnim) {
   g.fillStyle = INK.sea;
-  const vertical = D.kind === 'bridge';
+  const vertical = !!onRiver(D.kind);
   for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (G(D, x, y) === 3) {
     g.beginPath(); g.arc((x + .5) * P, (y + .5) * P, P * .82, 0, 7); g.fill();
     if (anim) {
@@ -272,11 +272,21 @@ function shipwreck(g, s, P) {
   for (const x of [-5.5, 4.5]) { g.beginPath(); g.arc(x * P, 0, P * .4, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore();
 }
 function drawRoad(g, D, P) {
-  const gaps = D.kind === 'bridge' ? [[0, D.w / 2 - 2.2], [D.w / 2 + 2.2, D.w]] : [[0, D.w]]; g.save(); g.lineCap = 'butt';
+  const rv = onRiver(D.kind), gaps = rv === 'broken' || rv === 'ford' ? [[0, D.w / 2 - 2.2], [D.w / 2 + 2.2, D.w]] : [[0, D.w]]; g.save(); g.lineCap = 'butt';
   for (const [a, b] of gaps) {
     const line = o => { g.beginPath(); for (let x = a; x <= b + .01; x += .5) { const y = roadY(D, x) + o + (o ? (hash01(31, x * 2, o * 4) - .5) * .16 : 0); x === a ? g.moveTo(x * P, y * P) : g.lineTo(x * P, y * P); } g.stroke(); };
     g.strokeStyle = INK.street || INK.paper; g.lineWidth = 3 * P; line(0); g.strokeStyle = INK.ink; g.lineWidth = 2.4; line(-1.5); line(1.5); g.globalAlpha = .4; g.lineWidth = 1.6; g.setLineDash([14, 9]); line(-.5); line(.5); g.setLineDash([]); g.globalAlpha = 1;
   }
+  g.restore();
+}
+// a standing wooden bridge carrying the road over the river
+function drawDeck(g, D, P) {
+  const cx = D.w / 2, a = cx - 2.8, b = cx + 2.8, y = roadY(D, cx), w = 1.7;
+  g.save(); g.translate(0, y * P); g.lineJoin = 'round';
+  g.fillStyle = INK.ink; g.globalAlpha = .22; g.fillRect(a * P + 4, -w * P + 6, (b - a) * P, w * 2 * P); g.globalAlpha = 1;
+  g.fillStyle = stuff('wood'); g.strokeStyle = INK.ink; g.lineWidth = 2.4; g.fillRect(a * P, -w * P, (b - a) * P, w * 2 * P); g.strokeRect(a * P, -w * P, (b - a) * P, w * 2 * P);
+  g.lineWidth = 1.1; g.globalAlpha = .7; g.beginPath(); for (let x = a + .45; x < b; x += .45) { g.moveTo(x * P, -w * P); g.lineTo(x * P, w * P); } g.stroke(); g.globalAlpha = 1;
+  g.lineWidth = 2.6; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(a * P, s * (w - .18) * P); g.lineTo(b * P, s * (w - .18) * P); g.stroke(); for (let x = a; x <= b + .01; x += (b - a) / 4) { g.beginPath(); g.arc(x * P, s * (w - .18) * P, P * .12, 0, 7); g.fillStyle = stuff('wood'); g.fill(); g.stroke(); } }
   g.restore();
 }
 const box = (g, x, y, w, h, f) => { g.fillStyle = f || INK.paper; g.fillRect(x, y, w, h); g.strokeStyle = INK.ink; g.strokeRect(x, y, w, h); };

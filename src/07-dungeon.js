@@ -57,6 +57,8 @@ function genDungeon(doc, poi, level) {
   furnish(D, r, kind);
   stock(D, doc, poi, r, kind); addExtras(D, doc, poi);
   stageEvents(D, r, kind); lightUp(D, kind);
+  // whatever lives nearby, the one in the middle of a troll bridge is the troll
+  if (kind === 'trollbridge') for (const o of D.rooms) if (o.boss || o.name === ROAD.trollbridge.centre) for (const f of o.foes) { f.n = 'bridge troll'; f.c = 1; }
   return D;
 }
 const bySize = (D, small, medium, large) => D.size === 'small' ? small : D.size === 'large' ? large : medium;
@@ -177,7 +179,7 @@ function layField(D, r) {
   [D.w, D.h] = bySize(D, [30, 22], [40, 28], [56, 38]); D.cell = new Uint8Array(D.w * D.h).fill(1); D.field = true; const cx = D.w / 2, cy = D.h / 2, sx = v => Math.round(v * D.w / 40), sy = v => Math.round(v * D.h / 28);
   if (D.kind === 'wreck') { const sea = r.range(.3, .5); for (let x = 0; x < D.w; x++) { const e = Math.round(D.h * (1 - sea * .7) + Math.sin(x / 6 + r() * .2) * 2); for (let y = e; y < D.h; y++) S(D, x, y, 3); } D.ship = { x: cx, y: cy + 1, a: r.range(-.4, .4) }; }
   else if (isRoad(D.kind)) {
-    D.road = r() * 6.283; if (D.kind === 'bridge') { let x = cx - 2; for (let y = 0; y < D.h; y++) { for (let k = 0; k < 4; k++) S(D, Math.round(x) + k, y, 3); if (Math.abs(y - cy) > 4) x = clamp(x + r.int(-1, 1), cx - 5, cx + 2); else x = cx - 2; } }
+    D.road = r() * 6.283; if (onRiver(D.kind)) { let x = cx - 2; for (let y = 0; y < D.h; y++) { for (let k = 0; k < 4; k++) S(D, Math.round(x) + k, y, 3); if (Math.abs(y - cy) > 4) x = clamp(x + r.int(-1, 1), cx - 5, cx + 2); else x = cx - 2; } }
     dressRoad(D, r);
   } else if (r.chance(.6)) { let y = r.int(4, D.h - 5); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, D.h - 5); } }
   if (D.kind === 'stones' || D.kind === 'portal') { const n = r.int(7, 11); for (let k = 0; k < n; k++) { const a = k / n * 6.283; D.items.push({ t: 'menhir', x: Math.round(cx + Math.cos(a) * 5.5), y: Math.round(cy + Math.sin(a) * 5.5) }); } D.items.push({ t: D.kind === 'portal' ? 'gateway' : 'altar', x: cx, y: cy }); }

@@ -1885,6 +1885,8 @@ function genDungeon(doc, poi, level) {
   furnish(D, r, kind);
   stock(D, doc, poi, r, kind); addExtras(D, doc, poi);
   stageEvents(D, r, kind); lightUp(D, kind);
+  // whatever lives nearby, the one in the middle of a troll bridge is the troll
+  if (kind === 'trollbridge') for (const o of D.rooms) if (o.boss || o.name === ROAD.trollbridge.centre) for (const f of o.foes) { f.n = 'bridge troll'; f.c = 1; }
   return D;
 }
 const bySize = (D, small, medium, large) => D.size === 'small' ? small : D.size === 'large' ? large : medium;
@@ -2005,7 +2007,7 @@ function layField(D, r) {
   [D.w, D.h] = bySize(D, [30, 22], [40, 28], [56, 38]); D.cell = new Uint8Array(D.w * D.h).fill(1); D.field = true; const cx = D.w / 2, cy = D.h / 2, sx = v => Math.round(v * D.w / 40), sy = v => Math.round(v * D.h / 28);
   if (D.kind === 'wreck') { const sea = r.range(.3, .5); for (let x = 0; x < D.w; x++) { const e = Math.round(D.h * (1 - sea * .7) + Math.sin(x / 6 + r() * .2) * 2); for (let y = e; y < D.h; y++) S(D, x, y, 3); } D.ship = { x: cx, y: cy + 1, a: r.range(-.4, .4) }; }
   else if (isRoad(D.kind)) {
-    D.road = r() * 6.283; if (D.kind === 'bridge') { let x = cx - 2; for (let y = 0; y < D.h; y++) { for (let k = 0; k < 4; k++) S(D, Math.round(x) + k, y, 3); if (Math.abs(y - cy) > 4) x = clamp(x + r.int(-1, 1), cx - 5, cx + 2); else x = cx - 2; } }
+    D.road = r() * 6.283; if (onRiver(D.kind)) { let x = cx - 2; for (let y = 0; y < D.h; y++) { for (let k = 0; k < 4; k++) S(D, Math.round(x) + k, y, 3); if (Math.abs(y - cy) > 4) x = clamp(x + r.int(-1, 1), cx - 5, cx + 2); else x = cx - 2; } }
     dressRoad(D, r);
   } else if (r.chance(.6)) { let y = r.int(4, D.h - 5); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, D.h - 5); } }
   if (D.kind === 'stones' || D.kind === 'portal') { const n = r.int(7, 11); for (let k = 0; k < n; k++) { const a = k / n * 6.283; D.items.push({ t: 'menhir', x: Math.round(cx + Math.cos(a) * 5.5), y: Math.round(cy + Math.sin(a) * 5.5) }); } D.items.push({ t: D.kind === 'portal' ? 'gateway' : 'altar', x: cx, y: cy }); }
@@ -2729,10 +2731,28 @@ const ROAD = {
     ways: 'Trade here: ordinary goods at fair prices, and one odd thing at a suspicious one.|They will pay for company as far as the next town.|An evening at the fire is worth two good rumors and a bad song.'
   },
   bridge: {
-    label: 'Washed-out Bridge', icon: 'M2 10c4-5 6-5 8-5 M22 10c-4-5-6-5-8-5 M2 10v5 M22 10v5 M6 7v5 M18 7v5 M2 20c3-3 5 2 8 0s5 2 12 0', set: 'rubble|crate|rubble', centre: 'The broken bridge',
+    label: 'Washed-out Bridge', river: 'broken', icon: 'M2 10c4-5 6-5 8-5 M22 10c-4-5-6-5-8-5 M2 10v5 M22 10v5 M6 7v5 M18 7v5 M2 20c3-3 5 2 8 0s5 2 12 0', set: 'rubble|crate|rubble', centre: 'The broken bridge',
     desc: 'The bridge is gone, except for the sign saying that it is safe.|Brown water roars where the middle of the bridge used to be.|Half a bridge reaches out over the river, and a crowd has gathered to disapprove of it.',
     twist: 'The supports were cut. Somebody wanted this road closed today.|Something living under the bridge is upset about its roof.|The ferryman downstream has doubled his price and looks very pleased.|A messenger is stranded on the far side, waving something urgent.',
     ways: 'Ropes, rafts or magic get people across. Horses and carts are harder.|There is a ford a few hours away, on land that belongs to someone.|Helping to mend the bridge earns the thanks of every town on the road.'
+  },
+  trollbridge: {
+    label: 'Troll Bridge', fight: 'beast', river: 'bridge', icon: 'M2 13c4-5 16-5 20 0 M2 13v6 M22 13v6 M7 10v9 M17 10v9 M9 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0', set: 'bones|rubble|crate', centre: 'The middle of the bridge',
+    desc: 'A sign nailed to the bridge reads TOLL in letters that were clearly painted by a very large thumb.|Bones are piled neatly at the near end of the bridge, sorted by size. Something underneath is humming.|The bridge planks are scrubbed clean, except for one dark stain right in the middle.',
+    twist: 'The troll is the last of a family that was paid to guard this bridge, and nobody ever told it to stop.|It does not want gold. It wants a riddle it has not heard before.|The troll is sick, and the toll is what it needs for a cure.|Bandits upstream pay the troll to keep travelers on their side of the river.',
+    ways: 'Paying the toll works, if the party can agree on what counts as payment.|A good riddle, a joke or a song gets everyone across with nothing lost.|There is a fallen tree across the river a mile upstream, and something else lives there.'
+  },
+  crossing: {
+    label: 'Ambush at the Crossing', fight: 'gang', river: 'bridge', icon: 'M2 12c4-4 16-4 20 0 M2 12v6 M22 12v6 M8 9v9 M16 9v9 M5 4l14 14 M19 4L5 18', set: 'crate|barrel|rubble', centre: 'The bridge',
+    desc: 'Carts are stopped on both sides of the bridge, and nobody is crossing.|The bridge is the only way over, and someone has been watching it from the reeds since dawn.|Halfway across, a plank is missing, and the ones around it have been sawn most of the way through.',
+    twist: 'They plan to drop the party into the river and fish the packs out downstream.|They are guarding the bridge for a lord who has not paid them in months.|One of them is a ferryman, and the bridge has been very bad for business.|There are archers under the bridge, standing on the supports.',
+    ways: 'Swimming across downstream gets behind them, if the current allows it.|They have to come onto the bridge to fight, and only two fit side by side.|Their boat is tied up under the bridge, with what they took from the last travelers.'
+  },
+  ford: {
+    label: 'Flooded Ford', river: 'ford', icon: 'M3 9h5 M16 9h5 M2 14c3-2 5 2 8 0s5 2 8 0 3 2 4 0 M2 19c3-2 5 2 8 0s5 2 8 0 3 2 4 0 M10 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0', set: 'rubble|crate|barrel', centre: 'The deep channel',
+    desc: 'The ford is running high and brown, and a cart is stuck halfway across with its owner standing on the roof.|The marker posts for the ford lean downstream, and only the tops show above the water.|A line of stepping stones crosses the river. The middle three are new, and look nervous.',
+    twist: 'Something big moves in the deep channel, and it has learned that carts mean food.|The river was dammed upstream last night, and somebody is about to let it go.|The stuck cart is bait, and the owner is in on it.|A traveler swept away yesterday was carrying a letter meant for one of the party.',
+    ways: 'Ropes tied bank to bank get everyone across safely, slowly.|Waiting until morning lets the water drop, but costs a day.|Helping the stuck traveler earns a guide who knows a better crossing.'
   },
   stranger: {
     label: 'Strange Traveler', icon: 'M12 3a3 3 0 1 0 .1 0z M7 21l2-11h6l2 11z M19 6v15', set: 'crate|rubble|rubble', centre: 'The stranger\'s fire',
@@ -2750,7 +2770,9 @@ for (const [k, d] of Object.entries(ROAD)) {
   PLACE_KINDS[k] = { layout: 'field', icon: k }; FURNITURE[k] = L(d.set);
   for (const id of Object.keys(THEMES)) THEMES[id].places[k] = k === 'ambush' ? `${AMBUSHERS[id]} ${d.label}` : d.label;
 }
-FOLK.ambush = FOLK.toll = FOLK.camp; FOLK.beast = /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|hound|beast|crocodile|constrictor|boar|panther|stalker|\broc\b|manticore|mammoth|ogre|linnorm|scorpion|jackal/i;
+FOLK.ambush = FOLK.toll = FOLK.crossing = FOLK.camp; FOLK.trollbridge = /troll|ogre|giant|hag|ettin|brute/i;
+// road encounters that happen where the road meets a river: 'broken' bridge, standing 'bridge', or 'ford'
+const onRiver = k => ROAD[k] && ROAD[k].river; FOLK.beast = /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|hound|beast|crocodile|constrictor|boar|panther|stalker|\broc\b|manticore|mammoth|ogre|linnorm|scorpion|jackal/i;
 
 // where the road runs on the encounter map, as a height for each column
 const roadY = (D, x) => D.h / 2 + Math.sin(x / 8 + D.road) * 1.7 - Math.sin(D.w / 16 + D.road) * 1.7;
@@ -2763,10 +2785,13 @@ function dressRoad(D, r) {
   if (D.kind === 'caravan') { put('fire', cx, on(cx) - 5); for (const d of [-7, 0, 7]) put('wagon', cx + d, on(cx + d)); put('tent', cx - 5, on(cx) - 6); put('tent', cx + 5, on(cx) - 6); }
   if (D.kind === 'stranger') { put('fire', cx, on(cx) - 4); put('tent', cx + 4, on(cx) - 5); }
   if (D.kind === 'bridge') { put('planks', cx - 3, on(cx - 3)); put('planks', cx + 3, on(cx + 3), { flip: 1 }); put('rubble', cx, on(cx) + 2); }
+  if (D.kind === 'trollbridge') { put('bones', cx - 5, on(cx - 5) - 2); put('bones', cx - 6, on(cx - 6) + 2); put('crate', cx + 5, on(cx + 5) - 3); put('fire', cx + 6, on(cx + 6) + 4); }
+  if (D.kind === 'crossing') { put('barricade', cx + 4, on(cx + 4)); put('barricade', cx - 5, on(cx - 5) + 2); put('wagon', cx - 9, on(cx - 9)); put('wagon', cx + 9, on(cx + 9)); put('crate', cx + 6, on(cx + 6) - 3); }
+  if (D.kind === 'ford') { for (const d of [-1, 0, 1]) put('rubble', cx + d - .5, on(cx + d) + (d % 2 ? 1 : -1)); put('wagon', cx, on(cx), { tip: .4 }); put('crate', cx + 1, on(cx) + 3); put('barrel', cx - 1, on(cx) - 3); }
 }
 // the person at the heart of a meeting that is not a fight
 function roadNpc(kind, theme, r) {
-  const a = person(theme, r), want = { wagon: 'wants help with the wheel, and no questions about the cargo', caravan: 'wants to sell something before morning', bridge: 'wants to be on the other side by nightfall', stranger: 'wants company, and perhaps something else' }[kind];
+  const a = person(theme, r), want = { wagon: 'wants help with the wheel, and no questions about the cargo', caravan: 'wants to sell something before morning', bridge: 'wants to be on the other side by nightfall', ford: 'wants help getting a cart across before the water rises', stranger: 'wants company, and perhaps something else' }[kind];
   return want ? `${a.name}, ${a.folk}, who ${want}` : '';
 }
 function roadFacts(world, poi, near) {
@@ -2940,7 +2965,7 @@ function drawDungeon(D, opt) {
   g.save(); g.clip(shape, D.cave ? 'evenodd' : 'nonzero');
   if (D.house) houseFloors(g, D, P);
   wetCells(D, g, P, r, anim, liveAnim);
-  if (D.road != null) drawRoad(g, D, P);
+  if (D.road != null) { drawRoad(g, D, P); if (onRiver(D.kind) === 'bridge') drawDeck(g, D, P); }
   if (opt.grid !== false) { g.strokeStyle = INK.ink; g.globalAlpha = .32; g.lineWidth = 1; g.setLineDash([2, 4]); g.beginPath(); for (let x = 1; x < D.w; x++) { g.moveTo(x * P, 0); g.lineTo(x * P, D.h * P); } for (let y = 1; y < D.h; y++) { g.moveTo(0, y * P); g.lineTo(D.w * P, y * P); } g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
   if (D.field) {
     for (let k = 0; k < 200; k++) {
@@ -3012,7 +3037,7 @@ function drawKeys(g, D, P, opt) {
 const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
 function wetCells(D, g, P, r, anim, liveAnim) {
   g.fillStyle = INK.sea;
-  const vertical = D.kind === 'bridge';
+  const vertical = !!onRiver(D.kind);
   for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (G(D, x, y) === 3) {
     g.beginPath(); g.arc((x + .5) * P, (y + .5) * P, P * .82, 0, 7); g.fill();
     if (anim) {
@@ -3048,11 +3073,21 @@ function shipwreck(g, s, P) {
   for (const x of [-5.5, 4.5]) { g.beginPath(); g.arc(x * P, 0, P * .4, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore();
 }
 function drawRoad(g, D, P) {
-  const gaps = D.kind === 'bridge' ? [[0, D.w / 2 - 2.2], [D.w / 2 + 2.2, D.w]] : [[0, D.w]]; g.save(); g.lineCap = 'butt';
+  const rv = onRiver(D.kind), gaps = rv === 'broken' || rv === 'ford' ? [[0, D.w / 2 - 2.2], [D.w / 2 + 2.2, D.w]] : [[0, D.w]]; g.save(); g.lineCap = 'butt';
   for (const [a, b] of gaps) {
     const line = o => { g.beginPath(); for (let x = a; x <= b + .01; x += .5) { const y = roadY(D, x) + o + (o ? (hash01(31, x * 2, o * 4) - .5) * .16 : 0); x === a ? g.moveTo(x * P, y * P) : g.lineTo(x * P, y * P); } g.stroke(); };
     g.strokeStyle = INK.street || INK.paper; g.lineWidth = 3 * P; line(0); g.strokeStyle = INK.ink; g.lineWidth = 2.4; line(-1.5); line(1.5); g.globalAlpha = .4; g.lineWidth = 1.6; g.setLineDash([14, 9]); line(-.5); line(.5); g.setLineDash([]); g.globalAlpha = 1;
   }
+  g.restore();
+}
+// a standing wooden bridge carrying the road over the river
+function drawDeck(g, D, P) {
+  const cx = D.w / 2, a = cx - 2.8, b = cx + 2.8, y = roadY(D, cx), w = 1.7;
+  g.save(); g.translate(0, y * P); g.lineJoin = 'round';
+  g.fillStyle = INK.ink; g.globalAlpha = .22; g.fillRect(a * P + 4, -w * P + 6, (b - a) * P, w * 2 * P); g.globalAlpha = 1;
+  g.fillStyle = stuff('wood'); g.strokeStyle = INK.ink; g.lineWidth = 2.4; g.fillRect(a * P, -w * P, (b - a) * P, w * 2 * P); g.strokeRect(a * P, -w * P, (b - a) * P, w * 2 * P);
+  g.lineWidth = 1.1; g.globalAlpha = .7; g.beginPath(); for (let x = a + .45; x < b; x += .45) { g.moveTo(x * P, -w * P); g.lineTo(x * P, w * P); } g.stroke(); g.globalAlpha = 1;
+  g.lineWidth = 2.6; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(a * P, s * (w - .18) * P); g.lineTo(b * P, s * (w - .18) * P); g.stroke(); for (let x = a; x <= b + .01; x += (b - a) / 4) { g.beginPath(); g.arc(x * P, s * (w - .18) * P, P * .12, 0, 7); g.fillStyle = stuff('wood'); g.fill(); g.stroke(); } }
   g.restore();
 }
 const box = (g, x, y, w, h, f) => { g.fillStyle = f || INK.paper; g.fillRect(x, y, w, h); g.strokeStyle = INK.ink; g.strokeRect(x, y, w, h); };
@@ -6030,7 +6065,14 @@ function mapMenu(x, y, sx, sy) {
   if (p) return menu('Place', p.name, `${item('open', 'search', 'Show details')}${PLACE_KINDS[p.kind] ? item('enter', 'dungeon', 'Open encounter map') : isTown(p.kind) ? item('visit', 'town', 'Zoom to streets') + item('convert', 'person', 'Change its people or faction') : ''}${item('secret', p.secret ? 'eye' : 'hide', p.secret ? 'Reveal to players' : 'Hide from players')}${item('edit', 'edit', 'Edit')}<hr>${spot}`, { open: () => openPoi(p, true), enter: () => { openPlace(p); openDungeon(p); }, visit: () => { openTown(p, null, true); visit(p); }, secret: () => toggleSecret(p), edit: () => editPlace(p), convert: () => convertTown(p), measure: () => measureFrom(p.x, p.y, p.name) });
   const hit = map.buildingAt([x, y]), town = hit && !hit.poi.ruined ? hit.poi : null;
   if (town) return menu('Building', 'This building', `${item('in', 'dungeon', 'Look inside')}${item('who', 'person', 'Who lives here?')}${item('name', 'edit', 'Name this building')}${spot}<hr><b>Create shop</b><button role="menuitem" data-t="">${svg('dice', 18)}Surprise me</button>${THEMES[th].allShops.map(s => s.type).sort((a, b) => a.localeCompare(b)).map(t => `<button role="menuitem" data-t="${esc(t)}">${svg('shop', 18)}${esc(t)}</button>`).join('')}`, { in: () => enterSite(town, houseRef(hit.b)), who: () => moveIn(town, null, hit.b.m), name: () => nameHome(town, null, hit.b.m), other: b => createShop(town, b.dataset.t, hit.b.m) });
-  menu('Map', 'This spot', `${spot}<hr><b>Add encounter</b>${Object.keys(ROAD).map(k => `<button role="menuitem" data-k="${k}">${svg(k, 18)}${esc(kindLabel(th, k))}</button>`).join('')}<button role="menuitem" data-k="any">${svg('dice', 18)}Surprise me</button><hr><button role="menuitem" data-k="place">${svg('plus', 18)}Add another kind of place</button>${item('factions', 'war', 'Edit factions and borders')}`, { factions: () => openFactions(held), other: b => { const k = b.dataset.k, ks = Object.keys(ROAD); k === 'place' ? placeAtSpot(x, y) : addEncounter(k === 'any' ? ks[Math.floor(Math.random() * ks.length)] : k, x, y); } });
+  const wet = riverNear(x, y), enc = k => `<button role="menuitem" data-k="${k}">${svg(k, 18)}${esc(kindLabel(th, k))}</button>`, ks = Object.keys(ROAD).filter(k => !onRiver(k));
+  menu('Map', 'This spot', `${spot}${wet ? `<hr><b>At the river</b>${Object.keys(ROAD).filter(onRiver).map(enc).join('')}` : ''}<hr><b>Add encounter</b>${ks.map(enc).join('')}<button role="menuitem" data-k="any">${svg('dice', 18)}Surprise me</button><hr><button role="menuitem" data-k="place">${svg('plus', 18)}Add another kind of place</button>${item('factions', 'war', 'Edit factions and borders')}`, { factions: () => openFactions(held), other: b => { const k = b.dataset.k; if (k === 'place') return placeAtSpot(x, y); const pick = k === 'any' ? ks[Math.floor(Math.random() * ks.length)] : k; onRiver(pick) && wet ? addEncounter(pick, wet[0], wet[1], true) : addEncounter(pick, x, y); } });
+}
+// the closest point on a river to a right-click, if there is one within reach at this zoom
+function riverNear(x, y) {
+  const tol = clamp(30 / map.s, 2, 40); let best = null, bd = tol;
+  for (const R of world.T.rivers || []) { if (R.box && (x < R.box[0] - tol || x > R.box[2] + tol || y < R.box[1] - tol || y > R.box[3] + tol)) continue; for (let k = 0; k < R.x.length; k++) { const d = dist(x, y, R.x[k], R.y[k]); if (d < bd) { bd = d; best = [R.x[k], R.y[k]]; } } }
+  return best;
 }
 // ----- inside buildings. Changes are kept on the town, under the building they belong to -----
 function editSite(site, fn) { const town = world.byId.get(site.of.id); change(() => { const all = { ...(town.insides || {}) }, mine = { ...(all[site.key] || {}) }; fn(mine); all[site.key] = mine; town.insides = all; }, { light: true }); return siteOf(world, town, site.ref); }
@@ -6250,9 +6292,9 @@ function createShop(poi, type, spot) {
   const s = { ...randomShop(world.doc, type || null, makeRng((Math.random() * 1e9) | 0), poi), id: 'x' + world.doc.nextId++, spot: [spot[0], spot[1]] };
   change(() => (poi.extraShops = poi.extraShops || []).push(s)); openTown(poi, s.id, true); toast(`${s.name} is open for business`);
 }
-function addEncounter(kind, x, y) {
+function addEncounter(kind, x, y, exact) {
   // a click close to a road means on the road
-  let bd = 26 / map.s, at = null; for (const R of world.roads) if (R.k !== 'sea') for (let k = 1; k < R.x.length; k++) { const ax = R.x[k - 1], ay = R.y[k - 1], dx = R.x[k] - ax, dy = R.y[k] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = dist(x, y, ax + dx * t, ay + dy * t); if (d < bd) { bd = d; at = [ax + dx * t, ay + dy * t]; } }
+  let bd = exact ? 0 : 26 / map.s, at = null; for (const R of world.roads) if (R.k !== 'sea') for (let k = 1; k < R.x.length; k++) { const ax = R.x[k - 1], ay = R.y[k - 1], dx = R.x[k] - ax, dy = R.y[k] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = dist(x, y, ax + dx * t, ay + dy * t); if (d < bd) { bd = d; at = [ax + dx * t, ay + dy * t]; } }
   if (at) [x, y] = at; if (shoreAt(world.T, x, y, .05) < 0) return toast('That spot is in the water');
   const near = nearestTown(world.doc, x, y), used = new Set(world.doc.pois.map(p => p.name)); let name = `${kindLabel(world.doc.params.theme, kind)}${near ? ' near ' + near.name : ''}`; for (let k = 0; used.has(name) && k < 12; k++) name = suggest(kind);
   // hidden from players to begin with, or the surprise is spoiled

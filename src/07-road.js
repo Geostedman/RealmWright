@@ -33,10 +33,28 @@ const ROAD = {
     ways: 'Trade here: ordinary goods at fair prices, and one odd thing at a suspicious one.|They will pay for company as far as the next town.|An evening at the fire is worth two good rumors and a bad song.'
   },
   bridge: {
-    label: 'Washed-out Bridge', icon: 'M2 10c4-5 6-5 8-5 M22 10c-4-5-6-5-8-5 M2 10v5 M22 10v5 M6 7v5 M18 7v5 M2 20c3-3 5 2 8 0s5 2 12 0', set: 'rubble|crate|rubble', centre: 'The broken bridge',
+    label: 'Washed-out Bridge', river: 'broken', icon: 'M2 10c4-5 6-5 8-5 M22 10c-4-5-6-5-8-5 M2 10v5 M22 10v5 M6 7v5 M18 7v5 M2 20c3-3 5 2 8 0s5 2 12 0', set: 'rubble|crate|rubble', centre: 'The broken bridge',
     desc: 'The bridge is gone, except for the sign saying that it is safe.|Brown water roars where the middle of the bridge used to be.|Half a bridge reaches out over the river, and a crowd has gathered to disapprove of it.',
     twist: 'The supports were cut. Somebody wanted this road closed today.|Something living under the bridge is upset about its roof.|The ferryman downstream has doubled his price and looks very pleased.|A messenger is stranded on the far side, waving something urgent.',
     ways: 'Ropes, rafts or magic get people across. Horses and carts are harder.|There is a ford a few hours away, on land that belongs to someone.|Helping to mend the bridge earns the thanks of every town on the road.'
+  },
+  trollbridge: {
+    label: 'Troll Bridge', fight: 'beast', river: 'bridge', icon: 'M2 13c4-5 16-5 20 0 M2 13v6 M22 13v6 M7 10v9 M17 10v9 M9 6a3 3 0 1 0 6 0 3 3 0 1 0-6 0', set: 'bones|rubble|crate', centre: 'The middle of the bridge',
+    desc: 'A sign nailed to the bridge reads TOLL in letters that were clearly painted by a very large thumb.|Bones are piled neatly at the near end of the bridge, sorted by size. Something underneath is humming.|The bridge planks are scrubbed clean, except for one dark stain right in the middle.',
+    twist: 'The troll is the last of a family that was paid to guard this bridge, and nobody ever told it to stop.|It does not want gold. It wants a riddle it has not heard before.|The troll is sick, and the toll is what it needs for a cure.|Bandits upstream pay the troll to keep travelers on their side of the river.',
+    ways: 'Paying the toll works, if the party can agree on what counts as payment.|A good riddle, a joke or a song gets everyone across with nothing lost.|There is a fallen tree across the river a mile upstream, and something else lives there.'
+  },
+  crossing: {
+    label: 'Ambush at the Crossing', fight: 'gang', river: 'bridge', icon: 'M2 12c4-4 16-4 20 0 M2 12v6 M22 12v6 M8 9v9 M16 9v9 M5 4l14 14 M19 4L5 18', set: 'crate|barrel|rubble', centre: 'The bridge',
+    desc: 'Carts are stopped on both sides of the bridge, and nobody is crossing.|The bridge is the only way over, and someone has been watching it from the reeds since dawn.|Halfway across, a plank is missing, and the ones around it have been sawn most of the way through.',
+    twist: 'They plan to drop the party into the river and fish the packs out downstream.|They are guarding the bridge for a lord who has not paid them in months.|One of them is a ferryman, and the bridge has been very bad for business.|There are archers under the bridge, standing on the supports.',
+    ways: 'Swimming across downstream gets behind them, if the current allows it.|They have to come onto the bridge to fight, and only two fit side by side.|Their boat is tied up under the bridge, with what they took from the last travelers.'
+  },
+  ford: {
+    label: 'Flooded Ford', river: 'ford', icon: 'M3 9h5 M16 9h5 M2 14c3-2 5 2 8 0s5 2 8 0 3 2 4 0 M2 19c3-2 5 2 8 0s5 2 8 0 3 2 4 0 M10 9a2 2 0 1 0 4 0 2 2 0 1 0-4 0', set: 'rubble|crate|barrel', centre: 'The deep channel',
+    desc: 'The ford is running high and brown, and a cart is stuck halfway across with its owner standing on the roof.|The marker posts for the ford lean downstream, and only the tops show above the water.|A line of stepping stones crosses the river. The middle three are new, and look nervous.',
+    twist: 'Something big moves in the deep channel, and it has learned that carts mean food.|The river was dammed upstream last night, and somebody is about to let it go.|The stuck cart is bait, and the owner is in on it.|A traveler swept away yesterday was carrying a letter meant for one of the party.',
+    ways: 'Ropes tied bank to bank get everyone across safely, slowly.|Waiting until morning lets the water drop, but costs a day.|Helping the stuck traveler earns a guide who knows a better crossing.'
   },
   stranger: {
     label: 'Strange Traveler', icon: 'M12 3a3 3 0 1 0 .1 0z M7 21l2-11h6l2 11z M19 6v15', set: 'crate|rubble|rubble', centre: 'The stranger\'s fire',
@@ -54,7 +72,9 @@ for (const [k, d] of Object.entries(ROAD)) {
   PLACE_KINDS[k] = { layout: 'field', icon: k }; FURNITURE[k] = L(d.set);
   for (const id of Object.keys(THEMES)) THEMES[id].places[k] = k === 'ambush' ? `${AMBUSHERS[id]} ${d.label}` : d.label;
 }
-FOLK.ambush = FOLK.toll = FOLK.camp; FOLK.beast = /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|hound|beast|crocodile|constrictor|boar|panther|stalker|\broc\b|manticore|mammoth|ogre|linnorm|scorpion|jackal/i;
+FOLK.ambush = FOLK.toll = FOLK.crossing = FOLK.camp; FOLK.trollbridge = /troll|ogre|giant|hag|ettin|brute/i;
+// road encounters that happen where the road meets a river: 'broken' bridge, standing 'bridge', or 'ford'
+const onRiver = k => ROAD[k] && ROAD[k].river; FOLK.beast = /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|hound|beast|crocodile|constrictor|boar|panther|stalker|\broc\b|manticore|mammoth|ogre|linnorm|scorpion|jackal/i;
 
 // where the road runs on the encounter map, as a height for each column
 const roadY = (D, x) => D.h / 2 + Math.sin(x / 8 + D.road) * 1.7 - Math.sin(D.w / 16 + D.road) * 1.7;
@@ -67,10 +87,13 @@ function dressRoad(D, r) {
   if (D.kind === 'caravan') { put('fire', cx, on(cx) - 5); for (const d of [-7, 0, 7]) put('wagon', cx + d, on(cx + d)); put('tent', cx - 5, on(cx) - 6); put('tent', cx + 5, on(cx) - 6); }
   if (D.kind === 'stranger') { put('fire', cx, on(cx) - 4); put('tent', cx + 4, on(cx) - 5); }
   if (D.kind === 'bridge') { put('planks', cx - 3, on(cx - 3)); put('planks', cx + 3, on(cx + 3), { flip: 1 }); put('rubble', cx, on(cx) + 2); }
+  if (D.kind === 'trollbridge') { put('bones', cx - 5, on(cx - 5) - 2); put('bones', cx - 6, on(cx - 6) + 2); put('crate', cx + 5, on(cx + 5) - 3); put('fire', cx + 6, on(cx + 6) + 4); }
+  if (D.kind === 'crossing') { put('barricade', cx + 4, on(cx + 4)); put('barricade', cx - 5, on(cx - 5) + 2); put('wagon', cx - 9, on(cx - 9)); put('wagon', cx + 9, on(cx + 9)); put('crate', cx + 6, on(cx + 6) - 3); }
+  if (D.kind === 'ford') { for (const d of [-1, 0, 1]) put('rubble', cx + d - .5, on(cx + d) + (d % 2 ? 1 : -1)); put('wagon', cx, on(cx), { tip: .4 }); put('crate', cx + 1, on(cx) + 3); put('barrel', cx - 1, on(cx) - 3); }
 }
 // the person at the heart of a meeting that is not a fight
 function roadNpc(kind, theme, r) {
-  const a = person(theme, r), want = { wagon: 'wants help with the wheel, and no questions about the cargo', caravan: 'wants to sell something before morning', bridge: 'wants to be on the other side by nightfall', stranger: 'wants company, and perhaps something else' }[kind];
+  const a = person(theme, r), want = { wagon: 'wants help with the wheel, and no questions about the cargo', caravan: 'wants to sell something before morning', bridge: 'wants to be on the other side by nightfall', ford: 'wants help getting a cart across before the water rises', stranger: 'wants company, and perhaps something else' }[kind];
   return want ? `${a.name}, ${a.folk}, who ${want}` : '';
 }
 function roadFacts(world, poi, near) {

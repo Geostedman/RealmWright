@@ -196,9 +196,9 @@ function createShop(poi, type, spot) {
   const s = { ...randomShop(world.doc, type || null, makeRng((Math.random() * 1e9) | 0), poi), id: 'x' + world.doc.nextId++, spot: [spot[0], spot[1]] };
   change(() => (poi.extraShops = poi.extraShops || []).push(s)); openTown(poi, s.id, true); toast(`${s.name} is open for business`);
 }
-function addEncounter(kind, x, y) {
+function addEncounter(kind, x, y, exact) {
   // a click close to a road means on the road
-  let bd = 26 / map.s, at = null; for (const R of world.roads) if (R.k !== 'sea') for (let k = 1; k < R.x.length; k++) { const ax = R.x[k - 1], ay = R.y[k - 1], dx = R.x[k] - ax, dy = R.y[k] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = dist(x, y, ax + dx * t, ay + dy * t); if (d < bd) { bd = d; at = [ax + dx * t, ay + dy * t]; } }
+  let bd = exact ? 0 : 26 / map.s, at = null; for (const R of world.roads) if (R.k !== 'sea') for (let k = 1; k < R.x.length; k++) { const ax = R.x[k - 1], ay = R.y[k - 1], dx = R.x[k] - ax, dy = R.y[k] - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = dist(x, y, ax + dx * t, ay + dy * t); if (d < bd) { bd = d; at = [ax + dx * t, ay + dy * t]; } }
   if (at) [x, y] = at; if (shoreAt(world.T, x, y, .05) < 0) return toast('That spot is in the water');
   const near = nearestTown(world.doc, x, y), used = new Set(world.doc.pois.map(p => p.name)); let name = `${kindLabel(world.doc.params.theme, kind)}${near ? ' near ' + near.name : ''}`; for (let k = 0; used.has(name) && k < 12; k++) name = suggest(kind);
   // hidden from players to begin with, or the surprise is spoiled
