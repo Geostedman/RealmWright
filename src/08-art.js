@@ -590,7 +590,10 @@ function lightFrame(D, img, frame) {
   if (a.lf.frames[frame * 4]) return a.lf.frames[frame * 4];
   const S = 8, P = img.P, off = img.pad / P, c = document.createElement('canvas'); c.width = Math.ceil((D.w + off * 2) * S); c.height = Math.ceil((D.h + off * 2) * S);
   const g = c.getContext('2d'), t = frame / ANIM_FRAMES * 6.283, line = !INK.ground;
-  g.fillStyle = INK.dark ? '#000' : line ? INK.ink : '#0d0b1c'; g.globalAlpha = a.dark * (INK.dark ? .62 : line ? .55 : 1); g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1;
+  g.fillStyle = INK.dark ? '#000' : line ? INK.ink : '#0d0b1c'; g.globalAlpha = a.dark * (INK.dark ? .62 : line ? .55 : 1);
+  // only the floor and the rock just around it go dark, not the blank page beyond
+  for (let y = -1; y <= D.h; y++) for (let x = -1; x <= D.w; x++) { let near = false; for (let dy = -2; dy <= 2 && !near; dy++) for (let dx = -2; dx <= 2; dx++) if (G(D, x + dx, y + dy)) { near = true; break; } if (near) g.fillRect((x + off) * S, (y + off) * S, S, S); }
+  g.globalAlpha = 1;
   g.globalCompositeOperation = 'destination-out';
   for (const L of a.lights) {
     const wob = L.day ? 1 : L.cool ? 1 + Math.sin(t + L.phase) * .06 : 1 + Math.sin(t * 2 + L.phase) * .07 + Math.sin(t * 3 + L.phase * 2) * .04;
