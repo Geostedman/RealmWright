@@ -27,7 +27,7 @@ function build() {
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
-  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
+  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag to tilt"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
     <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
     <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
     <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
@@ -322,6 +322,15 @@ function find(q) {
 function wire() {
   const on = (q, ev, fn) => { const e = $(q); if (e) e.addEventListener(ev, fn); };
   on('#z-in', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, 2)); on('#z-out', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, .5)); on('#z-home', 'click', () => { closeInfo(); map.home(); });
+  on('#b-tilt', 'click', () => map.toggleTilt());
+  map.on.tilt = (deg, target) => {
+    const b = $('#b-tilt'); if (!b) return;
+    const active = (target != null ? target : deg) > .5;
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    const r = Math.round(deg);
+    const d = $('.tilt-deg', b); if (d) d.textContent = r > 0 ? r + '°' : '';
+    b.classList.toggle('has-deg', r > 0);
+  };
   const pops = [['#b-layers', '#layers'], ['#b-colors', '#colors']], popUp = id => pops.forEach(([b, p]) => { const show = p === id && $(p).hidden; $(p).hidden = !show; $(b).setAttribute('aria-expanded', show); });
   pops.forEach(([b, p]) => on(b, 'click', () => popUp(p)));
   on('#layers', 'change', e => { const t = e.target; map.show[t.dataset.layer] = t.checked; map.dirty = true; });

@@ -170,6 +170,14 @@ function finishTerrain(base, land) {
     flow[i] += water[i] ? .3 : clamp(.15 + moist[i], .05, 1.3);
     if (down[i] >= 0) flow[down[i]] += flow[i];
   }
+  // Runoff for tracing rivers: mountains shed far more water than plains (rain, snowmelt), hills a little more,
+  // so streams gather into rivers while still up in the ranges instead of only out on the plains
+  const rflow = new Float32Array(N);
+  for (let k = N - 1; k >= 0; k--) {
+    const i = order[k];
+    rflow[i] += water[i] ? .3 : clamp(.15 + moist[i], .05, 1.3) * (relief[i] === 2 ? RW_MTN : relief[i] === 1 ? RW_HILL : 1);
+    if (down[i] >= 0) rflow[down[i]] += rflow[i];
+  }
 
   // Signed shore field: negative is water. Kept away from zero inland so that
   // fine coast detail added while zooming never opens stray puddles.
@@ -203,7 +211,7 @@ function finishTerrain(base, land) {
   const T = { base, paint, seed, p, h, rel, relief, water, temp, moist, flow, down, biome, shore };
   T.detail = makeNoise(seed + 21); T.wob = makeNoise(seed + 22); T.wob2 = makeNoise(seed + 23);
   T.land = components(GW, GH, i => water[i] !== 1);
-  traceRivers(T, order, lerp(1500, 130, Math.sqrt(p.rivers / 100)), p.rivers, land && land.r);
+  traceRivers(T, order, lerp(1500, 130, Math.sqrt(p.rivers / 100)), p.rivers, land && land.r, rflow);
   return T;
 }
 
@@ -238,12 +246,82 @@ function cellPos(T, i) {
   return [(x + .5 + (hash01(T.seed, x, y) - .5) * .6) * CELL, (y + .5 + (hash01(T.seed + 5, x, y) - .5) * .6) * CELL];
 }
 
-function traceRivers(T, order, thr, amount, drawn) {
-  const { flow, water, down } = T, seen = new Uint8Array(GW * GH);
+const RW_MTN = 6, RW_HILL = 2;   // how much more runoff a mountain / hill cell sheds than a plain cell, for river tracing
+
+// How much runoff a cell needs before a river can start there. Landmasses with mountains start their rivers up in the
+// ranges: mountain cells need little runoff, foothills more, plains a lot, so stray plain-fed streams rarely become rivers.
+// Landmasses with only hills start theirs on the hills, and flat landmasses keep the plain rule.
+function riverStarts(T, rflow, thr) {
+  const N = GW * GH, { water, relief } = T, need = new Float32Array(N);
+  const lm = new Int32Array(N).fill(-1), comps = [];
+  for (let s = 0; s < N; s++) {
+    if (water[s] === 1 || lm[s] >= 0) continue;
+    const id = comps.length, q = [s]; lm[s] = id; let mtn = 0, hill = 0, lc = 0;
+    while (q.length) {
+      const i = q.pop(), x = i % GW;
+      if (!water[i]) { lc++; if (relief[i] === 2) mtn++; else if (relief[i] === 1) hill++; }
+      for (const j of [x ? i - 1 : -1, x < GW - 1 ? i + 1 : -1, i - GW, i + GW]) if (j >= 0 && j < N && lm[j] < 0 && water[j] !== 1) { lm[j] = id; q.push(j); }
+    }
+    comps.push({ mtn, hill, land: lc, mf: [], hf: [] });
+  }
+  for (let i = 0; i < N; i++) if (!water[i] && lm[i] >= 0) { const c = comps[lm[i]]; if (relief[i] === 2) c.mf.push(rflow[i]); else if (relief[i] === 1) c.hf.push(rflow[i]); }
+  // a start level that lets about a small share of these cells begin a stream, kept within sensible bounds
+  const level = (arr, share, lo, hi) => { if (!arr.length) return hi; arr.sort((a, b) => a - b); return clamp(arr[Math.floor((1 - share) * (arr.length - 1))], lo, hi); };
+  const share = .012 * Math.sqrt(clamp(T.p.rivers, 1, 100) / 50);   // the Rivers slider still sets how many streams start
+  // plains hold back more the more mountainous the landmass is; where mountains are scarce, plain-fed rivers still form
+  const rules = comps.map(c => {
+    if (c.mtn >= 15) { const tp = lerp(1.3, 4, smooth(.012, .06, c.mtn / Math.max(1, c.land))); return [level(c.mf, share, thr * .04, thr * .3), thr * Math.min(1, tp * .5), thr * tp]; }
+    if (c.hill >= 15) { const hm = level(c.hf, share, thr * .05, thr * .4); return [hm * .6, hm, thr * 1.8]; }
+    return [thr, thr, thr];
+  });
+  for (let i = 0; i < N; i++) { const r = lm[i] >= 0 ? rules[lm[i]] : null; need[i] = r ? r[2 - relief[i]] : thr; }
+  return need;
+}
+
+// A river that starts below the high ground follows its main feeder upstream to where its water comes from: into the
+// mountains if any drain to it, else up onto the hills, else to the crest of the ridge it drains. Headwater creeks stay thin.
+function extendHeadwaters(T, rflow) {
+  const N = GW * GH, { water, relief, down } = T;
+  const ups = new Array(N);
+  for (let i = 0; i < N; i++) if (down[i] >= 0) (ups[down[i]] || (ups[down[i]] = [])).push(i);
+  // highest kind of ground (2 mountain, 1 hill) found upstream of each cell, itself included
+  const best = new Int8Array(N), stack = [];
+  for (let i = 0; i < N; i++) if (down[i] < 0) stack.push([i, 0]);
+  const post = [];
+  while (stack.length) { const t = stack[stack.length - 1], u = ups[t[0]]; if (u && t[1] < u.length) stack.push([u[t[1]++], 0]); else { post.push(t[0]); stack.pop(); } }
+  for (const i of post) { let b = water[i] ? 0 : relief[i]; const u = ups[i]; if (u) for (const k of u) if (best[k] > b) b = best[k]; best[i] = b; }
+  for (const R of T.rivers) {
+    if (!R.cells || R.drawn !== undefined) continue;
+    let i = R.cells[0];
+    if (water[i] || relief[i] === 2) continue;
+    const want = best[i];                       // 2: climb to the mountains, 1: to the hills, 0: to the ridge crest
+    if (want < relief[i]) continue;
+    const add = [];
+    for (let steps = 0; steps < 400 && ups[i]; steps++) {
+      let b = -1;
+      for (const u of ups[i]) { if (water[u]) continue; if (b < 0 || best[u] > best[b] || best[u] === best[b] && (relief[u] > relief[b] || relief[u] === relief[b] && rflow[u] > rflow[b])) b = u; }
+      if (b < 0) break;
+      i = b; add.push(i);
+      if (want > 0 && relief[i] === want) break;
+    }
+    // don't add a stub of a cell or two on the way nowhere
+    if (!add.length || want > 0 && relief[i] !== want && add.length < 3) continue;
+    add.reverse();
+    const cells = add.concat(R.cells), pts = cells.map(c => cellPos(T, c)), line = smoothLine(T, pts, 6, 2.2);
+    const w0 = R.w[0], nOld = R.x.length;
+    // old samples sit sub samples per cell apart, so look the old width up by its sample index
+    const sub = (nOld - 1) / Math.max(1, R.cells.length - 1);
+    line.w = line.src.map(t => t >= add.length ? R.w[Math.min(nOld - 1, Math.round((t - add.length) * sub))] : w0 * lerp(.45, 1, t / add.length));
+    R.x = line.x; R.y = line.y; R.src = line.src; R.d = line.d; R.len = line.len; R.box = line.box; R.w = line.w; R.cells = cells;
+  }
+}
+
+function traceRivers(T, order, thr, amount, drawn, rflow) {
+  const { flow, water, down } = T, seen = new Uint8Array(GW * GH), need = riverStarts(T, rflow, thr);
   T.rivers = [];
   if (amount >= 1) for (let k = order.length - 1; k >= 0; k--) {
     let i = order[k];
-    if (seen[i] || water[i] || flow[i] < thr) continue;
+    if (seen[i] || water[i] || rflow[i] < need[i]) continue;
     const cells = [];
     let size = 0;
     for (;;) {
@@ -272,6 +350,7 @@ function traceRivers(T, order, thr, amount, drawn) {
     const pts = []; for (let k = 0; k + 1 < l.length; k += 2) { const w = water[cellAt(l[k], l[k + 1])]; if (w && !pts.length) continue; pts.push([l[k], l[k + 1]]); if (w === 1) break; } if (pts.length < 3) return;
     const line = smoothLine(T, pts, 6, 2.2), size = clamp(1.5 + line.len / 22, 3.3, 16); line.w = line.d.map(d => riverWidth(lerp(.6, size, d / line.len))); line.size = size; line.cells = pts.map(q => cellAt(q[0], q[1])); line.drawn = n; T.rivers.push(line);
   });
+  extendHeadwaters(T, rflow);
   T.rivers.sort((a, b) => b.size * b.len - a.size * a.len);
   // bucket river segments for quick distance queries
   const bs = 16, bw = Math.ceil(WW / bs), buckets = new Map();

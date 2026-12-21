@@ -3,56 +3,680 @@
 // ----- how far is it? -----
 // Miles in a day of travel. Roads follow the lines on the map; the rest is cross country.
 const PACE = { road: 24, wild: 16, sea: 48 };
+// Elevation in feet, from the same whole-map field the contour lines are drawn from. One elevation unit is 5,000 ft.
+// Sea and lakes are 0 ft.
+const ELEV_FT = 5000, FT_PER_MI = 5280;
+const elevHere = (T, x, y) => sampleGrid(T.shore, x, y) < .002 ? 0 : elevAt(T, x, y);
+const feetText = f => `${(Math.round(f / 10) * 10).toLocaleString('en-US')} ft`;
+
+// Slope-aware travel-time multiplier (relative to flat = 1.0).
+// g is signed rise/run (e.g. 0.10 = 10% uphill, -0.05 = 5% downhill).
+function gradeFactor(g, isRoad) {
+  if (g >= 0) return isRoad
+    ? Math.exp(3.0 * g) + 18 * Math.max(0, g - .08) ** 2
+    : Math.exp(4.2 * g) + 55 * Math.max(0, g - .07) ** 2;
+  const ag = -g;
+  return isRoad
+    ? (ag <= .05 ? 1 - .8 * ag : .96 + 1.8 * (ag - .05) + 14 * Math.max(0, ag - .09) ** 2)
+    : (ag <= .05 ? 1 - 1.0 * ag : .95 + 3.0 * (ag - .05) + 40 * Math.max(0, ag - .08) ** 2);
+}
+const wildRelief = (T, x, y) => [1, 1.15, 1.35][T.relief[cellAt(x, y)]] || 1;
+
+function segTravelDays(T, a, b, isRoad) {
+  const d = dist(a[0], a[1], b[0], b[1]);
+  if (d < 1e-6) return { days: 0, ride: 0 };
+  const n = clamp(Math.ceil(d / 1.5), 1, 160), ds = d / n, base = ds / PACE[isRoad ? 'road' : 'wild'];
+  let e0 = elevHere(T, a[0], a[1]), days = 0, ride = 0;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), e1 = elevHere(T, x, y);
+    const g = (e1 - e0) * ELEV_FT / (ds * FT_PER_MI);
+    const rel = isRoad ? 1 : wildRelief(T, lerp(a[0], b[0], (i - .5) / n), lerp(a[1], b[1], (i - .5) / n));
+    const dt = base * gradeFactor(g, isRoad) * rel;
+    days += dt;
+    // Horses can't gallop up/down sheer cliffs; steep grades (>13%) reduce riding advantage
+    const rideMul = Math.abs(g) > .13 ? 1.08 : Math.abs(g) > .085 ? 1.25 : 1.5;
+    ride += dt / rideMul;
+    e0 = e1;
+  }
+  return { days, ride };
+}
+
+function polyTravelDays(T, pts, kind) {
+  let mi = 0, days = 0, ride = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const d = dist(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+    mi += d;
+    if (kind === 'sea') { const t = d / PACE.sea; days += t; ride += t; }
+    else { const s = segTravelDays(T, pts[i - 1], pts[i], kind === 'road'); days += s.days; ride += s.ride; }
+  }
+  return { mi, days, ride };
+}
+
+// days on foot across a segment (elevation + grade + relief aware)
+function wildDays(T, a, b) { return segTravelDays(T, a, b, false).days; }
+
 const routeNets = new WeakMap();
 function routeNet(world) {
   let N = routeNets.get(world.roads); if (N) return N;
-  const ids = new Map(), at = [], adj = [], node = p => { const k = Math.round(p[0] * 20) + ',' + Math.round(p[1] * 20); let i = ids.get(k); if (i == null) { ids.set(k, i = at.length); at.push([p[0], p[1]]); adj.push([]); } return i; };
+  const T = world.T, ids = new Map(), at = [], adj = [];
+  const node = p => { const k = Math.round(p[0] * 20) + ',' + Math.round(p[1] * 20); let i = ids.get(k); if (i == null) { ids.set(k, i = at.length); at.push([p[0], p[1]]); adj.push([]); } return i; };
   world.doc.roads.forEach((rd, n) => {
-    const R = world.roads[n], sub = rd.k === 'sea' ? 4 : 5;
-    for (let k = 1; k < rd.pts.length; k++) { const a = node(rd.pts[k - 1]), b = node(rd.pts[k]), i = (k - 1) * sub, j = k * sub, e = { R, i, j, mi: R.d[j] - R.d[i], k: rd.k === 'sea' ? 'sea' : 'road' }; adj[a].push({ to: b, e }); adj[b].push({ to: a, e }); }
+    const R = world.roads[n], sub = rd.k === 'sea' ? 4 : 5, isSea = rd.k === 'sea';
+    for (let k = 1; k < rd.pts.length; k++) {
+      const a = node(rd.pts[k - 1]), b = node(rd.pts[k]), i = (k - 1) * sub, j = k * sub, mi = R.d[j] - R.d[i];
+      const e = { R, i, j, mi, k: isSea ? 'sea' : 'road' };
+      let dFwd = mi / PACE.sea, dRev = dFwd;
+      if (!isSea) {
+        dFwd = 0; dRev = 0;
+        let ePrev = elevHere(T, R.x[i], R.y[i]);
+        for (let m = i + 1; m <= j; m++) {
+          const ds = Math.max(1e-4, dist(R.x[m - 1], R.y[m - 1], R.x[m], R.y[m]));
+          const eCur = elevHere(T, R.x[m], R.y[m]);
+          const g = (eCur - ePrev) * ELEV_FT / (ds * FT_PER_MI);
+          dFwd += (ds / PACE.road) * gradeFactor(g, true);
+          dRev += (ds / PACE.road) * gradeFactor(-g, true);
+          ePrev = eCur;
+        }
+      }
+      adj[a].push({ to: b, e, days: dFwd, rev: false });
+      adj[b].push({ to: a, e, days: dRev, rev: true });
+    }
   });
   routeNets.set(world.roads, N = { at, adj }); return N;
 }
-function crossesWater(T, a, b) { const n = clamp(Math.ceil(dist(a[0], a[1], b[0], b[1]) / 1.5), 2, 400); for (let k = 1; k < n; k++) if (shoreAt(T, lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n), .05) < 0) return true; return false; }
-// days on foot straight across the land: hills are slow and mountains slower
-function wildDays(T, a, b) { const d = dist(a[0], a[1], b[0], b[1]), n = clamp(Math.ceil(d / 4), 1, 200); let k = 0; for (let i = 0; i < n; i++) k += [1, 1.4, 2.5][T.relief[cellAt(lerp(a[0], b[0], (i + .5) / n), lerp(a[1], b[1], (i + .5) / n))]] || 1; return d / PACE.wild * k / n; }
-function findRoute(world, a, b) {
-  const T = world.T, straight = dist(a[0], a[1], b[0], b[1]), out = { straight, road: 0, wild: 0, sea: 0, lines: [], days: Infinity }, { at, adj } = routeNet(world), n = at.length;
-  if (!crossesWater(T, a, b)) Object.assign(out, { wild: straight, days: wildDays(T, a, b), lines: [[a, b]] });
-  if (!n || straight < 1.5) return out;
-  // step on to the road at one of the closest points, and off again at the other end
-  const near = p => { const l = at.map((q, i) => [dist(p[0], p[1], q[0], q[1]), i]).sort((x, y) => x[0] - y[0]).slice(0, 10); return l.filter(q => q[0] < 120 && (q[0] < 1 || !crossesWater(T, p, at[q[1]]))); };
-  const cost = new Float64Array(n).fill(Infinity), from = new Array(n), off = new Map(near(b).map(q => [q[1], q[0]])), heap = new Heap(Math.max(4096, n * 12)), done = new Uint8Array(n);
-  for (const [d, i] of near(a)) { cost[i] = wildDays(T, a, at[i]); from[i] = { hop: d }; heap.push(cost[i], i); }
-  let end = -1, best = out.days;
+
+function crossesWater(T, a, b) {
+  const n = clamp(Math.ceil(dist(a[0], a[1], b[0], b[1]) / 1.5), 2, 400);
+  for (let k = 1; k < n; k++) if (shoreAt(T, lerp(a[0], b[0], k / n), lerp(a[1], b[1], k / n), .05) < 0) return true;
+  return false;
+}
+
+// 2D segment intersection test (proper or touching)
+function segsCross(ax, ay, bx, by, cx, cy, dx, dy) {
+  if (Math.max(ax, bx) < Math.min(cx, dx) || Math.max(cx, dx) < Math.min(ax, bx) ||
+      Math.max(ay, by) < Math.min(cy, dy) || Math.max(cy, dy) < Math.min(ay, by)) return false;
+  const o1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const o2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+  if ((o1 > 0 && o2 > 0) || (o1 < 0 && o2 < 0)) return false;
+  const o3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+  const o4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+  if ((o3 > 0 && o4 > 0) || (o3 < 0 && o4 < 0)) return false;
+  return true;
+}
+
+// Fast check whether a segment crosses any river using riverBucketsOf(T)
+function segmentCrossesRiver(T, ax, ay, bx, by) {
+  if (!T.rivers || !T.rivers.length) return false;
+  const { bw, map: rmap } = riverBucketsOf(T);
+  const x0 = Math.floor(Math.min(ax, bx) / RIV_BS), x1 = Math.floor(Math.max(ax, bx) / RIV_BS);
+  const y0 = Math.floor(Math.min(ay, by) / RIV_BS), y1 = Math.floor(Math.max(ay, by) / RIV_BS);
+  for (let by0 = y0; by0 <= y1; by0++) for (let bx0 = x0; bx0 <= x1; bx0++) {
+    const b = rmap.get(by0 * bw + bx0); if (!b) continue;
+    for (let j = 0; j < b.length; j += 2) {
+      const R = T.rivers[b[j]], k = b[j + 1];
+      if (segsCross(ax, ay, bx, by, R.x[k - 1], R.y[k - 1], R.x[k], R.y[k])) return true;
+    }
+  }
+  return false;
+}
+
+// Count distinct unbridged river crossings along off-road ('wild') segments only.
+function countWildRiverCrossings(T, segs) {
+  if (!T.rivers || !T.rivers.length) return 0;
+  const { bw, map: rmap } = riverBucketsOf(T), hits = [];
+  for (const s of segs) {
+    if (s.k !== 'wild') continue;
+    const pts = s.pts;
+    for (let i = 1; i < pts.length; i++) {
+      const ax = pts[i - 1][0], ay = pts[i - 1][1], bx = pts[i][0], by = pts[i][1];
+      const x0 = Math.floor(Math.min(ax, bx) / RIV_BS), x1 = Math.floor(Math.max(ax, bx) / RIV_BS);
+      const y0 = Math.floor(Math.min(ay, by) / RIV_BS), y1 = Math.floor(Math.max(ay, by) / RIV_BS);
+      for (let by0 = y0; by0 <= y1; by0++) for (let bx0 = x0; bx0 <= x1; bx0++) {
+        const b = rmap.get(by0 * bw + bx0); if (!b) continue;
+        for (let j = 0; j < b.length; j += 2) {
+          const ri = b[j], k = b[j + 1], R = T.rivers[ri];
+          if (!segsCross(ax, ay, bx, by, R.x[k - 1], R.y[k - 1], R.x[k], R.y[k])) continue;
+          const mx = (ax + bx) * .5, my = (ay + by) * .5;
+          if (!hits.some(h => h.ri === ri && dist(h.x, h.y, mx, my) < 3.5)) hits.push({ ri, x: mx, y: my });
+        }
+      }
+    }
+  }
+  return hits.length;
+}
+
+// Fast adaptive-resolution A* terrain router over elevAt(T, x, y) + water/river avoidance.
+function findWildPath(T, a, b, opts = {}) {
+  const D = dist(a[0], a[1], b[0], b[1]);
+  if (D < .4) return crossesWater(T, a, b) ? null : [a, b];
+  const slopeBias = opts.slopeBias ?? 1, elevBias = opts.elevBias ?? 0, riverPenalty = opts.riverPenalty ?? 0;
+
+  // Rotated corridor grid aligned with a -> b
+  const ux = (b[0] - a[0]) / D, uy = (b[1] - a[1]) / D, vx = -uy, vy = ux;
+  let step = clamp(D / 56, .35, 3.5);
+  const padBack = clamp(D * .25, step * 4, 48), padSide = clamp(D * .52, step * 9, 112);
+  let nx = Math.ceil((D + 2 * padBack) / step) + 1;
+  let ny = Math.ceil((2 * padSide) / step) + 1;
+  if (nx * ny > 3600) {
+    step *= Math.sqrt((nx * ny) / 3600);
+    nx = Math.ceil((D + 2 * padBack) / step) + 1;
+    ny = Math.ceil((2 * padSide) / step) + 1;
+  }
+  const ox = a[0] - ux * padBack - vx * padSide, oy = a[1] - uy * padBack - vy * padSide;
+  const si = clamp(Math.round(padBack / step), 0, nx - 1), sj = clamp(Math.round(padSide / step), 0, ny - 1);
+  const gi = clamp(Math.round((padBack + D) / step), 0, nx - 1), gj = sj;
+  const startId = sj * nx + si, goalId = gj * nx + gi, N = nx * ny;
+  if (startId === goalId) return crossesWater(T, a, b) ? null : [a, b];
+
+  const coord = id => {
+    if (id === startId) return [a[0], a[1]];
+    if (id === goalId) return [b[0], b[1]];
+    const i = id % nx, j = (id / nx) | 0;
+    return [ox + i * step * ux + j * step * vx, oy + i * step * uy + j * step * vy];
+  };
+
+  // Lazy elevation & passability cache (-2 = uncomputed, -1 = impassable water/oob)
+  const eCache = new Float32Array(N).fill(-2), rCache = new Float32Array(N);
+  const evalNode = id => {
+    let e = eCache[id];
+    if (e > -1.5) return e;
+    const [x, y] = coord(id);
+    if (x < 0 || y < 0 || x > WW || y > WH) return eCache[id] = -1;
+    if (id !== startId && id !== goalId && shoreAt(T, x, y, .08) < 0) return eCache[id] = -1;
+    e = elevHere(T, x, y);
+    eCache[id] = e;
+    rCache[id] = wildRelief(T, x, y);
+    return e;
+  };
+  evalNode(startId); evalNode(goalId);
+
+  const gScore = new Float64Array(N).fill(Infinity);
+  const parent = new Int32Array(N).fill(-1);
+  const closed = new Uint8Array(N);
+  const heap = new Heap(Math.min(N * 4, 8192));
+  gScore[startId] = 0;
+  heap.push(D / PACE.wild * .92, startId);
+
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  const maxPop = Math.min(N, 3200);
+  let popped = 0, found = false;
+
+  while (heap.n && popped < maxPop) {
+    const id = heap.pop();
+    if (closed[id]) continue;
+    closed[id] = 1; popped++;
+    if (id === goalId) { found = true; break; }
+    const ci = id % nx, cj = (id / nx) | 0;
+    const [x0, y0] = coord(id), e0 = eCache[id], baseG = gScore[id];
+
+    for (let d = 0; d < 8; d++) {
+      const ni = ci + dirs[d][0], nj = cj + dirs[d][1];
+      if (ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
+      const nid = nj * nx + ni;
+      if (closed[nid]) continue;
+      const e1 = evalNode(nid);
+      if (e1 < 0) continue;
+      const [x1, y1] = coord(nid);
+      const ds = dist(x0, y0, x1, y1);
+      if (ds > 2.0 && shoreAt(T, (x0 + x1) * .5, (y0 + y1) * .5, .08) < 0) continue;
+      const gr = (e1 - e0) * ELEV_FT / (ds * FT_PER_MI), ag = Math.abs(gr);
+      const rel = (rCache[id] + rCache[nid]) * .5;
+      let c = (ds / PACE.wild) * gradeFactor(gr, false) * rel;
+      if (slopeBias > 0 && ag > .055) {
+        c += slopeBias * (ds / PACE.wild) * (160 * (ag - .055) ** 2 + (ag > .10 ? 450 * (ag - .10) ** 2 : 0));
+      }
+      if (elevBias > 0) {
+        const em = (e0 + e1) * .5;
+        if (em > .6) c += elevBias * (ds / PACE.wild) * (em - .6) * .45;
+      }
+      if (riverPenalty > 0 && segmentCrossesRiver(T, x0, y0, x1, y1)) c += riverPenalty;
+      const ng = baseG + c;
+      if (ng < gScore[nid]) {
+        gScore[nid] = ng;
+        parent[nid] = id;
+        const h = dist(x1, y1, b[0], b[1]) / PACE.wild * .92;
+        heap.push(ng + h, nid);
+      }
+    }
+  }
+
+  if (!found) return crossesWater(T, a, b) ? null : [a, b];
+
+  const raw = [];
+  for (let cur = goalId; cur >= 0; cur = parent[cur]) raw.push(coord(cur));
+  raw.reverse();
+  raw[0] = [a[0], a[1]]; raw[raw.length - 1] = [b[0], b[1]];
+  return smoothWildPath(T, raw, step, slopeBias, elevBias, riverPenalty);
+}
+
+// Cost-aware shortcutting + gentle corner rounding so routes look natural without cutting across cliffs or water
+function smoothWildPath(T, pts, step, slopeBias, elevBias, riverPenalty) {
+  if (pts.length <= 2) return pts;
+  const edgeCost = (p, q) => {
+    const d = dist(p[0], p[1], q[0], q[1]);
+    if (d < 1e-5) return 0;
+    const n = clamp(Math.ceil(d / Math.min(step, 1.2)), 1, 24), ds = d / n;
+    let e0 = elevHere(T, p[0], p[1]), tot = 0;
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, x = lerp(p[0], q[0], t), y = lerp(p[1], q[1], t);
+      if (i < n && shoreAt(T, x, y, .08) < 0) return Infinity;
+      const e1 = elevHere(T, x, y), gr = (e1 - e0) * ELEV_FT / (ds * FT_PER_MI), ag = Math.abs(gr);
+      tot += (ds / PACE.wild) * gradeFactor(gr, false) * wildRelief(T, lerp(p[0], q[0], (i - .5) / n), lerp(p[1], q[1], (i - .5) / n));
+      if (slopeBias > 0 && ag > .055) tot += slopeBias * (ds / PACE.wild) * (160 * (ag - .055) ** 2 + (ag > .10 ? 450 * (ag - .10) ** 2 : 0));
+      if (elevBias > 0) { const em = (e0 + e1) * .5; if (em > .6) tot += elevBias * (ds / PACE.wild) * (em - .6) * .45; }
+      e0 = e1;
+    }
+    if (riverPenalty > 0 && segmentCrossesRiver(T, p[0], p[1], q[0], q[1])) tot += riverPenalty;
+    return tot;
+  };
+
+  // Precompute prefix costs along raw path
+  const segC = new Float64Array(pts.length - 1);
+  for (let i = 0; i < segC.length; i++) segC[i] = edgeCost(pts[i], pts[i + 1]);
+
+  // 1. Cost-aware string-pulling (window up to 8 hops)
+  const pulled = [pts[0]];
+  let i = 0;
+  while (i < pts.length - 1) {
+    let bestJ = i + 1;
+    const lim = Math.min(pts.length - 1, i + (slopeBias >= 3 ? 5 : 8));
+    let runC = segC[i];
+    for (let j = i + 2; j <= lim; j++) {
+      runC += segC[j - 1];
+      const sc = edgeCost(pts[i], pts[j]);
+      if (sc <= runC * 1.03) bestJ = j;
+    }
+    pulled.push(pts[bestJ]);
+    i = bestJ;
+  }
+
+  // 2. One light Laplacian rounding pass (accept only dry, non-degrading nudges)
+  const out = pulled.map(p => [p[0], p[1]]);
+  for (let k = 1; k < out.length - 1; k++) {
+    const prev = out[k - 1], cur = out[k], next = out[k + 1];
+    const cand = [prev[0] * .22 + cur[0] * .56 + next[0] * .22, prev[1] * .22 + cur[1] * .56 + next[1] * .22];
+    if (shoreAt(T, cand[0], cand[1], .08) < 0) continue;
+    const oldC = edgeCost(prev, cur) + edgeCost(cur, next);
+    const newC = edgeCost(prev, cand) + edgeCost(cand, next);
+    if (newC <= oldC * 1.02) out[k] = cand;
+  }
+  return out;
+}
+
+// Road + sea Dijkstra route with elevation-adjusted edge days and slope-aware off-road connectors
+function findRoadCandidate(world, a, b) {
+  const T = world.T, straight = dist(a[0], a[1], b[0], b[1]);
+  const { at, adj } = routeNet(world), n = at.length;
+  if (!n || straight < 1.5) return null;
+  const near = p => {
+    const l = at.map((q, i) => [dist(p[0], p[1], q[0], q[1]), i]).sort((x, y) => x[0] - y[0]).slice(0, 10);
+    return l.filter(q => q[0] < 120 && (q[0] < 1 || !crossesWater(T, p, at[q[1]])));
+  };
+  const nearA = near(a), nearB = near(b);
+  if (!nearA.length || !nearB.length) return null;
+  const cost = new Float64Array(n).fill(Infinity), from = new Array(n), off = new Map(nearB.map(q => [q[1], q[0]]));
+  const heap = new Heap(Math.max(4096, n * 12)), done = new Uint8Array(n);
+  for (const [d, i] of nearA) { cost[i] = wildDays(T, a, at[i]); from[i] = { hop: d }; heap.push(cost[i], i); }
+  let end = -1, best = Infinity;
   while (heap.n) {
     const i = heap.pop(); if (done[i]) continue; done[i] = 1; if (cost[i] >= best) break;
     if (off.has(i)) { const c = cost[i] + wildDays(T, at[i], b); if (c < best) { best = c; end = i; } }
-    for (const { to, e } of adj[i]) { const c = cost[i] + e.mi / PACE[e.k]; if (c < cost[to]) { cost[to] = c; from[to] = { prev: i, e }; heap.push(c, to); } }
+    for (const { to, e, days, rev } of adj[i]) {
+      const c = cost[i] + days;
+      if (c < cost[to]) { cost[to] = c; from[to] = { prev: i, e, rev }; heap.push(c, to); }
+    }
   }
-  if (end < 0) return out;
-  const r = { straight, road: 0, wild: off.get(end), sea: 0, lines: [[at[end], b]], days: best };
-  for (let i = end; ;) { const f = from[i]; if (!f.e) { r.wild += f.hop; r.lines.push([a, at[i]]); break; } r[f.e.k] += f.e.mi; const l = []; for (let k = f.e.i; k <= f.e.j; k++) l.push([f.e.R.x[k], f.e.R.y[k]]); r.lines.push(l); i = f.prev; }
-  return r;
+  if (end < 0) return null;
+
+  // Reconstruct ordered segments from a -> b
+  const revSegs = [];
+  let startNode = end, usedNet = false;
+  for (let i = end; ;) {
+    const f = from[i];
+    if (!f.e) { startNode = i; break; }
+    usedNet = true;
+    const pts = [];
+    if (f.rev) for (let k = f.e.j; k >= f.e.i; k--) pts.push([f.e.R.x[k], f.e.R.y[k]]);
+    else for (let k = f.e.i; k <= f.e.j; k++) pts.push([f.e.R.x[k], f.e.R.y[k]]);
+    revSegs.push({ k: f.e.k, pts });
+    i = f.prev;
+  }
+  if (!usedNet) return null;
+  revSegs.reverse();
+
+  const segs = [];
+  const dA = dist(a[0], a[1], at[startNode][0], at[startNode][1]);
+  if (dA > .05) {
+    const connA = dA > 1.8 ? (findWildPath(T, a, at[startNode], { slopeBias: 2.0, elevBias: .25, riverPenalty: .3 }) || [a, at[startNode]]) : [a, at[startNode]];
+    segs.push({ k: 'wild', pts: connA });
+  }
+  for (const s of revSegs) segs.push(s);
+  const dB = dist(at[end][0], at[end][1], b[0], b[1]);
+  if (dB > .05) {
+    const connB = dB > 1.8 ? (findWildPath(T, at[end], b, { slopeBias: 2.0, elevBias: .25, riverPenalty: .3 }) || [at[end], b]) : [at[end], b];
+    segs.push({ k: 'wild', pts: connB });
+  }
+  return { id: 'road', segs };
 }
+
+// Compute elevation profile + sustained grade along ordered segments
+function elevChange(T, lines, a, b) {
+  const L = orderLines(lines, a, b);
+  let len = 0;
+  for (const l of L) for (let i = 1; i < l.length; i++) len += dist(l[i - 1][0], l[i - 1][1], l[i][0], l[i][1]);
+  const ds = Math.max(.1, len / 3000), sm = [];
+  for (const l of L) for (let i = 1; i < l.length; i++) {
+    const p = l[i - 1], q = l[i], n = Math.max(1, Math.ceil(dist(p[0], p[1], q[0], q[1]) / ds));
+    for (let k = sm.length ? 1 : 0; k <= n; k++) sm.push(elevHere(T, lerp(p[0], q[0], k / n), lerp(p[1], q[1], k / n)));
+  }
+  if (!sm.length) sm.push(elevHere(T, a[0], a[1]));
+  // smooth over ~0.3 mile so light roughness in the contour field is not counted as climbing
+  const w = Math.max(1, Math.round(.15 / ds));
+  const prof = sm.map((_, i) => { let t = 0, c = 0; for (let k = Math.max(0, i - w); k <= Math.min(sm.length - 1, i + w); k++) { t += sm[k]; c++; } return t / c; });
+  prof[0] = sm[0]; prof[prof.length - 1] = sm[sm.length - 1];
+  let up = 0, down = 0, hi = prof[0], lo = prof[0], maxGrade = 0, sustainedGrade = 0;
+  const gw = Math.max(1, Math.round(.5 / ds));
+  for (let i = 1; i < prof.length; i++) {
+    const d = prof[i] - prof[i - 1];
+    if (d > 0) up += d; else down -= d;
+    if (prof[i] > hi) hi = prof[i];
+    if (prof[i] < lo) lo = prof[i];
+    const g = Math.abs(d) * ELEV_FT / (ds * FT_PER_MI);
+    if (g > maxGrade) maxGrade = g;
+    if (i >= gw) {
+      const sg = Math.abs(prof[i] - prof[i - gw]) * ELEV_FT / (gw * ds * FT_PER_MI);
+      if (sg > sustainedGrade) sustainedGrade = sg;
+    }
+  }
+  if (prof.length > 1 && prof.length <= gw) {
+    sustainedGrade = Math.abs(prof[prof.length - 1] - prof[0]) * ELEV_FT / (Math.max(.05, len) * FT_PER_MI);
+  }
+  return { start: prof[0] * ELEV_FT, end: prof[prof.length - 1] * ELEV_FT, up: up * ELEV_FT, down: down * ELEV_FT, hi: hi * ELEV_FT, lo: lo * ELEV_FT, maxGrade, sustainedGrade };
+}
+
+function analyzeRoute(T, cand, a, b, straight) {
+  let road = 0, wild = 0, sea = 0, days = 0, ride = 0;
+  const lines = [];
+  for (const s of cand.segs) {
+    if (!s.pts || s.pts.length < 2) continue;
+    const t = polyTravelDays(T, s.pts, s.k);
+    if (s.k === 'road') road += t.mi;
+    else if (s.k === 'sea') sea += t.mi;
+    else wild += t.mi;
+    days += t.days; ride += t.ride;
+    lines.push(s.pts);
+  }
+  const miles = road + wild + sea;
+  const elev = elevChange(T, lines, a, b);
+  const riverCrossings = countWildRiverCrossings(T, cand.segs);
+  const front = crossesFront(lines);
+
+  // Condition & hazard callouts
+  const tags = [];
+  const climbLevel = elev.sustainedGrade >= .115 ? 2 : elev.sustainedGrade >= .070 ? 1 : 0;
+  if (climbLevel === 2) tags.push({ text: 'Climbing needed', tone: 'warn' });
+  else if (climbLevel === 1) tags.push({ text: 'Steep climb', tone: 'caution' });
+  if (riverCrossings === 1) tags.push({ text: '1 river crossing', tone: 'caution' });
+  else if (riverCrossings > 1) tags.push({ text: `${riverCrossings} river crossings`, tone: 'caution' });
+  if (elev.hi >= 7500 && (elev.hi - Math.min(elev.start, elev.end)) >= 1500) tags.push({ text: 'High pass', tone: 'info' });
+  if (sea >= .1) tags.push({ text: 'Sea crossing', tone: 'info' });
+  if (front) tags.push({ text: "No man's land", tone: 'warn' });
+
+  let label = 'Direct overland';
+  if (cand.id === 'road') label = sea >= .1 ? (road >= .1 ? 'By road & ship' : 'By ship') : 'Via roads';
+  else if (cand.id === 'gentle') label = 'Easiest grade';
+
+  return { id: cand.id, label, straight, miles, road, wild, sea, days, ride, segs: cand.segs, lines, elev, riverCrossings, climbLevel, front, tags };
+}
+
+// Evenly sample N points along a route's polylines for geometric comparison
+function sampleRoutePts(r, count = 14) {
+  const flat = [];
+  for (const l of r.lines) for (const p of l) if (!flat.length || dist(flat[flat.length - 1][0], flat[flat.length - 1][1], p[0], p[1]) > 1e-4) flat.push(p);
+  if (flat.length <= 2) return flat;
+  const acc = [0];
+  for (let i = 1; i < flat.length; i++) acc.push(acc[i - 1] + dist(flat[i - 1][0], flat[i - 1][1], flat[i][0], flat[i][1]));
+  const tot = acc[acc.length - 1] || 1, out = [];
+  for (let k = 0; k < count; k++) {
+    const target = (k / (count - 1)) * tot;
+    let j = 1; while (j < acc.length - 1 && acc[j] < target) j++;
+    const seg = Math.max(1e-6, acc[j] - acc[j - 1]), u = clamp((target - acc[j - 1]) / seg, 0, 1);
+    out.push([lerp(flat[j - 1][0], flat[j][0], u), lerp(flat[j - 1][1], flat[j][1], u)]);
+  }
+  return out;
+}
+
+function routeSeparation(r1, r2) {
+  const p1 = sampleRoutePts(r1), p2 = sampleRoutePts(r2);
+  let mx = 0;
+  for (const p of p1) { let m = Infinity; for (const q of p2) { const d = dist(p[0], p[1], q[0], q[1]); if (d < m) m = d; } if (m > mx) mx = m; }
+  for (const q of p2) { let m = Infinity; for (const p of p1) { const d = dist(p[0], p[1], q[0], q[1]); if (d < m) m = d; } if (m > mx) mx = m; }
+  return mx;
+}
+
+function findRoutes(world, a, b) {
+  const T = world.T, straight = dist(a[0], a[1], b[0], b[1]);
+  const cands = [];
+  const roadCand = findRoadCandidate(world, a, b);
+  if (roadCand) cands.push(analyzeRoute(T, roadCand, a, b, straight));
+
+  const gentlePts = findWildPath(T, a, b, { slopeBias: 8.5, elevBias: 1.6, riverPenalty: .65 });
+  if (gentlePts) cands.push(analyzeRoute(T, { id: 'gentle', segs: [{ k: 'wild', pts: gentlePts }] }, a, b, straight));
+
+  const directPts = straight <= 4 && !crossesWater(T, a, b)
+    ? [a, b]
+    : findWildPath(T, a, b, { slopeBias: .15, elevBias: 0, riverPenalty: 0 });
+  if (directPts) cands.push(analyzeRoute(T, { id: 'direct', segs: [{ k: 'wild', pts: directPts }] }, a, b, straight));
+
+  if (!cands.length) return [];
+
+  // Deduplicate near-identical routes (preferring road > gentle > direct when equal)
+  const sepThresh = Math.max(1.2, straight * .065);
+  const uniq = [];
+  for (const r of cands) {
+    const dupIdx = uniq.findIndex(u =>
+      routeSeparation(u, r) < sepThresh &&
+      u.riverCrossings === r.riverCrossings &&
+      u.climbLevel === r.climbLevel &&
+      Math.abs(u.days - r.days) / Math.max(1e-4, Math.min(u.days, r.days)) < .07
+    );
+    if (dupIdx < 0) uniq.push(r);
+    else if (r.days < uniq[dupIdx].days * .98 && uniq[dupIdx].id !== 'road') uniq[dupIdx] = r;
+  }
+
+  // Prune strictly dominated routes (worse time, longer distance, more/equal climb & hazards)
+  const kept = uniq.filter((r, i) => !uniq.some((o, j) => {
+    if (i === j) return false;
+    if (r.id === 'road' && o.id !== 'road' && r.days <= o.days * 1.35) return false;
+    return o.days <= r.days * .96 &&
+      o.miles <= r.miles * 1.02 &&
+      o.elev.up <= r.elev.up + 120 &&
+      o.climbLevel <= r.climbLevel &&
+      o.riverCrossings <= r.riverCrossings &&
+      (!o.front || r.front);
+  }));
+
+  kept.sort((x, y) => x.days - y.days);
+  // Clean contextual labels
+  const wildKept = kept.filter(r => r.id !== 'road'), roadKept = kept.find(r => r.id === 'road');
+  if (wildKept.length === 1) {
+    wildKept[0].label = roadKept && wildKept[0].miles < roadKept.miles * .95 ? 'Direct overland' : 'Cross country';
+  } else if (wildKept.length === 2) {
+    const g = wildKept.find(r => r.id === 'gentle'), d = wildKept.find(r => r.id === 'direct');
+    if (g && d) { g.label = 'Easiest grade'; d.label = 'Direct overland'; }
+  }
+  return kept.slice(0, 3);
+}
+
+function findRoute(world, a, b) {
+  const routes = findRoutes(world, a, b);
+  return routes[0] || { straight: dist(a[0], a[1], b[0], b[1]), road: 0, wild: 0, sea: 0, lines: [], segs: [], days: Infinity };
+}
+
 const milesText = m => m < .2 ? `${Math.max(10, Math.round(m * 528) * 10)} feet` : m < 10 ? `${+m.toFixed(1)} mile${m.toFixed(1) === '1.0' ? '' : 's'}` : `${Math.round(m)} miles`;
 // a day of travel is eight hours
 function timeText(days) { const h = days * 8, many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`; return h < 1 ? many(Math.max(1, Math.round(h * 60)), 'minute') : h < 7.75 ? many(Math.round(h * 2) / 2, 'hour') : many(days < 10 ? Math.round(days * 2) / 2 : Math.round(days), 'day'); }
-function measureFrom(x, y, name) {
-  const snap = (x, y) => { const h = map.hitAt(map.toScreen(x, y)), p = h && h.poi && !h.shop && !h.mark && !h.home && h.poi; return p ? [p.x, p.y, p.name] : [x, y, '']; }, a = name ? [x, y, name] : [x, y, ''];
-  closeInfo(); pickSpot(`Measuring from ${a[2] || 'here'}: click where the journey ends`, (x1, y1) => {
-    if (!okSpot(x1, y1)) return false; const b = snap(x1, y1), r = findRoute(world, a, b), ok = isFinite(r.days), bits = ['road', 'wild', 'sea'].filter(k => r[k] >= .1).map(k => `${milesText(r[k])} ${{ road: 'by road', wild: 'cross country', sea: 'by ship' }[k]}`);
-    const sail = r.sea / PACE.sea, ride = (r.days - sail) / 1.5 + sail, go = ok ? `<b>On foot:</b> ${timeText(r.days)}. <b>Riding:</b> ${timeText(ride)}.<br>${r.road || r.sea ? `Route: ${bits.join(', ')}. ` : ''}${milesText(r.straight)} in a straight line.${crossesFront(r.lines) ? '<br><b>Warning:</b> this route crosses no man\'s land.' : ''}` : `${milesText(r.straight)} in a straight line. There is no way there by land or by a known ship route.`;
-    // after the picking mode has ended, leave the route on the map until it is dismissed
-    setTimeout(() => { map.trip = { a, b, lines: ok ? r.lines : [[a, b]] }; map.dirty = true; const h = $('#hint'); h.innerHTML = `<span class="trip"><b>${esc(a[2] || 'Start')} to ${esc(b[2] || 'end')}</b><br>${go}</span><button class="btn small">Done</button>`; h.hidden = false; $('button', h).onclick = endPick; });
-  });
-  map.trip = { a }; map.dirty = true;
+
+function orderLines(lines, a, b) {
+  const L = lines.filter(l => l.length > 1);
+  if (!L.length) return [[a, b]];
+  // If first segment is much closer to b than a (legacy reversed order), reverse list
+  const first = L[0], last = L[L.length - 1];
+  const dStartFirst = Math.min(dist(a[0], a[1], first[0][0], first[0][1]), dist(a[0], a[1], first[first.length - 1][0], first[first.length - 1][1]));
+  const dStartLast = Math.min(dist(a[0], a[1], last[0][0], last[0][1]), dist(a[0], a[1], last[last.length - 1][0], last[last.length - 1][1]));
+  const seq = dStartLast < dStartFirst ? L.slice().reverse() : L;
+  const out = []; let cur = a;
+  for (const l of seq) {
+    const o = dist(cur[0], cur[1], l[l.length - 1][0], l[l.length - 1][1]) < dist(cur[0], cur[1], l[0][0], l[0][1]) ? l.slice().reverse() : l;
+    if (dist(cur[0], cur[1], o[0][0], o[0][1]) > .01) out.push([cur, o[0]]);
+    out.push(o); cur = o[o.length - 1];
+  }
+  if (dist(cur[0], cur[1], b[0], b[1]) > .01) out.push([cur, b]);
+  return out;
 }
+
+function elevText(e) {
+  const r = f => Math.round(f / 10) * 10;
+  if (r(e.up) < 20 && r(e.down) < 20) return `<b>Elevation:</b> ${r(e.hi) < 10 ? 'at sea level the whole way' : `level, about ${feetText(e.start)}`}.`;
+  return `<b>Elevation:</b> ${feetText(e.start)} → ${feetText(e.end)} · Climb ${feetText(e.up)}, descent ${feetText(e.down)}${r(e.hi) > Math.max(r(e.start), r(e.end)) + 10 ? `, high ${feetText(e.hi)}` : ''}.`;
+}
+
+// Render the multi-route travel card and wire selection
+let tripClickBound = false;
+function bindTripMapClick() {
+  if (tripClickBound || !map || !map.c) return;
+  tripClickBound = true;
+  let down = null;
+  map.c.addEventListener('pointerdown', e => { if (!e.button) down = [e.clientX, e.clientY]; });
+  map.c.addEventListener('pointerup', e => {
+    if (!down || !map.trip || !map.trip.routes || map.trip.routes.length < 2 || map.mode) { down = null; return; }
+    const moved = Math.abs(e.clientX - down[0]) + Math.abs(e.clientY - down[1]);
+    down = null;
+    if (moved > 4) return;
+    const rect = map.c.getBoundingClientRect(), px = e.clientX - rect.left, py = e.clientY - rect.top;
+    let bestIdx = -1, bestD = 12;
+    map.trip.routes.forEach((r, idx) => {
+      if (idx === map.trip.sel) return;
+      for (const l of r.lines) for (let i = 1; i < l.length; i++) {
+        const p0 = map.toScreen(l[i - 1][0], l[i - 1][1]), p1 = map.toScreen(l[i][0], l[i][1]);
+        const d = segDist(px, py, p0[0], p0[1], p1[0], p1[1]);
+        if (d < bestD) { bestD = d; bestIdx = idx; }
+      }
+    });
+    if (bestIdx >= 0) selectTripRoute(bestIdx);
+  });
+}
+
+function selectTripRoute(idx) {
+  if (!map.trip || !map.trip.routes || !map.trip.routes[idx]) return;
+  map.trip.sel = idx;
+  map.trip.lines = map.trip.routes[idx].lines;
+  map.dirty = true;
+  renderTripCard();
+}
+
+function renderTripCard() {
+  const M = map.trip; if (!M) return;
+  const h = $('#hint'), a = M.a, b = M.b, routes = M.routes || [];
+  if (!routes.length) {
+    const straight = dist(a[0], a[1], b[0], b[1]);
+    h.innerHTML = `<span class="trip"><b>${esc(a[2] || 'Start')} to ${esc(b[2] || 'end')}</b><br>${milesText(straight)} in a straight line. There is no way there by land or by a known ship route.<br>${elevText(elevChange(world.T, [[a, b]], a, b))}</span><button class="btn small">Done</button>`;
+    h.hidden = false; $('button', h).onclick = endPick;
+    return;
+  }
+  const sel = routes[M.sel] || routes[0];
+  const bits = ['road', 'wild', 'sea'].filter(k => sel[k] >= .1).map(k => `${milesText(sel[k])} ${{ road: 'by road', wild: 'cross country', sea: 'by ship' }[k]}`);
+  const optsHtml = routes.map((r, i) => {
+    const tagsHtml = r.tags.length
+      ? `<span class="route-tags">${r.tags.map(t => `<span class="rtag ${t.tone}">${esc(t.text)}</span>`).join('')}</span>`
+      : '';
+    const climbStr = Math.round(r.elev.up / 10) * 10 >= 20 ? ` · ↑ ${feetText(r.elev.up)} ↓ ${feetText(r.elev.down)}` : ' · Level';
+    return `<button type="button" class="route-opt" data-ri="${i}" aria-pressed="${i === M.sel}">
+      <span class="route-top"><b>${esc(r.label)}</b><span class="route-stat"><b>${timeText(r.days)}</b> · ${milesText(r.miles)}</span></span>
+      <span class="route-sub">Riding: ${timeText(r.ride)}${climbStr}</span>
+      ${tagsHtml}
+    </button>`;
+  }).join('');
+  h.innerHTML = `<div class="trip-wrap">
+    <div class="trip-head">
+      <div><b>${esc(a[2] || 'Start')} to ${esc(b[2] || 'end')}</b> <span class="trip-straight">(${milesText(sel.straight)} straight)</span></div>
+      <button type="button" class="btn small" data-done>Done</button>
+    </div>
+    <div class="trip-routes">${optsHtml}</div>
+    <div class="trip-foot">${bits.length > 1 || sel.road || sel.sea ? `<span><b>Route:</b> ${bits.join(', ')}.</span> ` : ''}${elevText(sel.elev)}</div>
+  </div>`;
+  h.hidden = false;
+  $('[data-done]', h).onclick = endPick;
+  $$('.route-opt', h).forEach(btn => { btn.onclick = () => selectTripRoute(+btn.dataset.ri); });
+}
+
+function measureFrom(x, y, name) {
+  bindTripMapClick();
+  const snap = (x, y) => { const h = map.hitAt(map.toScreen(x, y)), p = h && h.poi && !h.shop && !h.mark && !h.home && h.poi; return p ? [p.x, p.y, p.name] : [x, y, '']; }, a = name ? [x, y, name] : [x, y, ''];
+  closeInfo(); pickSpot('', (x1, y1) => {
+    measureLive(a, null);
+    if (!okSpot(x1, y1)) return false;
+    const b = snap(x1, y1), routes = findRoutes(world, a, b);
+    // after the picking mode has ended, leave the route on the map until it is dismissed
+    setTimeout(() => {
+      map.trip = { a, b, routes, sel: 0, lines: routes.length ? routes[0].lines : [[a, b]] };
+      map.dirty = true;
+      renderTripCard();
+    });
+  });
+  map.trip = { a }; map.dirty = true; measureLive(a, null);
+}
+
+// while picking the end, the hint follows the pointer with the straight-line distance and elevation change
+function measureLive(a, m) {
+  const h = $('#hint'), key = m ? m[0].toFixed(3) + ',' + m[1].toFixed(3) : '';
+  if (h.dataset.live === key && $('span.trip', h)) return; h.dataset.live = key;
+  let t = `Measuring from ${esc(a[2] || 'here')}: click where the journey ends`;
+  if (m && dist(a[0], a[1], m[0], m[1]) > .002) t += `<br><span class="trip">${milesText(dist(a[0], a[1], m[0], m[1]))} in a straight line. ${elevText(elevChange(world.T, [[a, m]], a, m))}</span>`;
+  h.innerHTML = `<span>${t}</span> <button class="btn small">Cancel</button>`; $('button', h).onclick = endPick;
+}
+
 function drawMeasure(v, g) {
-  const M = v.trip; if (!M) return; const lines = M.lines || (v.mouse ? [[M.a, v.toWorld(v.mouse[0], v.mouse[1])]] : []);
+  const M = v.trip; if (!M) return;
+  if (!M.b && v.mode && M.a) measureLive(M.a, v.mouse ? v.toWorld(v.mouse[0], v.mouse[1]) : null);
   g.save(); g.lineCap = g.lineJoin = 'round';
-  for (const [c, w, d] of [[INK.paper, 8, []], [INK.mark || INK.ink, 3.4, [9, 8]]]) { g.strokeStyle = c; g.lineWidth = w; g.setLineDash(d); for (const l of lines) { g.beginPath(); l.forEach((q, i) => { const p = v.toScreen(q[0], q[1]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); g.stroke(); } }
-  g.setLineDash([]); for (const q of [M.a, M.b]) if (q) { const p = v.toScreen(q[0], q[1]); g.beginPath(); g.arc(p[0], p[1], 6, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = 3; g.strokeStyle = INK.ink; g.stroke(); } g.restore();
+
+  const strokeLines = (lines, color, width, dash, alpha = 1) => {
+    g.globalAlpha = alpha; g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash);
+    for (const l of lines) {
+      g.beginPath();
+      l.forEach((q, i) => { const p = v.toScreen(q[0], q[1]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); });
+      g.stroke();
+    }
+  };
+
+  if (M.routes && M.routes.length) {
+    // 1. Draw unselected alternate routes faintly underneath
+    M.routes.forEach((r, idx) => {
+      if (idx === M.sel) return;
+      strokeLines(r.lines, INK.paper, 5.5, [], .65);
+      strokeLines(r.lines, INK.ink, 2.2, [5, 6], .42);
+    });
+    // 2. Draw selected route prominently on top (solid for road, dashed for wild, dotted for sea)
+    const active = M.routes[M.sel] || M.routes[0];
+    strokeLines(active.lines, INK.paper, 8.5, [], 1);
+    for (const s of active.segs) {
+      const dash = s.k === 'road' ? [] : s.k === 'sea' ? [3, 6] : [10, 7];
+      strokeLines([s.pts], INK.mark || INK.ink, 3.6, dash, 1);
+    }
+  } else {
+    const lines = M.lines || (v.mouse ? [[M.a, v.toWorld(v.mouse[0], v.mouse[1])]] : []);
+    strokeLines(lines, INK.paper, 8, [], 1);
+    strokeLines(lines, INK.mark || INK.ink, 3.4, [9, 8], 1);
+  }
+
+  g.globalAlpha = 1; g.setLineDash([]);
+  for (const q of [M.a, M.b]) if (q) {
+    const p = v.toScreen(q[0], q[1]);
+    g.beginPath(); g.arc(p[0], p[1], 6, 0, 7); g.fillStyle = INK.paper; g.fill();
+    g.lineWidth = 3; g.strokeStyle = INK.ink; g.stroke();
+  }
+  g.restore();
 }
 
 // ----- the storyteller's own notes, pinned to the map -----

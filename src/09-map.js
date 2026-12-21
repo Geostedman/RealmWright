@@ -29,6 +29,185 @@ function woodsOf(T) {
 }
 const woodAt = (T, x, y) => { const v = sampleGrid(woodsOf(T), x, y); return v < .06 || v > .97 ? v : v + .3 * T.detail(x / 5.3 + 40, y / 5.3) + .15 * T.detail(x / 1.9, y / 1.9 + 40) + .06 * T.detail(x / .5, y / .5); };
 
+// Elevation field shared by contour lines and elevation queries:
+// whole-map continuous topography that slopes smoothly down to sea level at coasts/lakes,
+// carves drainage valleys along rivers (so contours V upstream), and rises into sweeping
+// macro-scale mountain massifs with main divides, radiating ribs, and eroded ravines.
+function mtnDepthOf(T) {
+  if (T.mtnDepth) return T.mtnDepth;
+  const N = GW * GH, d = new Int16Array(N).fill(-1), q = new Int32Array(N); let a = 0, b = 0;
+  for (let i = 0; i < N; i++) if (T.relief[i] !== 2) { d[i] = 0; q[b++] = i; }
+  while (a < b) {
+    const i = q[a++], x = i % GW, nd = d[i] + 1;
+    for (const j of [x ? i - 1 : -1, x < GW - 1 ? i + 1 : -1, i - GW, i + GW]) if (j >= 0 && j < N && d[j] < 0) { d[j] = nd; q[b++] = j; }
+  }
+  const f = new Float32Array(N);
+  for (let i = 0; i < N; i++) f[i] = d[i] * .095;
+  return T.mtnDepth = blur(blur(f, GW, GH, 2), GW, GH, 2);
+}
+// How big a symbolic mountain icon is drawn when zoomed out: small on the edge of a range,
+// grand deep inside a thick range, with its own variation so neighbours along a spine differ.
+function peakBig(T, x, y, p) {
+  const core = smooth(0, .95, sampleGrid(mtnDepthOf(T), x, y));
+  const rug = clamp((sampleGrid(T.rel, x, y) - 1) / 1.2, 0, 1);
+  const mass = .62 * core + .38 * rug;
+  let vary = .74 + .52 * p;
+  if (p > .88) vary += .55 * (p - .88) / .12 * (.35 + .65 * core);   // a few standout summits, mostly in the heart of a range
+  return clamp((.56 + 1.42 * mass) * vary, .45, 2.5);
+}
+// Cached whole-map macro elevation grid (GW x GH, 4 miles/cell): sea-level coastal ramp,
+// hills, broad mountain massifs, and drainage valleys carved along rivers.
+function elevGridOf(T) {
+  if (T.elevGrid) return T.elevGrid;
+  const N = GW * GH;
+  // 1. Distance in cells from any ocean or lake, for a smooth coastal slope down to 0
+  const dw = new Int16Array(N).fill(-1), q = new Int32Array(N); let a = 0, b = 0;
+  for (let i = 0; i < N; i++) if (T.water[i]) { dw[i] = 0; q[b++] = i; }
+  while (a < b) {
+    const i = q[a++], x = i % GW, nd = dw[i] + 1;
+    for (const j of [x ? i - 1 : -1, x < GW - 1 ? i + 1 : -1, i - GW, i + GW]) if (j >= 0 && j < N && dw[j] < 0) { dw[j] = nd; q[b++] = j; }
+  }
+  const coastF = new Float32Array(N);
+  for (let i = 0; i < N; i++) coastF[i] = dw[i] < 0 ? 1 : smooth(0, 3.2, dw[i]);
+  const coast = blur(coastF, GW, GH, 1);
+
+  // 2. Broad, smooth mountain massif dome so thick ranges climb steadily across 20-50 miles
+  const mtnMass = blur(blur(mtnDepthOf(T), GW, GH, 4), GW, GH, 4);
+  const raw = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (T.water[i]) { raw[i] = 0; continue; }
+    const h = Math.max(0, T.h[i]), rel = Math.max(0, T.rel[i]);
+    const hillUp = smooth(.45, 1.0, rel) * .30;
+    const mtnUp = Math.max(0, rel - .82) * .68 + mtnMass[i] * 1.25;
+    raw[i] = (h * .55 + rel * .20 + hillUp + mtnUp) * coast[i];
+  }
+  let base = blur(raw, GW, GH, 1);
+
+  // 3. Macro river valley carving: 2-pass chamfer distance from drawn rivers so valley walls slope down to rivers
+  const dRiv = new Float32Array(N).fill(99), rStr = new Float32Array(N);
+  for (const R of T.rivers) {
+    const st = clamp(.35 + .22 * Math.log1p(R.size), .35, 1.0);
+    for (let k = 0; k < R.x.length; k++) {
+      const gx = clamp(Math.floor(R.x[k] / CELL), 0, GW - 1), gy = clamp(Math.floor(R.y[k] / CELL), 0, GH - 1);
+      const idx = gy * GW + gx;
+      dRiv[idx] = 0; if (st > rStr[idx]) rStr[idx] = st;
+    }
+    if (R.cells) for (const idx of R.cells) { dRiv[idx] = 0; if (st > rStr[idx]) rStr[idx] = st; }
+  }
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+    const i = y * GW + x; let d = dRiv[i], s = rStr[i];
+    if (x > 0 && dRiv[i - 1] + 1 < d) { d = dRiv[i - 1] + 1; s = rStr[i - 1]; }
+    if (y > 0 && dRiv[i - GW] + 1 < d) { d = dRiv[i - GW] + 1; s = rStr[i - GW]; }
+    if (x > 0 && y > 0 && dRiv[i - GW - 1] + 1.414 < d) { d = dRiv[i - GW - 1] + 1.414; s = rStr[i - GW - 1]; }
+    if (x < GW - 1 && y > 0 && dRiv[i - GW + 1] + 1.414 < d) { d = dRiv[i - GW + 1] + 1.414; s = rStr[i - GW + 1]; }
+    dRiv[i] = d; rStr[i] = s;
+  }
+  for (let y = GH - 1; y >= 0; y--) for (let x = GW - 1; x >= 0; x--) {
+    const i = y * GW + x; let d = dRiv[i], s = rStr[i];
+    if (x < GW - 1 && dRiv[i + 1] + 1 < d) { d = dRiv[i + 1] + 1; s = rStr[i + 1]; }
+    if (y < GH - 1 && dRiv[i + GW] + 1 < d) { d = dRiv[i + GW] + 1; s = rStr[i + GW]; }
+    if (x < GW - 1 && y < GH - 1 && dRiv[i + GW + 1] + 1.414 < d) { d = dRiv[i + GW + 1] + 1.414; s = rStr[i + GW + 1]; }
+    if (x > 0 && y < GH - 1 && dRiv[i + GW - 1] + 1.414 < d) { d = dRiv[i + GW - 1] + 1.414; s = rStr[i + GW - 1]; }
+    dRiv[i] = d; rStr[i] = s;
+  }
+  // Carve smooth V-shaped valleys around rivers + subtle headwater creek depressions from T.flow
+  for (let i = 0; i < N; i++) {
+    if (T.water[i]) { base[i] = 0; continue; }
+    let carve = 0;
+    const d = dRiv[i];
+    if (d < 8) {
+      const s = rStr[i], vw = lerp(2.8, 6.8, s), u = clamp(d / vw, 0, 1);
+      carve = lerp(.24, .48, s) * (1 - u) * (1 - u);
+    }
+    const fl = T.flow[i];
+    if (fl > 25) carve = Math.max(carve, clamp((Math.log(fl) - 3.2) * .045, 0, .18));
+    base[i] *= (1 - carve);
+  }
+  // Keep river thalwegs monotonically non-increasing downstream so rivers never run uphill
+  for (const R of T.rivers) {
+    if (!R.cells || R.cells.length < 2) continue;
+    let hi = base[R.cells[0]];
+    for (let k = 1; k < R.cells.length; k++) {
+      const c = R.cells[k];
+      if (T.water[c]) { base[c] = 0; hi = 0; continue; }
+      if (base[c] > hi) base[c] = hi; else hi = base[c];
+    }
+  }
+  base = blur(base, GW, GH, 1);
+  for (let i = 0; i < N; i++) if (T.water[i]) base[i] = 0;
+  return T.elevGrid = base;
+}
+// Exact sub-cell spatial buckets of river segments (pad = 5.5 mi > 5.0 mi trough radius -> zero seams)
+const RIV_BS = 20, RIV_PAD = 4.0, RIV_TROUGH = 3.4;
+function riverBucketsOf(T) {
+  if (T.rivBkt) return T.rivBkt;
+  const bw = Math.ceil(WW / RIV_BS), map = new Map();
+  T.rivers.forEach((R, ri) => {
+    for (let k = 1; k < R.x.length; k++) {
+      const x0 = Math.floor((Math.min(R.x[k - 1], R.x[k]) - RIV_PAD) / RIV_BS);
+      const x1 = Math.floor((Math.max(R.x[k - 1], R.x[k]) + RIV_PAD) / RIV_BS);
+      const y0 = Math.floor((Math.min(R.y[k - 1], R.y[k]) - RIV_PAD) / RIV_BS);
+      const y1 = Math.floor((Math.max(R.y[k - 1], R.y[k]) + RIV_PAD) / RIV_BS);
+      for (let by = y0; by <= y1; by++) for (let bx = x0; bx <= x1; bx++) {
+        const key = by * bw + bx; let b = map.get(key);
+        if (!b) map.set(key, b = []);
+        b.push(ri, k);
+      }
+    }
+  });
+  return T.rivBkt = { bw, map };
+}
+function elevAt(T, wx, wy) {
+  const v0 = sampleGrid(elevGridOf(T), wx, wy);
+  if (v0 <= 1e-4) return 0;
+  const rel = Math.max(0, sampleGrid(T.rel, wx, wy));
+  const mtn = smooth(.42, 1.30, rel), hiMtn = smooth(.82, 1.60, rel);
+  const coastFade = smooth(0, .06, v0);
+  // Multi-scale domain warp bends divides, ribs, and ravines into sweeping alpine curves
+  const jx = wx + 6.2 * T.wob(wx / 24, wy / 24) + 1.9 * T.detail(wx / 8.5, wy / 8.5) + .55 * T.wob2(wx / 3.6, wy / 3.6);
+  const jy = wy + 6.2 * T.wob2(wx / 24, wy / 24) + 1.9 * T.detail(wx / 8.5 + 19, wy / 8.5 - 11) + .55 * T.wob(wx / 3.6 - 13, wy / 3.6 + 29);
+  let v = v0;
+  if (mtn > .005) {
+    // 1. Macro main divides & grand summits (~28 mi wavelength -> a few major alpine massifs per range)
+    if (hiMtn > .005) {
+      const nM = T.detail(jx / 28 + 3.1, jy / 28 - 7.4);
+      v += hiMtn * .52 * (1 - Math.sqrt(nM * nM + .03)) * coastFade;
+    }
+    // 2. Radiating flank ribs & glacial valleys (~11 mi) + eroded ravines (~4.8 mi) + fine rocky gullies (~2.1 mi)
+    // Kept sub-critical on slopes so contours sweep in long parallel bands, bow out on ribs, and V uphill into ravines
+    const nR = T.wob(jx / 11 - 11.2, jy / 11 + 5.7);
+    const nG = T.detail(jx / 4.8 + 23, jy / 4.8 - 17);
+    const nC = T.wob2(jx / 2.1 - 7.3, jy / 2.1 + 13.9);
+    const rib = (.56 - Math.sqrt(nR * nR + .028)) * .21;
+    const gully = (Math.sqrt(nG * nG + .022) - .56) * .082;
+    const crag = (Math.sqrt(nC * nC + .035) - .55) * .026;
+    v += mtn * (rib + gully + crag) * Math.min(1, v0 * 1.4) * coastFade;
+  }
+  // Gentle broad undulation on plains/lowlands + subtle micro character
+  const nF = T.wob2(wx / 3.4, wy / 3.4);
+  v += (.004 + .007 * mtn) * nF * Math.min(1, v0 * 2.5) * coastFade;
+  if (v <= 0) return 0;
+  // Smooth sub-cell river V-trough so contours bend & V cleanly upstream right on drawn rivers
+  const { bw, map } = riverBucketsOf(T);
+  const b = map.get(Math.floor(wy / RIV_BS) * bw + Math.floor(wx / RIV_BS));
+  if (b) {
+    let best = RIV_TROUGH, bestS = 0;
+    for (let j = 0; j < b.length; j += 2) {
+      const R = T.rivers[b[j]], k = b[j + 1];
+      const d = segDist(wx, wy, R.x[k - 1], R.y[k - 1], R.x[k], R.y[k]) - R.w[k] * .5;
+      if (d < best) { best = d; bestS = R.size; }
+    }
+    if (best < RIV_TROUGH) {
+      const dPos = Math.max(0, best);
+      const u = clamp((Math.sqrt(dPos * dPos + .36) - .6) / (RIV_TROUGH - .6), 0, 1);
+      const rwNorm = clamp(Math.log1p(bestS) / 3.2, 0, 1);
+      const t = (1 - u) * (1 - u);
+      v *= 1 - (.08 + .06 * rwNorm) * t;
+    }
+  }
+  return Math.max(0, v);
+}
+
 // Plants keep their place while you zoom. Each step in may halve the spacing: every old plant stays
 // and new ones fill the gaps. Where the step is held instead, the plants simply grow.
 const PLANT_STEP = [0, 1, 2, 3, 3, 4, 5, 5, 6, 7, 8, 9, 10, 10, 11, 11], PLANT_PX = 11.5, plantStep = z => PLANT_STEP[clamp(z, 0, 15)];
@@ -44,7 +223,7 @@ function plantIn(seed, step, i, j) {               // the one plant in this squa
   return null;
 }
 
-function renderTile(world, z, tx, ty, dpr) {
+function renderTile(world, z, tx, ty, dpr, mode3d) {
   const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr);
   const g = c.getContext('2d'), s = S0 * 2 ** z, T = world.T, ox = tx * TILE / s, oy = ty * TILE / s, span = TILE / s;
   g.scale(dpr, dpr); g.fillStyle = INK.paper; g.fillRect(0, 0, TILE, TILE); g.lineCap = g.lineJoin = 'round';
@@ -77,12 +256,32 @@ function renderTile(world, z, tx, ty, dpr) {
     if (s > 60) for (const q of world.towns) { const m = TOWN_KINDS[q.kind].r * 1.4; if (q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const o = getCity(world, q).outline; if (!o) continue; g.beginPath(); o.forEach((p, i) => i ? g.lineTo(X(q.x + p[0]), Y(q.y + p[1])) : g.moveTo(X(q.x + p[0]), Y(q.y + p[1]))); g.closePath(); g.fillStyle = INK.street || INK.paper; g.fill(); }
   }
 
-  // --- contour lines take over from mountain drawings when very close
-  if (s > 45 && anyL) {
-    const E = new Float32Array(n * n); let hi = 0;
-    for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) { const wx = ox + (i - M) * Q / s, wy = oy + (j - M) * Q / s; const b = sampleGrid(T.rel, wx, wy); let v = b; if (b > .3) v += (.16 * T.detail(wx / 3.1, wy / 3.1) + .08 * T.detail(wx / 1.4, wy / 1.4) + .035 * T.detail(wx / .6, wy / .6)) * Math.min(1, b); E[j * n + i] = F[j * n + i] < .002 ? 0 : v; if (v > hi) hi = v; }
-    g.strokeStyle = INK.ink; const a = smooth(45, 90, s) * .42, step = s > 400 ? .035 : .07;
-    for (let l = .5, k = 0; l < hi; l += step, k++) { g.globalAlpha = a * (k % 5 ? .6 : 1); g.lineWidth = k % 5 ? .7 : 1.3; g.stroke(linesOf(E, l)); } g.globalAlpha = 1;
+  // --- whole-map topographic contour lines: take over early from symbolic mountain icons,
+  // with smooth octave fade-in of intermediate intervals as you zoom deeper
+  if (!mode3d && s > 5.5 && anyL) {
+    const E = new Float32Array(n * n);
+    let lo = 1e9, hi = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const idx = j * n + i, v = F[idx] <= 0 ? 0 : elevAt(T, ox + (i - M) * Q / s, oy + (j - M) * Q / s);
+      E[idx] = v; if (v < lo) lo = v; if (v > hi) hi = v;
+    }
+    g.strokeStyle = INK.ink;
+    const a = smooth(5.5, 6.8, s) * .48;
+    const u = clamp(Math.log2(s / 6), 0, 5), oct = Math.floor(u), sub = smooth(.15, .85, u - oct);
+    const step = .05 / 2 ** oct;                 // half-step: 250ft at s=6 -> 125ft at s=12 -> 62.5ft at s=24 -> 31ft at s=48 -> 15.5ft at s=96
+    const k0 = Math.max(1, Math.floor(lo / step));
+    for (let k = k0, l = k * step; l < hi; k++, l += step) {
+      if (k & 1) {
+        if (sub < .02) continue;
+        g.globalAlpha = a * .52 * sub; g.lineWidth = .65;
+      } else if ((k & 7) === 0) {
+        g.globalAlpha = a; g.lineWidth = 1.25;
+      } else {
+        g.globalAlpha = a * .58; g.lineWidth = .7;
+      }
+      g.stroke(linesOf(E, l));
+    }
+    g.globalAlpha = 1;
   }
 
   const seg = (R, pad, fn) => {                  // visit runs of a polyline that touch this tile
@@ -156,11 +355,11 @@ function renderTile(world, z, tx, ty, dpr) {
   const fuzzy = (x, y, h) => cellAt(x + ((h & 255) / 255 - .5) * 7, y + (((h >> 8) & 255) / 255 - .5) * 7);
   const land = (x, y, m) => shoreAt(T, x, y, 6 / s) > (m || .002);
   const bankW = s < .9 ? .12 : s < 3 ? .06 : 0;
-  if (s < 70) {
-    const fade = 1 - smooth(48, 70, s), mg = Math.max(26, 3.2 * s), msalt = s > 26 / 3.2 ? T.seed + 50 : tseed + 50;
+  if (!mode3d && s < 6.5) {
+    const fade = 1 - smooth(5.2, 6.5, s), mg = Math.max(26, 3.2 * s), msalt = s > 26 / 3.2 ? T.seed + 50 : tseed + 50;
     // far out, painted heights are drawn smaller and closer together, so that a short stroke still shows
     const mine = i => s < 1 && T.paint && T.paint[i] > 23, few = k => { const q = k * .5; if (s < 1 && T.paint) scatter(q, q * 2.2, tseed + 55, (x, y, p, h) => { const i = cellAt(x, y), r = T.relief[i]; if (!mine(i) || !r || !land(x, y, .006) || r === 1 && p > .7) return; list.push([y, r === 2 ? 'peak' : 'hill', h & 3, r === 2 ? k * (.85 + p * .3) : k * .62, x, fade]); }); }; few(mg);
-    scatter(mg, mg * 2.2, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || mine(i) || !land(x, y, .006)) return; const big = clamp(.75 + (T.rel[i] - 1) * .9, .75, 1.7) * (.9 + p * .3); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
+    scatter(mg, mg * 4.4, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || mine(i) || !land(x, y, .006)) return; const big = peakBig(T, x, y, p); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
     const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || mine(i) || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
   const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * 1.4 / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
@@ -171,8 +370,8 @@ function renderTile(world, z, tx, ty, dpr) {
     if (wood > .53) {
       if (!isWood(b)) b = isWood(T.biome[c]) ? T.biome[c] : T.temp[c] < .44 ? B.TAIGA : B.FOREST; const trees = (TREE_GLYPHS[theme] || {})[b];
       if (p < (b === B.JUNGLE ? .95 : .86) * (r ? .75 : 1)) k = trees ? trees[v % trees.length] : b === B.TAIGA ? 'conifer' : b === B.JUNGLE ? (v % 5 < 2 ? 'palm' : 'leafy') : v % 6 ? 'leafy' : 'conifer';
-    } else if (r === 2 && s < 70) continue;
-    else if (b === B.DESERT) { if (p < .09 * roomy) { k = 'dune'; sz *= 1.4; } else if (p < .42) { k = 'sand'; sz *= .8; } else if (p < .44) k = 'cactus'; }
+    } else if (r === 2 && s < 6.5) continue;
+    else if (b === B.DESERT && r !== 2) { if (p < .09 * roomy) { k = 'dune'; sz *= 1.4; } else if (p < .42) { k = 'sand'; sz *= .8; } else if (p < .44) k = 'cactus'; }
     else if (b === B.SWAMP) { if (p < .2 * roomy) k = 'reed'; else if (p < .5) { k = 'marsh'; sz *= .9; } else if (p < .55) k = 'dead'; }
     else if (b === B.SAVANNA) { if (p < .03 * roomy) k = v % 3 ? 'leafy' : 'palm'; else if (p < .2 * roomy) { k = 'tuft'; sz *= .8; } }
     else if (b === B.TUNDRA) { if (p < .06 * roomy) { k = 'tuft'; sz *= .6; } else if (p < .1 * roomy) { k = 'rock'; sz *= .6; } }
@@ -280,11 +479,435 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
   }
 }
 
+// ---------- 3D elevation relief renderer (WebGL heightfield + shader contours & ridgelines + 2D fallback) ----------
+const TILT_DEFAULT = 36, TILT_MAX = 56;
+class Tilt3D {
+  constructor() {
+    this.texC = document.createElement('canvas');
+    this.texG = this.texC.getContext('2d');
+    this.glC = document.createElement('canvas');
+    this.gl = null;
+    this.prog = null;
+    this.cache = null;
+    this.meshCache = null;
+    this.initGL();
+  }
+  initGL() {
+    const gl = this.glC.getContext('webgl', { alpha: false, antialias: true, depth: true, preserveDrawingBuffer: true });
+    if (!gl) return;
+    const hasDeriv = !!gl.getExtension('OES_standard_derivatives');
+    const anisoExt = gl.getExtension('EXT_texture_filter_anisotropic')
+      || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic')
+      || gl.getExtension('MOZ_EXT_texture_filter_anisotropic');
+    this.anisoExt = anisoExt;
+    this.maxAniso = anisoExt ? Math.min(8, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4) : 0;
+
+    const vsSrc = `
+      attribute vec4 a_pos;
+      attribute vec2 a_uv;
+      attribute vec3 a_norm;
+      attribute float a_clim;
+      uniform vec4 u_view;
+      uniform vec2 u_tilt;
+      varying vec2 v_uv;
+      varying vec3 v_norm;
+      varying float v_elev;
+      varying float v_ridge;
+      varying float v_depth;
+      varying float v_clim;
+      void main() {
+        float F = u_view.z;
+        float z = a_pos.z * u_view.w;
+        float depth = max(F * 0.14, F - a_pos.y * u_tilt.x - z * u_tilt.y);
+        float xc = a_pos.x;
+        float yc = a_pos.y * u_tilt.y - z * u_tilt.x;
+        float nearZ = F * 0.12;
+        float farZ = F * 8.0;
+        float a = (farZ + nearZ) / (farZ - nearZ);
+        float b = (-2.0 * farZ * nearZ) / (farZ - nearZ);
+        gl_Position = vec4(xc * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), a * depth + b, depth);
+        v_uv = a_uv;
+        v_norm = a_norm;
+        v_elev = a_pos.z;
+        v_ridge = a_pos.w;
+        v_depth = depth;
+        v_clim = a_clim;
+      }
+    `;
+    const fsSrc = (hasDeriv ? '#extension GL_OES_standard_derivatives : enable\n' : '') + `
+      precision mediump float;
+      uniform sampler2D u_tex;
+      uniform float u_tiltFrac;
+      uniform float u_focal;
+      uniform vec3 u_sea;
+      uniform vec3 u_ink;
+      uniform vec3 u_paper;
+      uniform vec4 u_contour; // x: step, y: subFade, z: elevFadeLo (+10 for line-art themes), w: darkMode
+      uniform vec3 u_stone;   // palette-harmonised mountain stone
+      varying vec2 v_uv;
+      varying vec3 v_norm;
+      varying float v_elev;
+      varying float v_ridge;
+      varying float v_depth;
+      varying float v_clim;
+
+      float contourBand(float v, float stepSz, float wLo, float wHi) {
+        float c = v / stepSz;
+        float d = abs(fract(c - 0.5) - 0.5);
+        #ifdef GL_OES_standard_derivatives
+          float fw = max(fwidth(c), 1e-4);
+          // Anti-aliased ~1px screen-space line, fading smoothly if contours crowd on extreme cliffs
+          float line = 1.0 - smoothstep(wLo, wHi, d / fw);
+          float crowd = smoothstep(0.68, 0.24, fw);
+          return line * crowd;
+        #else
+          return 1.0 - smoothstep(0.03, 0.08, d);
+        #endif
+      }
+
+      void main() {
+        vec4 tex = texture2D(u_tex, clamp(v_uv, 0.001, 0.999));
+        vec3 n = normalize(v_norm);
+        // Warm NW sunlight for classic cartographic hillshading
+        vec3 L = normalize(vec3(-0.62, -0.56, 0.55));
+        float ndl = dot(n, L);
+        float delta = ndl - 0.55;
+        float slope = clamp(1.0 - n.z, 0.0, 1.0);
+        float isDark = u_contour.w;
+        float isColor = u_contour.z > 5.0 ? 0.0 : 1.0;
+        float elevLo = mod(u_contour.z, 5.0);
+        vec3 col = tex.rgb;
+        float lumT = dot(tex.rgb, vec3(0.30, 0.59, 0.11));
+
+        // 0. Palette-matched mountain stone: the 2D map washes mountain ground toward grey rock;
+        // in 3D, elevated ground takes on the theme's own stone tone, keeping the map's painted detail as luminance.
+        float mtn = smoothstep(0.55, 1.45, v_elev) * isColor * u_tiltFrac;
+        if (mtn > 0.003) {
+          float lumS = max(0.08, dot(u_stone, vec3(0.30, 0.59, 0.11)));
+          vec3 stone = u_stone * clamp(lumT / lumS, 0.55, 1.35);
+          col = mix(col, stone, mtn * 0.82);
+        }
+
+        // 1. Directional slope hillshading that keeps the local palette hue (multiply), with a soft lit lift
+        float lit = max(0.0, delta) * u_tiltFrac;
+        float shd = max(0.0, -delta) * u_tiltFrac;
+        col *= 1.0 - shd * (isDark > 0.5 ? 0.42 : 0.40);
+        col = mix(col, u_ink, shd * 0.08);
+        vec3 litCol = isDark > 0.5 ? mix(col * 1.35, u_ink, 0.18) : col * 1.16 + u_paper * 0.05;
+        col = mix(col, litCol, clamp(lit * 1.1, 0.0, 0.6));
+
+        // 2. Snowcaps: the snowline falls as the climate gets colder (north / high latitude) and rises in the warm south
+        float cold = clamp((0.60 - v_clim) / 0.62, 0.0, 1.0);
+        float snowLine = mix(2.75, 0.72, cold * cold * (3.0 - 2.0 * cold) * 0.5 + cold * 0.5);
+        // snow clings to crests and gentler upper slopes, and breaks on very steep cliff faces
+        snowLine += smoothstep(0.30, 0.75, slope) * 0.22;
+        snowLine -= smoothstep(0.3, 0.9, v_ridge) * 0.10;
+        float snow = smoothstep(snowLine - 0.16, snowLine + 0.20, v_elev) * u_tiltFrac * smoothstep(0.35, 0.7, v_elev);
+        if (snow > 0.003) {
+          vec3 snowCol = isDark > 0.5 ? mix(u_ink, vec3(1.0), 0.55) : isColor > 0.5 ? mix(u_paper, vec3(1.0, 0.995, 0.975), 0.62) : mix(u_paper, vec3(1.0), 0.5);
+          snowCol *= 1.0 - shd * 0.30;
+          snowCol = mix(snowCol, u_ink, shd * 0.06);
+          col = mix(col, snowCol, snow * 0.93);
+        }
+
+        // 3. Pixel-sharp topographic contour lines (major + octave-blended minor), kept visible across snow
+        float elevMask = smoothstep(elevLo, elevLo * 2.6, v_elev) * u_tiltFrac;
+        if (elevMask > 0.005) {
+          float stepSz = u_contour.x;
+          float subFade = u_contour.y;
+          float maj = contourBand(v_elev, stepSz * 4.0, 0.72, 1.65);
+          float med = contourBand(v_elev, stepSz * 2.0, 0.52, 1.38);
+          float fin = subFade > 0.02 ? contourBand(v_elev, stepSz, 0.46, 1.28) * subFade : 0.0;
+          float cAlpha = max(maj * 0.46, max(med * 0.25, fin * 0.16)) * elevMask;
+          cAlpha *= (0.72 + 0.42 * smoothstep(0.02, 0.22, slope));
+          cAlpha *= 1.0 - snow * 0.30;
+          col = mix(col, u_ink, clamp(cAlpha, 0.0, 0.56));
+        }
+
+        // 4. Crisp ridgeline highlights in the palette's own light tone (no chalky white wash), hidden under snow
+        float ridgeCore = smoothstep(0.26, 0.76, v_ridge) * smoothstep(0.22, 0.65, v_elev) * u_tiltFrac * (1.0 - snow * 0.85);
+        if (ridgeCore > 0.005) {
+          vec3 crestCol = isDark > 0.5 ? mix(col * 1.3, u_ink, 0.30) : mix(col * 1.22, u_paper, 0.30);
+          float litSide = smoothstep(-0.18, 0.24, delta);
+          float hiStrength = ridgeCore * (0.30 + 0.32 * litSide);
+          col = mix(col, crestCol, clamp(hiStrength, 0.0, 0.62));
+          float leeEdge = ridgeCore * smoothstep(0.06, -0.22, delta) * smoothstep(0.45, 1.15, v_elev);
+          col = mix(col, u_ink, clamp(leeEdge * 0.24, 0.0, 0.28));
+        }
+
+        // Very subtle distance haze near the far horizon
+        float haze = smoothstep(1.45, 3.2, v_depth / u_focal) * 0.13 * u_tiltFrac;
+        col = mix(col, u_sea * 0.35 + vec3(0.65) * tex.rgb, haze);
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      }
+    `;
+    const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { gl.deleteShader(sh); return null; }
+      return sh;
+    };
+    const vs = compile(gl.VERTEX_SHADER, vsSrc), fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return;
+    const p = gl.createProgram();
+    gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return;
+    this.gl = gl;
+    this.prog = p;
+    this.loc = {
+      pos: gl.getAttribLocation(p, 'a_pos'),
+      uv: gl.getAttribLocation(p, 'a_uv'),
+      norm: gl.getAttribLocation(p, 'a_norm'),
+      view: gl.getUniformLocation(p, 'u_view'),
+      tilt: gl.getUniformLocation(p, 'u_tilt'),
+      tiltFrac: gl.getUniformLocation(p, 'u_tiltFrac'),
+      focal: gl.getUniformLocation(p, 'u_focal'),
+      sea: gl.getUniformLocation(p, 'u_sea'),
+      ink: gl.getUniformLocation(p, 'u_ink'),
+      paper: gl.getUniformLocation(p, 'u_paper'),
+      contour: gl.getUniformLocation(p, 'u_contour'),
+      tex: gl.getUniformLocation(p, 'u_tex'),
+      clim: gl.getAttribLocation(p, 'a_clim'),
+      stone: gl.getUniformLocation(p, 'u_stone'),
+    };
+    this.vbo = gl.createBuffer();
+    this.ibo = gl.createBuffer();
+    this.tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    if (this.anisoExt && this.maxAniso > 1) {
+      gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
+    }
+    // High-resolution heightfield grid for crisp sculpted ridges even on small coastal ranges
+    this.NX = 168; this.NY = 112;
+    const idx = new Uint16Array((this.NX - 1) * (this.NY - 1) * 6);
+    let o = 0;
+    for (let j = 0; j < this.NY - 1; j++) {
+      for (let i = 0; i < this.NX - 1; i++) {
+        const a = j * this.NX + i, b = a + 1, c = a + this.NX, d = c + 1;
+        idx[o++] = a; idx[o++] = c; idx[o++] = b;
+        idx[o++] = b; idx[o++] = c; idx[o++] = d;
+      }
+    }
+    this.idxCount = idx.length;
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    this.verts = new Float32Array(this.NX * this.NY * 10); // x,y,elev,ridge, u,v, nx,ny,nz, climate temp
+    this.elevBuf = new Float32Array(this.NX * this.NY);
+  }
+  boundsFor(v, deg) {
+    const rad = deg * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = v.tiltFocal();
+    const unproj = (px, py) => {
+      const sx = px - v.w / 2, sy = py - v.h / 2;
+      const denom = Math.max(F * 0.14, F * ct + sy * st);
+      return [(sx * F * ct) / denom, (sy * F) / denom];
+    };
+    const tl = unproj(-40, -30), tr = unproj(v.w + 40, -30), bl = unproj(-40, v.h + 30), br = unproj(v.w + 40, v.h + 30);
+    const botPad = Math.max(110, v.elevScale() * 3.4 * st / Math.max(0.35, ct));
+    return {
+      uMin: Math.min(tl[0], bl[0]) - 50,
+      uMax: Math.max(tr[0], br[0]) + 50,
+      vMin: Math.min(tl[1], tr[1]) - 50,
+      vMax: Math.max(bl[1], br[1]) + botPad,
+    };
+  }
+  renderSurface(v, b) {
+    const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
+    // Power-of-two texture dimensions enable mipmaps + anisotropic filtering in WebGL1
+    const pow2 = n => { let p = 512; while (p < n && p < 2048) p <<= 1; return p; };
+    const maxTex = this.gl ? Math.min(2048, this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) || 2048) : 1400;
+    const tw = this.gl ? Math.min(maxTex, pow2(uSpan * Math.min(v.dpr, 1.5))) : Math.max(64, Math.min(1400, Math.round(uSpan)));
+    const th = this.gl ? Math.min(maxTex, pow2(vSpan * Math.min(v.dpr, 1.5))) : Math.max(64, Math.min(1400, Math.round(vSpan)));
+    if (this.texC.width !== tw || this.texC.height !== th) { this.texC.width = tw; this.texC.height = th; }
+    const sx = tw / uSpan, sy = th / vSpan;
+    const g = this.texG, s = v.s;
+    g.setTransform(sx, 0, 0, sy, 0, 0);
+    g.fillStyle = INK.sea;
+    g.fillRect(0, 0, uSpan, vSpan);
+    g.imageSmoothingQuality = 'high';
+    const z = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), ts = S0 * 2 ** z, k = s / ts, size = TILE * k;
+    const lx0 = clamp(v.x + b.uMin / s, 0, WW), ly0 = clamp(v.y + b.vMin / s, 0, WH);
+    const lx1 = clamp(v.x + b.uMax / s, 0, WW), ly1 = clamp(v.y + b.vMax / s, 0, WH);
+    const maxTX = Math.floor(WW * ts / TILE), maxTY = Math.floor(WH * ts / TILE);
+    const x0 = clamp(Math.floor(lx0 * ts / TILE), 0, maxTX), y0 = clamp(Math.floor(ly0 * ts / TILE), 0, maxTY);
+    const x1 = clamp(Math.floor(lx1 * ts / TILE), 0, maxTX), y1 = clamp(Math.floor(ly1 * ts / TILE), 0, maxTY);
+    const need = []; v.tick = (v.tick || 0) + 1;
+    const toTex = (wx, wy) => [(wx - v.x) * s - b.uMin, (wy - v.y) * s - b.vMin];
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const key = '3d/' + z + '/' + x + '/' + y, t = v.tiles.get(key), a = toTex(x * TILE / ts, y * TILE / ts);
+      const px = a[0], py = a[1], qx = a[0] + size, qy = a[1] + size;
+      if (!t || t.ver !== v.ver) need.push([dist(a[0] + size / 2, a[1] + size / 2, -b.uMin, -b.vMin), x, y, key]);
+      if (t) { t.used = v.tick; g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
+      let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = v.tiles.get('3d/' + (z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = v.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
+      for (let j = 0; j < 4; j++) { const p = v.tiles.get('3d/' + (z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = v.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
+    }
+    need.sort((a, b) => a[0] - b[0]); const t0 = performance.now();
+    for (const q of need) { v.tiles.set(q[3], { c: renderTile(v.world, z, q[1], q[2], v.dpr, true), ver: v.ver, used: v.tick, z }); if (performance.now() - t0 > 24) break; }
+    v.pending = need.length > 0;
+    if (v.tiles.size > 260) { const old = [...v.tiles].filter(t => t[1].z > 1 && t[1].used < v.tick).sort((a, b) => a[1].used - b[1].used).slice(0, v.tiles.size - 210); old.forEach(t => v.tiles.delete(t[0])); }
+    // Paper edge frame & faction tint draped directly onto the 3D terrain surface
+    const a0 = toTex(0, 0), a1 = toTex(WW, WH);
+    if (a0[0] > 0 || a0[1] > 0 || a1[0] < uSpan || a1[1] < vSpan) {
+      g.fillStyle = INK.sea;
+      if (a0[1] > 0) g.fillRect(0, 0, uSpan, a0[1]);
+      if (a1[1] < vSpan) g.fillRect(0, a1[1], uSpan, vSpan - a1[1]);
+      if (a0[0] > 0) g.fillRect(0, 0, a0[0], vSpan);
+      if (a1[0] < uSpan) g.fillRect(a1[0], 0, uSpan - a1[0], vSpan);
+      g.strokeStyle = INK.ink; g.lineJoin = 'miter';
+      g.lineWidth = 3; g.strokeRect(a0[0] - 5, a0[1] - 5, a1[0] - a0[0] + 10, a1[1] - a0[1] + 10);
+      g.lineWidth = 1; g.strokeRect(a0[0], a0[1], a1[0] - a0[0], a1[1] - a0[1]);
+      g.lineJoin = 'round';
+    }
+    drawTint({ world: v.world, s, show: v.show, toScreen: toTex }, g);
+  }
+  buildMesh(v, b) {
+    const NX = this.NX, NY = this.NY, T = v.world.T, s = v.s, hScale = v.elevScale();
+    const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
+    const du = uSpan / (NX - 1), dv = vSpan / (NY - 1);
+    const E = this.elevBuf, V = this.verts;
+    for (let j = 0; j < NY; j++) {
+      const py = b.vMin + j * dv, wy = v.y + py / s;
+      const inY = wy >= 0 && wy <= WH;
+      for (let i = 0; i < NX; i++) {
+        const px = b.uMin + i * du, wx = v.x + px / s;
+        E[j * NX + i] = (inY && wx >= 0 && wx <= WW) ? elevAt(T, wx, wy) : 0;
+      }
+    }
+    // Compute smooth vertex normals + 4-axis directional ridgeline curvature
+    let o = 0;
+    const inv2du = 1 / (2 * du), inv2dv = 1 / (2 * dv);
+    const cellMi = Math.max(.4, ((du + dv) * .5) / s);
+    // Scale ridge sensitivity gracefully with world-space grid spacing so crests read cleanly at all zooms
+    const ridgeRef = clamp(.012 + .0045 * Math.sqrt(cellMi), .016, .085);
+    for (let j = 0; j < NY; j++) {
+      const py = b.vMin + j * dv, tv = j / (NY - 1);
+      const jm = j > 0 ? j - 1 : 0, jp = j < NY - 1 ? j + 1 : NY - 1;
+      for (let i = 0; i < NX; i++) {
+        const px = b.uMin + i * du, tu = i / (NX - 1);
+        const im = i > 0 ? i - 1 : 0, ip = i < NX - 1 ? i + 1 : NX - 1;
+        const e = E[j * NX + i];
+        const eL = E[j * NX + im], eR = E[j * NX + ip], eU = E[jm * NX + i], eD = E[jp * NX + i];
+        const eUL = E[jm * NX + im], eUR = E[jm * NX + ip], eDL = E[jp * NX + im], eDR = E[jp * NX + ip];
+        const dzdu = (eR - eL) * hScale * inv2du * (i === 0 || i === NX - 1 ? 2 : 1);
+        const dzdv = (eD - eU) * hScale * inv2dv * (j === 0 || j === NY - 1 ? 2 : 1);
+        const nx = -dzdu, ny = -dzdv, nz = 1;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        // Max 1D directional convexity detects sharp mountain divides & radiating flank ribs
+        let ridge = 0;
+        if (e > .18) {
+          const c1 = e - .5 * (eL + eR), c2 = e - .5 * (eU + eD);
+          const c3 = (e - .5 * (eUL + eDR)) * .88, c4 = (e - .5 * (eUR + eDL)) * .88;
+          const curv = Math.max(0, c1, c2, c3, c4);
+          ridge = clamp(curv / (ridgeRef + .05 * e), 0, 1);
+        }
+        V[o++] = px; V[o++] = py; V[o++] = e; V[o++] = ridge;
+        V[o++] = tu; V[o++] = tv;
+        const wyv = v.y + py / s, wxv = v.x + px / s;
+        V[o++] = T.temp ? sampleGrid(T.temp, clamp(wxv, 0, WW), clamp(wyv, 0, WH)) : 1 - clamp(wyv / WH, 0, 1);
+        V[o++] = nx / nl; V[o++] = ny / nl; V[o++] = nz / nl;
+      }
+    }
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, V, gl.DYNAMIC_DRAW);
+  }
+  render(v) {
+    const reqB = this.boundsFor(v, v.tilt);
+    const needDeg = Math.max(v.tilt, v.tiltTo || 0, v._tilting ? TILT_MAX : 40);
+    const c = this.cache, mc = this.meshCache;
+    const sameGeo = mc && mc.world === v.world && mc.ver === v.ver
+      && Math.abs(mc.x - v.x) < 1e-6 && Math.abs(mc.y - v.y) < 1e-6 && Math.abs(mc.s - v.s) < 1e-6
+      && mc.b.uMin <= reqB.uMin && mc.b.uMax >= reqB.uMax && mc.b.vMin <= reqB.vMin && mc.b.vMax >= reqB.vMax;
+    const b = sameGeo ? mc.b : this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX));
+    if (this.gl && !sameGeo) {
+      this.buildMesh(v, b);
+      this.meshCache = { world: v.world, ver: v.ver, x: v.x, y: v.y, s: v.s, b };
+    }
+    const reuseTex = sameGeo && c && c.ink === INK && c.tint === v.show.tint && !c.pending && c.b === b;
+    if (!reuseTex) {
+      this.renderSurface(v, b);
+      if (this.gl) {
+        const gl = this.gl;
+        gl.bindTexture(gl.TEXTURE_2D, this.tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.texC);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      }
+      this.cache = { ink: INK, tint: v.show.tint, b, pending: v.pending };
+    }
+    const g = v.g, d = v.dpr;
+    if (this.gl) {
+      const gl = this.gl, pw = Math.round(v.w * d), ph = Math.round(v.h * d);
+      if (this.glC.width !== pw || this.glC.height !== ph) { this.glC.width = pw; this.glC.height = ph; }
+      gl.viewport(0, 0, pw, ph);
+      const sea = rgbOf(INK.sea), ink = rgbOf(INK.ink), pap = rgbOf(INK.paper);
+      gl.clearColor(sea[0] / 255, sea[1] / 255, sea[2] / 255, 1);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(this.prog);
+      const rad = v.tilt * Math.PI / 180;
+      // Zoom-adaptive octave contour interval: clean & bold from far out, progressively finer zoomed in
+      const uOct = clamp(Math.log2(Math.max(v.s, .3) / .55), 0, 7.5);
+      const oct = Math.floor(uOct), subFade = smooth(.15, .85, uOct - oct);
+      const stepSz = .18 / 2 ** oct;
+      const elevFadeLo = lerp(.14, .018, clamp(uOct / 4.5, 0, 1));
+      gl.uniform4f(this.loc.view, v.w, v.h, v.tiltFocal(), v.elevScale());
+      gl.uniform2f(this.loc.tilt, Math.sin(rad), Math.cos(rad));
+      gl.uniform1f(this.loc.tiltFrac, clamp(v.tilt / 30, 0, 1));
+      gl.uniform1f(this.loc.focal, v.tiltFocal());
+      gl.uniform3f(this.loc.sea, sea[0] / 255, sea[1] / 255, sea[2] / 255);
+      gl.uniform3f(this.loc.ink, ink[0] / 255, ink[1] / 255, ink[2] / 255);
+      gl.uniform3f(this.loc.paper, pap[0] / 255, pap[1] / 255, pap[2] / 255);
+      gl.uniform4f(this.loc.contour, stepSz, subFade, elevFadeLo + (INK.ground ? 0 : 10), INK.dark ? 1 : 0);
+      // palette stone: mostly the theme's own mountain rock, warmed toward its sandy ground tone and a touch of ink
+      let stone = rgbOf(INK.paper).map(c => c / 255);
+      if (INK.ground) { const rk = rgbOf(INK.rock[1]), gd = rgbOf(INK.ground[7] || INK.ground[3]), ik = rgbOf(INK.ink); stone = rk.map((c, k) => (c * .42 + gd[k] * .5 + ik[k] * .08) / 255); }
+      gl.uniform3f(this.loc.stone, stone[0], stone[1], stone[2]);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.uniform1i(this.loc.tex, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+      gl.enableVertexAttribArray(this.loc.pos);
+      gl.vertexAttribPointer(this.loc.pos, 4, gl.FLOAT, false, 40, 0);
+      gl.enableVertexAttribArray(this.loc.uv);
+      gl.vertexAttribPointer(this.loc.uv, 2, gl.FLOAT, false, 40, 16);
+      gl.enableVertexAttribArray(this.loc.norm);
+      gl.vertexAttribPointer(this.loc.norm, 3, gl.FLOAT, false, 40, 28);
+      gl.enableVertexAttribArray(this.loc.clim);
+      gl.vertexAttribPointer(this.loc.clim, 1, gl.FLOAT, false, 40, 24);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
+      gl.drawElements(gl.TRIANGLES, this.idxCount, gl.UNSIGNED_SHORT, 0);
+      g.setTransform(d, 0, 0, d, 0, 0);
+      g.drawImage(this.glC, 0, 0, v.w, v.h);
+    } else {
+      // Clean 2D canvas perspective fallback if WebGL is unavailable
+      g.setTransform(d, 0, 0, d, 0, 0);
+      g.fillStyle = INK.sea; g.fillRect(0, 0, v.w, v.h);
+      const strips = 96, rad = v.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = v.tiltFocal();
+      const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
+      for (let i = 0; i < strips; i++) {
+        const y0 = (i / strips) * v.h, y1 = ((i + 1) / strips) * v.h + 1, ym = (y0 + y1) * .5 - v.h * .5;
+        const denom = Math.max(F * 0.14, F * ct + ym * st), vv = (ym * F) / denom;
+        const tv = clamp((vv - b.vMin) / vSpan, 0, 1);
+        const halfU = (v.w * .5 * F * ct) / denom;
+        const tu0 = clamp((-halfU - b.uMin) / uSpan, 0, 1), tu1 = clamp((halfU - b.uMin) / uSpan, 0, 1);
+        const sx = tu0 * this.texC.width, sw = Math.max(1, (tu1 - tu0) * this.texC.width);
+        const sy = tv * this.texC.height, sh = Math.max(1, this.texC.height / strips);
+        g.drawImage(this.texC, sx, sy, sw, sh, 0, y0, v.w, y1 - y0);
+      }
+    }
+  }
+}
+
 // ---------- the view ----------
 class MapView {
   constructor(el) {
     this.el = el; this.c = document.createElement('canvas'); this.c.className = 'map'; this.c.tabIndex = 0; this.c.setAttribute('aria-label', 'World map. Drag to move, scroll to zoom, arrow keys to pan, plus and minus to zoom.'); el.appendChild(this.c); this.g = this.c.getContext('2d');
-    this.x = WW / 2; this.y = WH / 2; this.s = .4; this.tiles = new Map(); this.ver = 0; this.hits = []; this.sel = null; this.hover = null; this.show = { towns: true, places: true, labels: true, realms: true, tint: true }; this.mode = null; this.on = {};
+    this.x = WW / 2; this.y = WH / 2; this.s = .4; this.tilt = 0; this.tiltTo = null; this.t3d = null; this.tiles = new Map(); this.ver = 0; this.hits = []; this.sel = null; this.hover = null; this.show = { towns: true, places: true, labels: true, realms: true, tint: true }; this.mode = null; this.on = {};
     this.bind(); new ResizeObserver(() => this.resize()).observe(el); this.resize(); this.loop = this.loop.bind(this); requestAnimationFrame(this.loop);
   }
   setWorld(w, keepView) { this.world = w; this.sel = null; this.invalidate(true); if (!keepView) this.home(); this.dirty = true; }
@@ -293,8 +916,30 @@ class MapView {
   get smin() { const [l, r] = this.inset; return Math.min((this.w - l - r) / WW, this.h / WH) * .75; }
   get inset() { return this.pad ? this.pad() : [0, 0]; }  // panels covering left and right edges
   home() { const [l, r] = this.inset; const w = this.w - l - r; this.s = Math.min(w / WW, (this.h - 96) / WH) * .97; this.x = WW / 2 - (l - r) / 2 / this.s; this.y = WH / 2 - 26 / this.s; this.anim = null; this.dirty = true; this.autoHome = true; }
-  toScreen(x, y) { return [(x - this.x) * this.s + this.w / 2, (y - this.y) * this.s + this.h / 2]; }
-  toWorld(px, py) { return [(px - this.w / 2) / this.s + this.x, (py - this.h / 2) / this.s + this.y]; }
+  tiltFocal() { return Math.max(this.w, this.h) * 1.15; }
+  elevScale() { return clamp(26 * Math.pow(this.s, .35), 18, 96); }
+  setTilt(deg, animate) {
+    const t = clamp(deg, 0, TILT_MAX);
+    if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) { this.tiltTo = t; }
+    else { this.tilt = t; this.tiltTo = null; }
+    this.dirty = true;
+    this.on.tilt && this.on.tilt(this.tilt, this.tiltTo);
+  }
+  toggleTilt() { const cur = this.tiltTo != null ? this.tiltTo : this.tilt; this.setTilt(cur > 1 ? 0 : TILT_DEFAULT, true); }
+  toScreen(x, y, elev) {
+    const u = (x - this.x) * this.s, v = (y - this.y) * this.s;
+    if (this.tilt <= .01) return [u + this.w / 2, v + this.h / 2];
+    const e = elev !== undefined ? elev : (this.world && x >= 0 && x <= WW && y >= 0 && y <= WH ? elevAt(this.world.T, x, y) : 0);
+    const z = e * this.elevScale(), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
+    const depth = Math.max(F * .14, F - v * st - z * ct), yc = v * ct - z * st;
+    return [this.w / 2 + (u * F) / depth, this.h / 2 + (yc * F) / depth];
+  }
+  toWorld(px, py) {
+    if (this.tilt <= .01) return [(px - this.w / 2) / this.s + this.x, (py - this.h / 2) / this.s + this.y];
+    const sx = px - this.w / 2, sy = py - this.h / 2, rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
+    const denom = Math.max(F * .14, F * ct + sy * st);
+    return [this.x + (sx * F * ct) / denom / this.s, this.y + (sy * F) / denom / this.s];
+  }
   limit() { this.s = clamp(this.s, this.smin, SMAX); const mx = this.w * .55 / this.s, my = this.h * .4 / this.s; this.x = clamp(this.x, Math.min(WW / 2, -mx + this.w / 2 / this.s), Math.max(WW / 2, WW + mx - this.w / 2 / this.s)); this.y = clamp(this.y, Math.min(WH / 2, -my + this.h / 2 / this.s), Math.max(WH / 2, WH + my - this.h / 2 / this.s)); }
   zoomAt(px, py, f) { const b = this.zoomTo ? this.zoomTo.s : this.s; this.autoHome = false; this.anim = null; this.zoomTo = { s: clamp(b * f, this.smin, SMAX), px, py }; }
   flyTo(x, y, s) {
@@ -310,16 +955,44 @@ class MapView {
     A.T = clamp(A.S * .26, .35, 2.6); this.anim = A;
   }
   bind() {
-    const c = this.c, pts = new Map(); let moved = 0, last = null, pinch = 0;
+    const c = this.c, pts = new Map(); let moved = 0, last = null, pinch = 0, tilting = null;
     const pos = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    c.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
+    c.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
     c.addEventListener('contextmenu', e => { if (!this.on.menu) return; e.preventDefault(); pts.clear(); if (this.brush) this.brush.cancel(); c.classList.remove('drag'); this.vel = null; const p = pos(e), w = this.toWorld(p[0], p[1]); this.on.menu(w[0], w[1], e.clientX, e.clientY); });
-    c.addEventListener('pointerdown', e => { if (e.button) return; c.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; last = pos(e); this.vel = null; this.anim = null; this.zoomTo = null; pinch = 0; if (this.brush) pts.size === 1 ? this.brush.down(this.toWorld(last[0], last[1])) : this.brush.cancel(); });
-    c.addEventListener('pointermove', e => {
-      const p = pos(e); if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; if (this.trip && this.mode || this.brush) this.dirty = true; return; } pts.set(e.pointerId, p); if (this.brush && pts.size === 1) { this.mouse = p; this.brush.move(this.toWorld(p[0], p[1])); return; }
-      if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); this.x = w[0] - (m[0] - this.w / 2) / this.s; this.y = w[1] - (m[1] - this.h / 2) / this.s; } pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
-      const dx = p[0] - last[0], dy = p[1] - last[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 4) { this.x -= dx / this.s; this.y -= dy / this.s; this.vel = [dx, dy, performance.now()]; this.autoHome = false; c.classList.add('drag'); this.dirty = true; } last = p;
+    c.addEventListener('pointerdown', e => {
+      if (e.button === 1) {
+        e.preventDefault(); c.setPointerCapture(e.pointerId);
+        const p = pos(e); tilting = { id: e.pointerId, y0: p[1], tilt0: this.tilt };
+        this._tilting = true; this.vel = null; this.anim = null; this.zoomTo = null; this.tiltTo = null;
+        c.classList.add('tilting'); return;
+      }
+      if (e.button) return;
+      c.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; last = pos(e); this.vel = null; this.anim = null; this.zoomTo = null; pinch = 0; if (this.brush) pts.size === 1 ? this.brush.down(this.toWorld(last[0], last[1])) : this.brush.cancel();
     });
-    const up = e => { if (!pts.delete(e.pointerId)) return; if (this.brush) { if (e.type === 'pointerup') this.brush.up(); else this.brush.cancel(); moved = 99; this.vel = null; } c.classList.remove('drag'); pinch = 0; if (pts.size) { last = [...pts.values()][0]; return; } if (e.type === 'pointerup' && moved <= 4) { this.vel = null; this.click(pos(e)); } else if (this.vel && performance.now() - this.vel[2] > 60) this.vel = null; };
+    c.addEventListener('pointermove', e => {
+      const p = pos(e);
+      if (tilting && e.pointerId === tilting.id) {
+        this.setTilt(tilting.tilt0 + (tilting.y0 - p[1]) * .28, false);
+        return;
+      }
+      if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; if (this.trip && this.mode || this.brush) this.dirty = true; return; } pts.set(e.pointerId, p); if (this.brush && pts.size === 1) { this.mouse = p; this.brush.move(this.toWorld(p[0], p[1])); return; }
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); const w2 = this.toWorld(m[0], m[1]); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; } pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
+      const dx = p[0] - last[0], dy = p[1] - last[1]; moved += Math.abs(dx) + Math.abs(dy);
+      if (moved > 4) {
+        if (this.tilt > .01) { const w0 = this.toWorld(last[0], last[1]), w1 = this.toWorld(p[0], p[1]); this.x += w0[0] - w1[0]; this.y += w0[1] - w1[1]; this.vel = [(w1[0] - w0[0]) * this.s, (w1[1] - w0[1]) * this.s, performance.now()]; }
+        else { this.x -= dx / this.s; this.y -= dy / this.s; this.vel = [dx, dy, performance.now()]; }
+        this.autoHome = false; c.classList.add('drag'); this.dirty = true;
+      } last = p;
+    });
+    const up = e => {
+      if (tilting && e.pointerId === tilting.id) {
+        tilting = null; this._tilting = false; c.classList.remove('tilting');
+        if (this.tilt < 1.5) this.setTilt(0, false);
+        return;
+      }
+      if (!pts.delete(e.pointerId)) return; if (this.brush) { if (e.type === 'pointerup') this.brush.up(); else this.brush.cancel(); moved = 99; this.vel = null; } c.classList.remove('drag'); pinch = 0; if (pts.size) { last = [...pts.values()][0]; return; } if (e.type === 'pointerup' && moved <= 4) { this.vel = null; this.click(pos(e)); } else if (this.vel && performance.now() - this.vel[2] > 60) this.vel = null;
+    };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('pointerleave', () => { this.mouse = null; this.hover = null; this.dirty = true; });
     c.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e); this.zoomAt(p[0], p[1], Math.exp(-clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * .0026)); }, { passive: false });
     c.addEventListener('dblclick', e => { const p = pos(e); if (!this.mode && !this.hitAt(p)) this.zoomAt(p[0], p[1], 2.4); });
@@ -336,13 +1009,16 @@ class MapView {
       const a = this.anim; a.t = Math.min(1, a.t + dt / a.T); const [u, w] = a.at(a.S * smooth(0, 1, a.t)); this.s = this.w / w; this.x = lerp(a.x0, a.x1, u); this.y = lerp(a.y0, a.y1, u);
       if (a.t >= 1) { this.x = a.x1; this.y = a.y1; this.s = a.s1; this.anim = null; } this.dirty = true;
     }
-    if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } this.x = w[0] - (z.px - this.w / 2) / this.s; this.y = w[1] - (z.py - this.h / 2) / this.s; this.dirty = true; }
+    if (this.tiltTo != null) { const k = 1 - Math.exp(-dt * 12); this.tilt = lerp(this.tilt, this.tiltTo, k); if (Math.abs(this.tilt - this.tiltTo) < .08) { this.tilt = this.tiltTo; this.tiltTo = null; } this.on.tilt && this.on.tilt(this.tilt, this.tiltTo); this.dirty = true; }
+    if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } const w2 = this.toWorld(z.px, z.py); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; this.dirty = true; }
     if (this.vel && !this.c.classList.contains('drag')) { this.x -= this.vel[0] / this.s; this.y -= this.vel[1] / this.s; const f = Math.exp(-dt * 7); this.vel[0] *= f; this.vel[1] *= f; if (Math.abs(this.vel[0]) + Math.abs(this.vel[1]) < .4) this.vel = null; this.dirty = true; }
     if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.memo ? h.memo.id : h.home ? h.poi.id + h.home.id : h.mark ? h.poi.id + h.mark.id : h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode || this.brush ? 'crosshair' : h && (h.poi || h.memo || (h.label && !this.viewer)) ? 'pointer' : ''; }
     if (this.dirty || this.pending) this.draw();
   }
   draw() {
-    this.dirty = false; this.limit(); const g = this.g, d = this.dpr, s = this.s; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, this.w, this.h);
+    this.dirty = false; this.limit();
+    if (this.tilt > .01) { if (!this.t3d) this.t3d = new Tilt3D(); this.t3d.render(this); this.overlay(this.g, true); return; }
+    const g = this.g, d = this.dpr, s = this.s; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, this.w, this.h);
     const z = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), ts = S0 * 2 ** z, k = s / ts, size = TILE * k, [lx, ly] = this.toWorld(0, 0), x0 = Math.floor(lx * ts / TILE), y0 = Math.floor(ly * ts / TILE), x1 = Math.floor((lx + this.w / s) * ts / TILE), y1 = Math.floor((ly + this.h / s) * ts / TILE);
     const need = []; this.tick = (this.tick || 0) + 1; g.imageSmoothingQuality = 'high';
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -358,15 +1034,17 @@ class MapView {
   }
   // text with a paper-coloured halo
   text(g, str, x, y, o) { g.font = `${o.style || ''} ${o.weight || 600} ${o.size}px ${SERIF}`; g.textAlign = o.align || 'center'; g.textBaseline = 'middle'; if ('letterSpacing' in g) g.letterSpacing = (o.space || 0) + 'px'; g.lineJoin = 'round'; g.globalAlpha = o.alpha || 1; g.strokeStyle = o.halo || INK.paper; g.lineWidth = o.hw || 4; g.strokeText(str, x, y); g.fillStyle = o.color || INK.ink; g.fillText(str, x, y); g.globalAlpha = 1; if ('letterSpacing' in g) g.letterSpacing = '0px'; }
-  overlay(g) {
+  overlay(g, skipSurface) {
     const W = this.world, s = this.s, boxes = [], hits = []; const free = b => { for (const q of boxes) if (b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) return false; return true; };
     const onScreen = (p, m) => p[0] > -m && p[1] > -m && p[0] < this.w + m && p[1] < this.h + m; const jobs = [];
     const hidden = q => (isTown(q.kind) ? !this.show.towns : !this.show.places);
     // the edge of the paper
-    { const a = this.toScreen(0, 0), b = this.toScreen(WW, WH), c = v => clamp(v, -20, 1e4); if (a[0] > 0 || a[1] > 0 || b[0] < this.w || b[1] < this.h) {
-      g.fillStyle = INK.sea; const x0 = c(a[0]), y0 = c(a[1]), x1 = c(b[0]), y1 = c(b[1]); g.fillRect(0, 0, this.w, y0); g.fillRect(0, y1, this.w, this.h); g.fillRect(0, 0, x0, this.h); g.fillRect(x1, 0, this.w, this.h);
-      g.strokeStyle = INK.ink; g.lineJoin = 'miter'; g.lineWidth = 3; g.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10); g.lineWidth = 1; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.lineJoin = 'round'; } }
-    drawTint(this, g);
+    if (!skipSurface) {
+      const a = this.toScreen(0, 0), b = this.toScreen(WW, WH), c = v => clamp(v, -20, 1e4); if (a[0] > 0 || a[1] > 0 || b[0] < this.w || b[1] < this.h) {
+        g.fillStyle = INK.sea; const x0 = c(a[0]), y0 = c(a[1]), x1 = c(b[0]), y1 = c(b[1]); g.fillRect(0, 0, this.w, y0); g.fillRect(0, y1, this.w, this.h); g.fillRect(0, 0, x0, this.h); g.fillRect(x1, 0, this.w, this.h);
+        g.strokeStyle = INK.ink; g.lineJoin = 'miter'; g.lineWidth = 3; g.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10); g.lineWidth = 1; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.lineJoin = 'round'; }
+      drawTint(this, g);
+    }
     // markers, most important first
     const minS = { capital: 0, city: .3, town: .62, village: 1.5 }, cand = [];
     for (const q of W.doc.pois) { if (hidden(q) && q.id !== this.sel) continue; const p = this.toScreen(q.x, q.y); if (!onScreen(p, 140)) continue; const T = TOWN_KINDS[q.kind], rank = q.id === this.sel ? -2 : q.user ? (T ? T.rank : 2.5) - .5 : T ? T.rank : 2.5; if (q.id !== this.sel && !q.user && s < (T ? minS[q.kind] : .95)) continue; cand.push({ q, p, T, rank }); }
