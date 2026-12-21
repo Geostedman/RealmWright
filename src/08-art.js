@@ -745,6 +745,7 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
       g.lineWidth = 4;
       g.beginPath(); g.arc(x, y, r + 4, 0, 7); g.stroke();
     }
+    if (opt && opt.turn && opt.turn.has(tok.id)) { g.save(); g.strokeStyle = '#f4c95d'; g.lineWidth = 5; g.beginPath(); g.arc(x, y, r + 5, 0, 7); g.stroke(); g.strokeStyle = INK.ink; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 8, 0, 7); g.stroke(); g.restore(); }
     if (picked) { g.save(); g.strokeStyle = INK.ground ? '#f4c95d' : INK.ink; g.lineWidth = 3; g.setLineDash([5, 4]); g.beginPath(); g.arc(x, y, r + 7, 0, 7); g.stroke(); g.restore(); }
     // Token body
     g.fillStyle = hero ? (INK.ground ? '#2d6f94' : INK.paper) : isBoss ? bossCol : accent;

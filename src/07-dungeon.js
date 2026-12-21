@@ -443,7 +443,7 @@ function spawnEnemyTokens(D, party) {
         }
         taken.add(key(chosen[0], chosen[1]));
         tokens.push({
-          id: 'tok_' + roomIdx + '_' + fi + '_' + m,
+          id: 'tok_' + roomIdx + '_' + fi + '_' + m, group: roomIdx + '_' + fi, init: parseInt(b.init.replace('−', '-')) || 0,
           room: roomIdx,
           roomName: o.name,
           name: cap1(f.n),
