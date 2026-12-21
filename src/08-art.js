@@ -286,7 +286,26 @@ const PROPS = {
   barrel(g, P) { g.lineWidth = 2; g.strokeStyle = INK.ink; g.fillStyle = INK.paper; for (const q of [[-.14, .08, .22], [.18, -.1, .19]]) { g.beginPath(); g.arc(q[0] * P, q[1] * P, q[2] * P, 0, 7); g.fill(); g.stroke(); g.beginPath(); g.arc(q[0] * P, q[1] * P, q[2] * P * .5, 0, 7); g.stroke(); } },
   crate(g, P, i) { g.rotate(i.v * .2 - .3); g.lineWidth = 2; box(g, -P * .3, -P * .3, P * .6, P * .6); g.lineWidth = 1.2; g.beginPath(); g.moveTo(-P * .3, -P * .3); g.lineTo(P * .3, P * .3); g.moveTo(P * .3, -P * .3); g.lineTo(-P * .3, P * .3); g.stroke(); },
   brazier(g, P) { g.lineWidth = 2; g.strokeStyle = INK.ink; g.beginPath(); g.arc(0, 0, P * .28, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.lineWidth = 1.4; for (let k = 0; k < 8; k++) { const a = k * .785; g.beginPath(); g.moveTo(Math.cos(a) * P * .07, Math.sin(a) * P * .07); g.lineTo(Math.cos(a) * P * .2, Math.sin(a) * P * .2); g.stroke(); } },
-  fire(g, P) { PROPS.brazier(g, P * 1.8); },
+  fire(g, P, i) {
+    // a fire pit: bed of ash, a ring of rough stones, logs laid crosswise; the flames are drawn live
+    const r = makeRng(((i && i.x) || 0) * 31 + ((i && i.y) || 0) * 17 + 5), R = P * .62;
+    g.fillStyle = INK.ink; g.globalAlpha = .16; g.beginPath(); g.ellipse(P * .05, P * .08, R * 1.25, R * 1.1, 0, 0, 7); g.fill(); g.globalAlpha = 1;
+    g.fillStyle = INK.ground ? '#5b5450' : INK.paper; g.beginPath(); g.arc(0, 0, R * .78, 0, 7); g.fill();
+    g.fillStyle = INK.ink; g.globalAlpha = .35; for (let k = 0; k < 9; k++) { g.beginPath(); g.arc((r() - .5) * R, (r() - .5) * R, P * .025, 0, 7); g.fill(); } g.globalAlpha = 1;
+    g.lineWidth = 1.6; g.strokeStyle = INK.ink;
+    const n = 9;
+    for (let k = 0; k < n; k++) {
+      const a = k / n * 6.283 + r() * .25, d = R * (.92 + r() * .08), s = P * (.13 + r() * .05), x = Math.cos(a) * d, y = Math.sin(a) * d;
+      g.fillStyle = stuff('stone'); g.beginPath();
+      for (let q = 0; q < 6; q++) { const b = q / 6 * 6.283 + a, e = s * (.75 + r() * .4); q ? g.lineTo(x + Math.cos(b) * e, y + Math.sin(b) * e * .85) : g.moveTo(x + Math.cos(b) * e, y + Math.sin(b) * e * .85); }
+      g.closePath(); g.fill(); g.stroke();
+    }
+    g.fillStyle = stuff('wood'); g.lineWidth = 1.5;
+    for (const [a, l] of [[.5, .62], [2.3, .58], [4.1, .6]]) {
+      g.save(); g.rotate(a + r() * .3); g.beginPath(); g.roundRect ? g.roundRect(-P * l / 2, -P * .065, P * l, P * .13, P * .06) : g.rect(-P * l / 2, -P * .065, P * l, P * .13); g.fill(); g.stroke();
+      g.beginPath(); g.arc(P * l / 2 - P * .03, 0, P * .04, 0, 7); g.stroke(); g.restore();
+    }
+  },
   bars(g, P) { g.lineWidth = 2; g.strokeStyle = INK.ink; for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(k * P * .17, -P * .32); g.lineTo(k * P * .17, P * .32); g.stroke(); } g.beginPath(); g.moveTo(-P * .42, -P * .32); g.lineTo(P * .42, -P * .32); g.moveTo(-P * .42, P * .32); g.lineTo(P * .42, P * .32); g.stroke(); },
   rubble(g, P, i) { g.lineWidth = 1.6; g.strokeStyle = INK.ink; g.fillStyle = INK.paper; const r = makeRng(i.x * 71 + i.y); for (let k = 0; k < 6; k++) { const x = r.range(-.34, .34) * P, y = r.range(-.34, .34) * P, s = r.range(.05, .15) * P; g.beginPath(); g.moveTo(x - s, y + s * .6); g.lineTo(x - s * .4, y - s); g.lineTo(x + s, y - s * .3); g.lineTo(x + s * .6, y + s); g.closePath(); g.fill(); g.stroke(); } },
   tomb(g, P, i) { g.rotate(i.rot % 2 * 1.571); g.lineWidth = 2; box(g, -P * .28, -P * .44, P * .56, P * .88); g.lineWidth = 1.3; g.strokeRect(-P * .19, -P * .35, P * .38, P * .7); g.beginPath(); g.moveTo(0, -P * .24); g.lineTo(0, P * .16); g.moveTo(-P * .1, -P * .12); g.lineTo(P * .1, -P * .12); g.stroke(); },
@@ -537,17 +556,25 @@ function drawAnimFires(g, fires, P, frame) {
     }
     g.fillStyle = grd;
     g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
-    // 5-frame dancing flame tongue
-    const fs = P * (fl.big ? .34 : .2);
-    const lean = pulse * fs * .35;
-    g.fillStyle = INK.ground ? '#f4a236' : INK.paper;
-    g.strokeStyle = INK.ink; g.lineWidth = 1.4;
-    g.beginPath();
-    g.moveTo(x - fs * .55, y + fs * .22);
-    g.quadraticCurveTo(x - fs * .4, y - fs * .45, x + lean, y - fs * (1.05 + pulse2 * .18));
-    g.quadraticCurveTo(x + fs * .45, y - fs * .4, x + fs * .55, y + fs * .22);
-    g.closePath();
-    g.fill(); g.stroke();
+    // layered flames: a dark-orange outer tongue, a gold middle and a pale core, each swaying on its own
+    const fs = P * (fl.big ? .36 : .2), line = !INK.ground;
+    const layers = fl.big ? [[1, '#e0582a'], [.74, '#f4a236'], [.44, '#ffe58a']] : [[1, '#f4a236'], [.55, '#ffe58a']];
+    const tongue = (cx, sc, col, k, outline) => {
+      const s = fs * sc, lean = Math.sin(t * 2 + fl.phase + k * 1.3) * s * .32 + (ANIM_WIND - 1) * s * .5, h = s * (1.2 + Math.sin(t * 3 + fl.phase * 2 + k * 1.7) * .16);
+      g.beginPath(); g.moveTo(cx - s * .55, y + s * .25);
+      g.bezierCurveTo(cx - s * .7, y - s * .25, cx - s * .2 + lean * .5, y - h * .6, cx + lean, y - h);
+      g.bezierCurveTo(cx + s * .2 + lean * .5, y - h * .55, cx + s * .7, y - s * .2, cx + s * .55, y + s * .25);
+      g.closePath(); g.fillStyle = line ? (k ? INK.paper : INK.paper) : col; g.fill();
+      if (outline) { g.strokeStyle = INK.ink; g.lineWidth = 1.4; g.stroke(); } else if (line) { g.strokeStyle = INK.ink; g.lineWidth = .9; g.stroke(); }
+    };
+    if (fl.big) { tongue(x - fs * .42, .55, layers[0][1], 3, true); tongue(x + fs * .45, .5, layers[0][1], 4, true); }
+    layers.forEach(([sc, col], k) => tongue(x, sc, col, k, k === 0));
+    // smoke curling up and away from the big fires
+    if (fl.big) for (let k = 0; k < 3; k++) {
+      const u = (f / ANIM_FRAMES + k / 3 + fl.phase / 6.283) % 1, sx = x + Math.sin(u * 5 + fl.phase) * fs * .5 + u * fs * 2.2 * (ANIM_WIND - .6), sy = y - fs * 1.3 - u * P * 1.6;
+      g.globalAlpha = Math.sin(u * Math.PI) * (line ? .22 : .28); g.fillStyle = line ? INK.ink : '#9a9592';
+      g.beginPath(); g.arc(sx, sy, P * (.1 + u * .22), 0, 7); g.fill(); g.globalAlpha = 1;
+    }
     // Tiny rising ember spark
     const ey = ((f + fl.phase * 3) % ANIM_FRAMES) / ANIM_FRAMES;
     g.fillStyle = INK.ground ? '#ffde73' : INK.ink;

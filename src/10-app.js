@@ -23,7 +23,7 @@ function build() {
     ${PLAYER ? `<h1 class="title"></h1>` : `<button class="btn" id="b-world" aria-expanded="false" aria-controls="forge">${svg('sliders')}<span>Shape world</span></button><input id="title" class="title" aria-label="World name" spellcheck="false" maxlength="60">`}
     <div class="find"><label>${svg('search', 18)}<input id="find" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></label><ul id="found" hidden></ul></div>
     ${PLAYER ? '' : `<button class="btn" id="b-add">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button>
-    <span class="gap"></span><button class="btn" id="b-open">${svg('open')}<span>Open</span></button><button class="btn" id="b-save">${svg('save')}<span>Save</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button>`}
+    <span class="gap"></span><button class="btn" id="b-present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" id="b-open">${svg('open')}<span>Open</span></button><button class="btn" id="b-save">${svg('save')}<span>Save</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button>`}
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
@@ -76,7 +76,7 @@ function undo() {
   if (same) { world.doc = doc; if (!$('#forge').hidden) drawForge(); drawRealms(); world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = dun.poi.inside ? world.byId.get(dun.poi.of.id) && siteOf(world, world.byId.get(dun.poi.of.id), dun.poi.ref) : world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
   else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc, next.land); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
 }
-function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(root)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
+function stash() { dirtyDoc = true; clearTimeout(presSend.t); presSend.t = setTimeout(presSend, 1200); clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(root)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
 function setInk(k) {
   INK = INKS[k] || INKS.white; const b = document.body.style; b.setProperty('--ink', INK.ink); ['--paper', '--shade', '--mute'].forEach((v, i) => b.setProperty(v, INK.ui[i])); b.colorScheme = INK.dark ? 'dark' : 'light'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
 
@@ -336,25 +336,49 @@ function drawFog(g, forPicture, players) {
   g.save(); g.globalAlpha = players || !dun.gm ? 1 : .74; g.drawImage(fogLayer(), 0, 0); g.restore();
 }
 // ---------- players' screen: a second window showing only what players may see, kept in step live ----------
-let pres = null;
+let pres = null, presDoc = '';
+// The players' screen is a player copy of the whole world running in a second window. It follows this window:
+// the same view of the map, the same realm, every change, and encounters drawn into it live.
 function openPresenter() {
   if (pres && !pres.closed) { pres.focus(); return; }
   pres = open('', 'realmwright-players', 'popup=yes,width=1280,height=800');
   if (!pres) { toast('The browser blocked the second window. Allow pop-ups for this page, then try again.'); return; }
-  const d = pres.document;
-  d.open(); d.write(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Players' view</title><style>html,body{margin:0;height:100%;overflow:hidden;background:${INK.paper};color:${INK.ink};font:22px ${SERIF}}canvas{display:block;width:100vw;height:100vh}p{position:fixed;inset:0;margin:0;display:grid;place-items:center;text-align:center}p[hidden]{display:none}small{position:fixed;left:0;right:0;bottom:10px;text-align:center;font-size:14px;opacity:.6}</style></head><body><canvas></canvas><p hidden>The storyteller has not opened an encounter yet.</p><small>Drag this window to the players' screen. Double-click for full screen.</small></body></html>`); d.close();
-  const hint = d.querySelector('small'); setTimeout(() => { if (hint) hint.remove(); }, 6000);
-  pres.addEventListener('resize', () => { if (dun) dun.pv = null; drawPresenter(); });
-  d.addEventListener('dblclick', () => { d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen().catch(() => {}); });
+  presDoc = JSON.stringify(playerDoc(root, true, true));
+  const html = shareHtml(JSON.parse(presDoc), 'player').replace('</head>', `<style>body.screen>*:not(#map):not(#screen){display:none!important}#screen{position:fixed;inset:0;z-index:50;background:var(--paper,#fff)}#screen canvas{display:block;width:100vw;height:100vh}#screen small{position:fixed;left:0;right:0;bottom:10px;text-align:center;font-size:14px;opacity:.6}</style></head>`);
+  const d = pres.document; d.open(); d.write(html); d.close();
+  d.body.classList.add('screen');
+  const sc = d.createElement('div'); sc.id = 'screen'; sc.hidden = true; sc.innerHTML = '<canvas></canvas>'; d.body.append(sc);
+  const hint = d.createElement('small'); hint.textContent = "Drag this window to the players' screen. Press F for full screen."; hint.style.cssText = 'position:fixed;left:0;right:0;bottom:10px;text-align:center;font:14px Georgia,serif;opacity:.7;z-index:60'; d.body.append(hint); setTimeout(() => hint.remove(), 7000);
+  const full = () => { d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen().catch(() => {}); };
+  d.addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') full(); }); sc.addEventListener('dblclick', full);
+  pres.addEventListener('resize', () => { if (dun) dun.pv = null; presView.last = ''; drawPresenter(); });
   pres.addEventListener('pagehide', () => setTimeout(presButton, 50));
-  if (dun) dun.pv = null; drawPresenter(); presButton();
+  if (dun) dun.pv = null; presView.last = ''; presButton();
+  clearInterval(presView.t); presView.t = setInterval(presView, 120);
 }
-function presButton() { const b = $('#dun [data-d=present]'); if (b) b.setAttribute('aria-pressed', !!(pres && !pres.closed)); }
+// keep the players' map looking at the same place, in the same realm and colours
+function presView() {
+  if (!pres || pres.closed) { clearInterval(presView.t); presButton(); return; }
+  const R = pres.realmwright; if (!R || !R.world || !R.map) return;
+  const here = hereId(), there = R.world.doc.realm || '';
+  if (here !== there && (!here || (R.root.realms || []).some(d => d.realm === here))) { R.goRealm(here); presView.last = ''; return; }
+  const m = map, [l, r] = m.inset, vw = Math.max(50, m.w - l - r), c = m.toWorld(l + vw / 2, m.h / 2), pm = R.map, s = m.s * pm.w / vw;
+  const key = [c[0].toFixed(2), c[1].toFixed(2), s.toFixed(4), INK.ink].join();
+  if (key !== presView.last) { presView.last = key; pm.anim = null; pm.zoomTo = null; pm.autoHome = false; pm.x = c[0]; pm.y = c[1]; pm.s = s; pm.limit(); pm.dirty = true; }
+  if (!dunAnimTimer) drawPresenter();
+}
+// after an edit, send the players' copy of the world again (only when what players see has changed)
+function presSend() {
+  if (!pres || pres.closed || !pres.realmwright) return;
+  const s = JSON.stringify(playerDoc(root, true, true)); if (s === presDoc) return; presDoc = s;
+  pres.realmwright.load(JSON.parse(s), hereId()); presView.last = '';
+}
+function presButton() { for (const b of $$('#dun [data-d=present], #b-present')) b.setAttribute('aria-pressed', !!(pres && !pres.closed)); }
 function drawPresenter() {
   if (!pres || pres.closed) return;
-  const d = pres.document, c = d.querySelector('canvas'), wait = d.querySelector('p'); if (!c) return;
-  const on = !!(dun && dun.img && !$('#dun').hidden); wait.hidden = on; d.body.style.background = INK.paper; d.body.style.color = INK.ink;
-  if (on) d.title = "Players' view · " + dun.poi.name;
+  const d = pres.document, sc = d.getElementById('screen'), c = sc && sc.querySelector('canvas'); if (!c) return;
+  const on = !!(dun && dun.img && !$('#dun').hidden); sc.hidden = !on; sc.style.background = INK.paper;
+  d.title = "Players' view · " + (on ? dun.poi.name : world.doc.title); if (!on) return;
   const W = pres.innerWidth, H = pres.innerHeight, k = pres.devicePixelRatio || 1;
   if (c.width !== Math.round(W * k) || c.height !== Math.round(H * k)) { c.width = Math.round(W * k); c.height = Math.round(H * k); }
   const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
@@ -584,7 +608,7 @@ function wire() {
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
   addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) closeDungeon(); else if (map.brush) { map.brush.cancel(); terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
-  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-open', 'click', () => $('#file').click());
+  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
   on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));
@@ -593,5 +617,9 @@ function wire() {
   F.addEventListener('change', e => { const t = e.target; if (facChange(t) || t.dataset.tsize != null) return; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
   if (MODE === 'gm') addEventListener('beforeunload', e => { if (dirtyDoc) e.preventDefault(); });
 }
-window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+// the players' screen loads each new version of the world through this, staying in the same realm and view
+function loadShared(doc, realm) {
+  busy(() => { const v = map && { x: map.x, y: map.y, s: map.s }; setInk(doc.ink || 'white'); world = openDoc(doc); root = world.doc; const there = realm && docOf(root, realm); if (there && there !== root) { world = finishWorld({ doc: there, T: world.T }); setInk(there.ink || 'white'); } show(true); if (v) Object.assign(map, v); map.dirty = true; }, 'Updating the map');
+}
+window.realmwright = { load: loadShared, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();

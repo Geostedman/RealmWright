@@ -3062,7 +3062,26 @@ const PROPS = {
   barrel(g, P) { g.lineWidth = 2; g.strokeStyle = INK.ink; g.fillStyle = INK.paper; for (const q of [[-.14, .08, .22], [.18, -.1, .19]]) { g.beginPath(); g.arc(q[0] * P, q[1] * P, q[2] * P, 0, 7); g.fill(); g.stroke(); g.beginPath(); g.arc(q[0] * P, q[1] * P, q[2] * P * .5, 0, 7); g.stroke(); } },
   crate(g, P, i) { g.rotate(i.v * .2 - .3); g.lineWidth = 2; box(g, -P * .3, -P * .3, P * .6, P * .6); g.lineWidth = 1.2; g.beginPath(); g.moveTo(-P * .3, -P * .3); g.lineTo(P * .3, P * .3); g.moveTo(P * .3, -P * .3); g.lineTo(-P * .3, P * .3); g.stroke(); },
   brazier(g, P) { g.lineWidth = 2; g.strokeStyle = INK.ink; g.beginPath(); g.arc(0, 0, P * .28, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.lineWidth = 1.4; for (let k = 0; k < 8; k++) { const a = k * .785; g.beginPath(); g.moveTo(Math.cos(a) * P * .07, Math.sin(a) * P * .07); g.lineTo(Math.cos(a) * P * .2, Math.sin(a) * P * .2); g.stroke(); } },
-  fire(g, P) { PROPS.brazier(g, P * 1.8); },
+  fire(g, P, i) {
+    // a fire pit: bed of ash, a ring of rough stones, logs laid crosswise; the flames are drawn live
+    const r = makeRng(((i && i.x) || 0) * 31 + ((i && i.y) || 0) * 17 + 5), R = P * .62;
+    g.fillStyle = INK.ink; g.globalAlpha = .16; g.beginPath(); g.ellipse(P * .05, P * .08, R * 1.25, R * 1.1, 0, 0, 7); g.fill(); g.globalAlpha = 1;
+    g.fillStyle = INK.ground ? '#5b5450' : INK.paper; g.beginPath(); g.arc(0, 0, R * .78, 0, 7); g.fill();
+    g.fillStyle = INK.ink; g.globalAlpha = .35; for (let k = 0; k < 9; k++) { g.beginPath(); g.arc((r() - .5) * R, (r() - .5) * R, P * .025, 0, 7); g.fill(); } g.globalAlpha = 1;
+    g.lineWidth = 1.6; g.strokeStyle = INK.ink;
+    const n = 9;
+    for (let k = 0; k < n; k++) {
+      const a = k / n * 6.283 + r() * .25, d = R * (.92 + r() * .08), s = P * (.13 + r() * .05), x = Math.cos(a) * d, y = Math.sin(a) * d;
+      g.fillStyle = stuff('stone'); g.beginPath();
+      for (let q = 0; q < 6; q++) { const b = q / 6 * 6.283 + a, e = s * (.75 + r() * .4); q ? g.lineTo(x + Math.cos(b) * e, y + Math.sin(b) * e * .85) : g.moveTo(x + Math.cos(b) * e, y + Math.sin(b) * e * .85); }
+      g.closePath(); g.fill(); g.stroke();
+    }
+    g.fillStyle = stuff('wood'); g.lineWidth = 1.5;
+    for (const [a, l] of [[.5, .62], [2.3, .58], [4.1, .6]]) {
+      g.save(); g.rotate(a + r() * .3); g.beginPath(); g.roundRect ? g.roundRect(-P * l / 2, -P * .065, P * l, P * .13, P * .06) : g.rect(-P * l / 2, -P * .065, P * l, P * .13); g.fill(); g.stroke();
+      g.beginPath(); g.arc(P * l / 2 - P * .03, 0, P * .04, 0, 7); g.stroke(); g.restore();
+    }
+  },
   bars(g, P) { g.lineWidth = 2; g.strokeStyle = INK.ink; for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(k * P * .17, -P * .32); g.lineTo(k * P * .17, P * .32); g.stroke(); } g.beginPath(); g.moveTo(-P * .42, -P * .32); g.lineTo(P * .42, -P * .32); g.moveTo(-P * .42, P * .32); g.lineTo(P * .42, P * .32); g.stroke(); },
   rubble(g, P, i) { g.lineWidth = 1.6; g.strokeStyle = INK.ink; g.fillStyle = INK.paper; const r = makeRng(i.x * 71 + i.y); for (let k = 0; k < 6; k++) { const x = r.range(-.34, .34) * P, y = r.range(-.34, .34) * P, s = r.range(.05, .15) * P; g.beginPath(); g.moveTo(x - s, y + s * .6); g.lineTo(x - s * .4, y - s); g.lineTo(x + s, y - s * .3); g.lineTo(x + s * .6, y + s); g.closePath(); g.fill(); g.stroke(); } },
   tomb(g, P, i) { g.rotate(i.rot % 2 * 1.571); g.lineWidth = 2; box(g, -P * .28, -P * .44, P * .56, P * .88); g.lineWidth = 1.3; g.strokeRect(-P * .19, -P * .35, P * .38, P * .7); g.beginPath(); g.moveTo(0, -P * .24); g.lineTo(0, P * .16); g.moveTo(-P * .1, -P * .12); g.lineTo(P * .1, -P * .12); g.stroke(); },
@@ -3313,17 +3332,25 @@ function drawAnimFires(g, fires, P, frame) {
     }
     g.fillStyle = grd;
     g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
-    // 5-frame dancing flame tongue
-    const fs = P * (fl.big ? .34 : .2);
-    const lean = pulse * fs * .35;
-    g.fillStyle = INK.ground ? '#f4a236' : INK.paper;
-    g.strokeStyle = INK.ink; g.lineWidth = 1.4;
-    g.beginPath();
-    g.moveTo(x - fs * .55, y + fs * .22);
-    g.quadraticCurveTo(x - fs * .4, y - fs * .45, x + lean, y - fs * (1.05 + pulse2 * .18));
-    g.quadraticCurveTo(x + fs * .45, y - fs * .4, x + fs * .55, y + fs * .22);
-    g.closePath();
-    g.fill(); g.stroke();
+    // layered flames: a dark-orange outer tongue, a gold middle and a pale core, each swaying on its own
+    const fs = P * (fl.big ? .36 : .2), line = !INK.ground;
+    const layers = fl.big ? [[1, '#e0582a'], [.74, '#f4a236'], [.44, '#ffe58a']] : [[1, '#f4a236'], [.55, '#ffe58a']];
+    const tongue = (cx, sc, col, k, outline) => {
+      const s = fs * sc, lean = Math.sin(t * 2 + fl.phase + k * 1.3) * s * .32 + (ANIM_WIND - 1) * s * .5, h = s * (1.2 + Math.sin(t * 3 + fl.phase * 2 + k * 1.7) * .16);
+      g.beginPath(); g.moveTo(cx - s * .55, y + s * .25);
+      g.bezierCurveTo(cx - s * .7, y - s * .25, cx - s * .2 + lean * .5, y - h * .6, cx + lean, y - h);
+      g.bezierCurveTo(cx + s * .2 + lean * .5, y - h * .55, cx + s * .7, y - s * .2, cx + s * .55, y + s * .25);
+      g.closePath(); g.fillStyle = line ? (k ? INK.paper : INK.paper) : col; g.fill();
+      if (outline) { g.strokeStyle = INK.ink; g.lineWidth = 1.4; g.stroke(); } else if (line) { g.strokeStyle = INK.ink; g.lineWidth = .9; g.stroke(); }
+    };
+    if (fl.big) { tongue(x - fs * .42, .55, layers[0][1], 3, true); tongue(x + fs * .45, .5, layers[0][1], 4, true); }
+    layers.forEach(([sc, col], k) => tongue(x, sc, col, k, k === 0));
+    // smoke curling up and away from the big fires
+    if (fl.big) for (let k = 0; k < 3; k++) {
+      const u = (f / ANIM_FRAMES + k / 3 + fl.phase / 6.283) % 1, sx = x + Math.sin(u * 5 + fl.phase) * fs * .5 + u * fs * 2.2 * (ANIM_WIND - .6), sy = y - fs * 1.3 - u * P * 1.6;
+      g.globalAlpha = Math.sin(u * Math.PI) * (line ? .22 : .28); g.fillStyle = line ? INK.ink : '#9a9592';
+      g.beginPath(); g.arc(sx, sy, P * (.1 + u * .22), 0, 7); g.fill(); g.globalAlpha = 1;
+    }
     // Tiny rising ember spark
     const ey = ((f + fl.phase * 3) % ANIM_FRAMES) / ANIM_FRAMES;
     g.fillStyle = INK.ground ? '#ffde73' : INK.ink;
@@ -6050,7 +6077,7 @@ function build() {
     ${PLAYER ? `<h1 class="title"></h1>` : `<button class="btn" id="b-world" aria-expanded="false" aria-controls="forge">${svg('sliders')}<span>Shape world</span></button><input id="title" class="title" aria-label="World name" spellcheck="false" maxlength="60">`}
     <div class="find"><label>${svg('search', 18)}<input id="find" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></label><ul id="found" hidden></ul></div>
     ${PLAYER ? '' : `<button class="btn" id="b-add">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button>
-    <span class="gap"></span><button class="btn" id="b-open">${svg('open')}<span>Open</span></button><button class="btn" id="b-save">${svg('save')}<span>Save</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button>`}
+    <span class="gap"></span><button class="btn" id="b-present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" id="b-open">${svg('open')}<span>Open</span></button><button class="btn" id="b-save">${svg('save')}<span>Save</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button>`}
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
@@ -6103,7 +6130,7 @@ function undo() {
   if (same) { world.doc = doc; if (!$('#forge').hidden) drawForge(); drawRealms(); world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = dun.poi.inside ? world.byId.get(dun.poi.of.id) && siteOf(world, world.byId.get(dun.poi.of.id), dun.poi.ref) : world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
   else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc, next.land); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
 }
-function stash() { dirtyDoc = true; clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(root)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
+function stash() { dirtyDoc = true; clearTimeout(presSend.t); presSend.t = setTimeout(presSend, 1200); clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(root)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
 function setInk(k) {
   INK = INKS[k] || INKS.white; const b = document.body.style; b.setProperty('--ink', INK.ink); ['--paper', '--shade', '--mute'].forEach((v, i) => b.setProperty(v, INK.ui[i])); b.colorScheme = INK.dark ? 'dark' : 'light'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
 
@@ -6363,25 +6390,49 @@ function drawFog(g, forPicture, players) {
   g.save(); g.globalAlpha = players || !dun.gm ? 1 : .74; g.drawImage(fogLayer(), 0, 0); g.restore();
 }
 // ---------- players' screen: a second window showing only what players may see, kept in step live ----------
-let pres = null;
+let pres = null, presDoc = '';
+// The players' screen is a player copy of the whole world running in a second window. It follows this window:
+// the same view of the map, the same realm, every change, and encounters drawn into it live.
 function openPresenter() {
   if (pres && !pres.closed) { pres.focus(); return; }
   pres = open('', 'realmwright-players', 'popup=yes,width=1280,height=800');
   if (!pres) { toast('The browser blocked the second window. Allow pop-ups for this page, then try again.'); return; }
-  const d = pres.document;
-  d.open(); d.write(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Players' view</title><style>html,body{margin:0;height:100%;overflow:hidden;background:${INK.paper};color:${INK.ink};font:22px ${SERIF}}canvas{display:block;width:100vw;height:100vh}p{position:fixed;inset:0;margin:0;display:grid;place-items:center;text-align:center}p[hidden]{display:none}small{position:fixed;left:0;right:0;bottom:10px;text-align:center;font-size:14px;opacity:.6}</style></head><body><canvas></canvas><p hidden>The storyteller has not opened an encounter yet.</p><small>Drag this window to the players' screen. Double-click for full screen.</small></body></html>`); d.close();
-  const hint = d.querySelector('small'); setTimeout(() => { if (hint) hint.remove(); }, 6000);
-  pres.addEventListener('resize', () => { if (dun) dun.pv = null; drawPresenter(); });
-  d.addEventListener('dblclick', () => { d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen().catch(() => {}); });
+  presDoc = JSON.stringify(playerDoc(root, true, true));
+  const html = shareHtml(JSON.parse(presDoc), 'player').replace('</head>', `<style>body.screen>*:not(#map):not(#screen){display:none!important}#screen{position:fixed;inset:0;z-index:50;background:var(--paper,#fff)}#screen canvas{display:block;width:100vw;height:100vh}#screen small{position:fixed;left:0;right:0;bottom:10px;text-align:center;font-size:14px;opacity:.6}</style></head>`);
+  const d = pres.document; d.open(); d.write(html); d.close();
+  d.body.classList.add('screen');
+  const sc = d.createElement('div'); sc.id = 'screen'; sc.hidden = true; sc.innerHTML = '<canvas></canvas>'; d.body.append(sc);
+  const hint = d.createElement('small'); hint.textContent = "Drag this window to the players' screen. Press F for full screen."; hint.style.cssText = 'position:fixed;left:0;right:0;bottom:10px;text-align:center;font:14px Georgia,serif;opacity:.7;z-index:60'; d.body.append(hint); setTimeout(() => hint.remove(), 7000);
+  const full = () => { d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen().catch(() => {}); };
+  d.addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') full(); }); sc.addEventListener('dblclick', full);
+  pres.addEventListener('resize', () => { if (dun) dun.pv = null; presView.last = ''; drawPresenter(); });
   pres.addEventListener('pagehide', () => setTimeout(presButton, 50));
-  if (dun) dun.pv = null; drawPresenter(); presButton();
+  if (dun) dun.pv = null; presView.last = ''; presButton();
+  clearInterval(presView.t); presView.t = setInterval(presView, 120);
 }
-function presButton() { const b = $('#dun [data-d=present]'); if (b) b.setAttribute('aria-pressed', !!(pres && !pres.closed)); }
+// keep the players' map looking at the same place, in the same realm and colours
+function presView() {
+  if (!pres || pres.closed) { clearInterval(presView.t); presButton(); return; }
+  const R = pres.realmwright; if (!R || !R.world || !R.map) return;
+  const here = hereId(), there = R.world.doc.realm || '';
+  if (here !== there && (!here || (R.root.realms || []).some(d => d.realm === here))) { R.goRealm(here); presView.last = ''; return; }
+  const m = map, [l, r] = m.inset, vw = Math.max(50, m.w - l - r), c = m.toWorld(l + vw / 2, m.h / 2), pm = R.map, s = m.s * pm.w / vw;
+  const key = [c[0].toFixed(2), c[1].toFixed(2), s.toFixed(4), INK.ink].join();
+  if (key !== presView.last) { presView.last = key; pm.anim = null; pm.zoomTo = null; pm.autoHome = false; pm.x = c[0]; pm.y = c[1]; pm.s = s; pm.limit(); pm.dirty = true; }
+  if (!dunAnimTimer) drawPresenter();
+}
+// after an edit, send the players' copy of the world again (only when what players see has changed)
+function presSend() {
+  if (!pres || pres.closed || !pres.realmwright) return;
+  const s = JSON.stringify(playerDoc(root, true, true)); if (s === presDoc) return; presDoc = s;
+  pres.realmwright.load(JSON.parse(s), hereId()); presView.last = '';
+}
+function presButton() { for (const b of $$('#dun [data-d=present], #b-present')) b.setAttribute('aria-pressed', !!(pres && !pres.closed)); }
 function drawPresenter() {
   if (!pres || pres.closed) return;
-  const d = pres.document, c = d.querySelector('canvas'), wait = d.querySelector('p'); if (!c) return;
-  const on = !!(dun && dun.img && !$('#dun').hidden); wait.hidden = on; d.body.style.background = INK.paper; d.body.style.color = INK.ink;
-  if (on) d.title = "Players' view · " + dun.poi.name;
+  const d = pres.document, sc = d.getElementById('screen'), c = sc && sc.querySelector('canvas'); if (!c) return;
+  const on = !!(dun && dun.img && !$('#dun').hidden); sc.hidden = !on; sc.style.background = INK.paper;
+  d.title = "Players' view · " + (on ? dun.poi.name : world.doc.title); if (!on) return;
   const W = pres.innerWidth, H = pres.innerHeight, k = pres.devicePixelRatio || 1;
   if (c.width !== Math.round(W * k) || c.height !== Math.round(H * k)) { c.width = Math.round(W * k); c.height = Math.round(H * k); }
   const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
@@ -6611,7 +6662,7 @@ function wire() {
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
   addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) closeDungeon(); else if (map.brush) { map.brush.cancel(); terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
-  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-open', 'click', () => $('#file').click());
+  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
   on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));
@@ -6620,7 +6671,11 @@ function wire() {
   F.addEventListener('change', e => { const t = e.target; if (facChange(t) || t.dataset.tsize != null) return; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
   if (MODE === 'gm') addEventListener('beforeunload', e => { if (dirtyDoc) e.preventDefault(); });
 }
-window.realmwright = { get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+// the players' screen loads each new version of the world through this, staying in the same realm and view
+function loadShared(doc, realm) {
+  busy(() => { const v = map && { x: map.x, y: map.y, s: map.s }; setInk(doc.ink || 'white'); world = openDoc(doc); root = world.doc; const there = realm && docOf(root, realm); if (there && there !== root) { world = finishWorld({ doc: there, T: world.T }); setInk(there.ink || 'white'); } show(true); if (v) Object.assign(map, v); map.dirty = true; }, 'Updating the map');
+}
+window.realmwright = { load: loadShared, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();
 
 })();
