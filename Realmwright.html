@@ -193,6 +193,8 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 
 #dun header { gap: 8px; }
 @media (max-width: 1520px) { #dun header .btn[title] span { display: none; } }
+
+.fogbar { padding: 10px 18px 12px; border-bottom: 1.5px solid var(--ink); } .fogbar p { margin: 6px 0 8px; font-size: .9em; } .fogbar .row { display: flex; flex-wrap: wrap; gap: 6px; } .fogbar .check { font-weight: 600; }
 </style>
 </head>
 <body>
@@ -3142,6 +3144,53 @@ const PROPS = {
 
 // ---------- 5-frame stepped ambient encounter animations & interactive enemy tokens ----------
 const ANIM_FRAMES = 5;
+let ANIM_WIND = 1;   // how hard the wind blows on outdoor maps: grass and trees lean and sway more
+// ---------- weather on outdoor maps ----------
+const WEATHERS = { clear: { name: 'Clear' }, wind: { name: 'Windy', wind: 2.2 }, rain: { name: 'Rain', rain: 1, dim: .08 }, storm: { name: 'Rainstorm', rain: 1.9, wind: 2.5, dim: .2 }, snow: { name: 'Snow', snow: 1, white: .1 }, blizzard: { name: 'Blizzard', snow: 2.2, wind: 2.7, white: .2 } };
+// everything moves a whole number of map widths or heights per cycle, so the loop has no seam
+function drawWeather(g, D, img, frame, kind) {
+  const W = WEATHERS[kind]; if (!W || kind === 'clear') return;
+  const P = img.P, w = D.w * P, h = D.h * P, u = frame / ANIM_FRAMES % 1, line = !INK.ground;
+  if (!img.wx) { const r = makeRng(D.w * 7 + D.h * 13); img.wx = Array.from({ length: 900 }, () => ({ x: r() * w, y: r() * h, s: r(), ph: r() })); }
+  g.save(); g.translate(img.pad, img.pad); g.beginPath(); g.rect(0, 0, w, h); g.clip(); g.lineCap = 'round';
+  if (W.dim) { g.fillStyle = INK.dark ? '#000' : '#26303c'; g.globalAlpha = W.dim; g.fillRect(0, 0, w, h); }
+  if (W.white) { g.fillStyle = INK.dark ? INK.ink : '#ffffff'; g.globalAlpha = W.white * (line ? .6 : 1); g.fillRect(0, 0, w, h); }
+  const n = (k) => Math.round(img.wx.length * k), wind = W.wind || 1;
+  if (W.rain) {
+    const slant = .12 + (wind - 1) * .25, len = P * (.45 + W.rain * .12);
+    g.strokeStyle = line ? INK.ink : INK.dark ? '#c9d6e6' : '#4f6f8f'; g.lineWidth = 1.1;
+    g.beginPath();
+    for (const p of img.wx.slice(0, n(.32 * W.rain))) {
+      const y = (p.y + u * h * 3) % h, x = ((p.x + y * slant) % w + w) % w;
+      g.moveTo(x, y); g.lineTo(x - len * slant, y - len);
+    }
+    g.globalAlpha = line ? .35 : .5; g.stroke();
+    // little splashes coming and going
+    g.lineWidth = 1;
+    for (const p of img.wx.slice(0, n(.08 * W.rain))) {
+      const k = (u * 4 + p.ph) % 1; g.globalAlpha = Math.sin(k * Math.PI) * (line ? .3 : .45);
+      g.beginPath(); g.ellipse(p.y % w, p.x % h, P * (.08 + k * .16), P * (.04 + k * .08), 0, 0, 7); g.stroke();
+    }
+  }
+  if (W.snow) {
+    const drift = wind > 1.5 ? 2 : 0;
+    for (const p of img.wx.slice(0, n(.3 * W.snow))) {
+      const y = (p.y + u * h * (wind > 1.5 ? 2 : 1)) % h, x = ((p.x + u * w * drift + Math.sin(u * 6.283 * 2 + p.ph * 6.283) * P * .5) % w + w) % w, s = P * (.04 + p.s * .06);
+      g.globalAlpha = .85; g.beginPath(); g.arc(x, y, s, 0, 7);
+      if (line) { g.fillStyle = INK.paper; g.fill(); g.strokeStyle = INK.ink; g.lineWidth = .8; g.globalAlpha = .5; g.stroke(); } else { g.fillStyle = INK.dark ? INK.ink : '#ffffff'; g.fill(); }
+    }
+  }
+  if (W.wind) {
+    // gusts: curling streaks blowing across, fading in and out
+    g.strokeStyle = INK.dark ? INK.ink : line ? INK.ink : '#ffffff'; g.lineWidth = 1.5;
+    for (const p of img.wx.slice(0, n(.02 * wind))) {
+      const x = (p.x + u * w * 2) % w, y = p.y, L = P * (1.6 + p.s * 1.8), k = (u * 2 + p.ph) % 1;
+      g.globalAlpha = Math.sin(k * Math.PI) * (line ? .4 : .6);
+      g.beginPath(); g.moveTo(x - L, y); g.bezierCurveTo(x - L * .5, y - P * .25, x - L * .3, y + P * .2, x, y); g.arc(x, y - P * .12, P * .12, Math.PI / 2, -Math.PI * 1.3, true); g.stroke();
+    }
+  }
+  g.restore();
+}
 function drawAnimWater(g, water, P, frame) {
   if (!water || !water.length) return;
   const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
@@ -3156,7 +3205,7 @@ function drawAnimWater(g, water, P, frame) {
     g.lineWidth = 1.35;
     g.globalAlpha = .48 + Math.sin(ph * 6.283) * .16;
     if (w.vertical) {
-      const oy = (ph - .5) * P * .55;
+      const oy = Math.sin(ph * 6.283) * P * .2;
       g.beginPath();
       g.moveTo(X + P * .32, Y + P * .15 + oy);
       g.quadraticCurveTo(X + P * .18, Y + P * .36 + oy, X + P * .32, Y + P * .58 + oy);
@@ -3164,7 +3213,7 @@ function drawAnimWater(g, water, P, frame) {
       g.quadraticCurveTo(X + P * .78, Y + P * .48 + oy * .8, X + P * .66, Y + P * .68 + oy * .8);
       g.stroke();
     } else {
-      const ox = (ph - .5) * P * .55;
+      const ox = Math.sin(ph * 6.283) * P * .2;
       g.beginPath();
       g.moveTo(X + P * .12 + ox, Y + P * .48);
       g.quadraticCurveTo(X + P * .3 + ox, Y + P * .34, X + P * .46 + ox, Y + P * .48);
@@ -3172,11 +3221,12 @@ function drawAnimWater(g, water, P, frame) {
       g.stroke();
     }
     // Soft highlight shimmer / bank foam ripple
-    if (w.bank || ph > .55) {
+    const shine = w.bank ? .42 : Math.max(0, Math.sin(ph * 6.283)) * .35;
+    if (shine > .02) {
       g.strokeStyle = INK.paper;
       g.lineWidth = 1.2;
-      g.globalAlpha = w.bank ? .42 : .35;
-      const sx = X + P * (.25 + ((ph * .6) % .5)), sy = Y + P * (.25 + (w.phase * .5));
+      g.globalAlpha = shine;
+      const sx = X + P * (.5 + Math.sin(ph * 6.283) * .22), sy = Y + P * (.25 + (w.phase * .5));
       g.beginPath();
       g.moveTo(sx, sy);
       g.lineTo(sx + (w.vertical ? 0 : P * .26), sy + (w.vertical ? P * .26 : 0));
@@ -3194,7 +3244,7 @@ function drawAnimGrass(g, grass, P, frame) {
   g.strokeStyle = INK.ink;
   g.lineCap = 'round';
   for (const b of grass) {
-    const sway = Math.sin(t + b.x * .38 + b.y * .16 + b.phase) * P * .16;
+    const sway = (Math.sin(t * (ANIM_WIND > 1 ? 2 : 1) + b.x * .38 + b.y * .16 + b.phase) * P * .16 + (ANIM_WIND - 1) * P * .1) * ANIM_WIND;
     const bx = b.x * P, by = b.y * P, h = P * .3 * b.h;
     g.lineWidth = b.reed ? 1.45 : 1.15;
     g.globalAlpha = b.reed ? .68 : .52;
@@ -3234,7 +3284,7 @@ function drawAnimTrees(g, trees, P, frame) {
   const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
   const t = (f / ANIM_FRAMES) * 6.283;
   for (const tr of trees) {
-    const w = Math.sin(t + tr.x * .28 + tr.y * .14 + tr.phase);
+    const w = Math.sin(t * (ANIM_WIND > 1 ? 2 : 1) + tr.x * .28 + tr.y * .14 + tr.phase) * ANIM_WIND * .8 + (ANIM_WIND - 1) * .5;
     const dx = w * P * .1, dy = Math.cos(t + tr.phase) * P * .04;
     g.save();
     g.translate(tr.x * P + dx, tr.y * P + dy);
@@ -3275,9 +3325,9 @@ function drawAnimFires(g, fires, P, frame) {
     g.closePath();
     g.fill(); g.stroke();
     // Tiny rising ember spark
-    const ey = ((f + Math.floor(fl.phase * 3)) % ANIM_FRAMES) / ANIM_FRAMES;
+    const ey = ((f + fl.phase * 3) % ANIM_FRAMES) / ANIM_FRAMES;
     g.fillStyle = INK.ground ? '#ffde73' : INK.ink;
-    g.globalAlpha = 1 - ey * .8;
+    g.globalAlpha = Math.sin(ey * Math.PI) * .9;
     g.beginPath(); g.arc(x + Math.sin(fl.phase + ey * 5) * fs * .65, y - fs * (.8 + ey * 1.4), P * .045, 0, 7); g.fill();
     g.globalAlpha = 1;
   }
@@ -3310,9 +3360,10 @@ function darknessOf(D) {
 const glowCap = () => INK.ground ? (INK.glow || '#8ff0d4') : INK.paper;
 // the darkness for one animation frame, kept small and stretched, which also blurs it softly
 function lightFrame(D, img, frame) {
+  frame = Math.round(frame * 4) / 4 % ANIM_FRAMES;   // 20 steps a cycle, each drawn once
   const a = img.anim, key = INK.ink + INK.paper;
   if (!a.lf || a.lf.key !== key) a.lf = { key, frames: [] };
-  if (a.lf.frames[frame]) return a.lf.frames[frame];
+  if (a.lf.frames[frame * 4]) return a.lf.frames[frame * 4];
   const S = 8, P = img.P, off = img.pad / P, c = document.createElement('canvas'); c.width = Math.ceil((D.w + off * 2) * S); c.height = Math.ceil((D.h + off * 2) * S);
   const g = c.getContext('2d'), t = frame / ANIM_FRAMES * 6.283, line = !INK.ground;
   g.fillStyle = INK.dark ? '#000' : line ? INK.ink : '#0d0b1c'; g.globalAlpha = a.dark * (INK.dark ? .62 : line ? .55 : 1); g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1;
@@ -3324,7 +3375,7 @@ function lightFrame(D, img, frame) {
     grd.addColorStop(0, 'rgba(0,0,0,1)'); grd.addColorStop(.45, 'rgba(0,0,0,.85)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
   }
-  return a.lf.frames[frame] = c;
+  return a.lf.frames[frame * 4] = c;
 }
 function drawLighting(g, D, img, frame) {
   if (!img.anim.dark) return;
@@ -3349,7 +3400,7 @@ function drawGlows(g, glows, P, frame) {
     // two spores floating up and fading
     for (let k = 0; k < 2; k++) {
       const u = ((frame + k * 2.5 + L.phase) % ANIM_FRAMES) / ANIM_FRAMES;
-      g.globalAlpha = (1 - u) * .9; g.fillStyle = INK.ground ? (L.kind === 'glowshroom' ? '#d6fff2' : '#efe0ff') : INK.ink;
+      g.globalAlpha = Math.sin(u * Math.PI) * .8; g.fillStyle = INK.ground ? (L.kind === 'glowshroom' ? '#d6fff2' : '#efe0ff') : INK.ink;
       g.beginPath(); g.arc(x + Math.sin(L.phase * 3 + k * 2 + u * 4) * P * .3, y - P * (.15 + u * .7), P * .04, 0, 7); g.fill();
       g.globalAlpha = 1;
     }
@@ -3378,8 +3429,9 @@ function drawDungeonAnim(g, D, img, frame, opt) {
     g.save(); g.translate((ch.x + .5) * P, (ch.y + .5) * P);
     madeOf('gold', () => PROPS.chest(g, P, ch));
     // Subtle 5-frame treasure glint on closed chests
-    if (!ch.opened && ((frame + ch.x + ch.y) % ANIM_FRAMES) === 0) {
-      g.strokeStyle = INK.ground ? '#fff6b8' : INK.ink; g.lineWidth = 1.6;
+    const glint = Math.pow(Math.max(0, Math.sin(frame / ANIM_FRAMES * 6.283 + ch.x + ch.y)), 6);
+    if (!ch.opened && glint > .05) {
+      g.globalAlpha = glint; g.strokeStyle = INK.ground ? '#fff6b8' : INK.ink; g.lineWidth = 1.6;
       const gx = P * .26, gy = -P * .22, s = P * .12;
       g.beginPath(); g.moveTo(gx - s, gy); g.lineTo(gx + s, gy); g.moveTo(gx, gy - s); g.lineTo(gx, gy + s); g.stroke();
     }
@@ -5911,8 +5963,10 @@ function addToRoom(q) { const l = dun.level; changeRoom(p => { p.extras = { ...(
 function dropExtra(id) { const l = dun.level; changeRoom(p => { p.extras = { ...p.extras, [l]: p.extras[l].filter(q => q.id !== id) }; }); toast('Removed. Undo brings it back.'); }
 function roomMenu(x, y, sx, sy) {
   const D = dun.D, i = roomAt(D, x, y); if (i < 0) return; const o = D.rooms[i], field = D.layout === 'field', at = { room: i, x, y }; dun.hot = i; $$('#dun li[data-r]').forEach((l, k) => l.classList.toggle('on', k === i)); dunDraw();
-  showMenu(sx, sy, 'Add to this room', `<b>${esc(o.name)}</b><button role="menuitem" data-a="foe">${svg('battlefield', 18)}Add monster</button><button role="menuitem" data-a="trap">${svg('close', 18)}Add trap</button><button role="menuitem" data-a="loot">${svg('crate', 18)}Add treasure</button>`, b => {
+  const fogged = dun.fog && o.cells.some(c => !dun.fog[c[1] * D.w + c[0]]);
+  showMenu(sx, sy, 'Add to this room', `<b>${esc(o.name)}</b>${dun.fog ? `<button role="menuitem" data-a="fog">${svg('eye', 18)}${fogged ? 'Reveal this room' : 'Cover this room'}</button>` : ''}<button role="menuitem" data-a="foe">${svg('battlefield', 18)}Add monster</button><button role="menuitem" data-a="trap">${svg('close', 18)}Add trap</button><button role="menuitem" data-a="loot">${svg('crate', 18)}Add treasure</button>`, b => {
     const th = THEMES[world.doc.params.theme], party = world.doc.party || { level: 3, size: 4 }, pick = l => l[Math.floor(Math.random() * l.length)];
+    if (b.dataset.a === 'fog') { fogRoom(i, fogged); fogSave(); dunDraw(); return; }
     if (b.dataset.a === 'foe') {
       const mon = th.mon.slice().sort((p, q) => p.t - q.t || p.n.localeCompare(q.n)), usual = clamp(Math.ceil(party.level / 4), 1, 5), def = pick(mon.filter(m => m.t === usual));
       dialog(`<h2>Add monster</h2><label>Monster<select name="n">${mon.map(m => `<option value="${esc(m.n)}" ${m === def ? 'selected' : ''}>${esc(cap1(m.n))} (challenge ${crText(foeRating({ t: m.t }, party))})</option>`).join('')}</select></label><label>How many<input type="number" name="c" min="1" max="20" value="1" required></label><label class="check"><input type="checkbox" name="lead"> This is the boss: match its strength to the party's level</label>${dlgEnd('Add to room')}`, v => { const m = mon.find(q => q.n === v.n); addToRoom({ ...at, t: 'foe', n: m.n, tier: m.t, c: clamp(parseInt(v.c) || 1, 1, 20), lead: v.lead ? 1 : 0 }); });
@@ -6209,29 +6263,36 @@ const statHtml = (b, c, id) => `<details class="stat"><summary><b>${esc(cap1(b.n
   <div class="abil">${b.scores.map(q => `<div><b>${q[0]}</b>${q[1]}<span>${q[2]}</span></div>`).join('')}</div>
   ${b.times > 1 ? `<p><b>Attacks ${b.times === 2 ? 'twice' : 'three times'}</b> each turn, in any mix.</p>` : ''}${b.attacks.map(a => `<p><b>${esc(a.name)}</b> (${a.how}): ${a.hit} to hit, ${a.dmg} ${a.type} damage.</p>`).join('')}
   <p><b>${esc(b.special.name)}:</b> ${esc(b.special.text)}</p>${id ? `<p><button class="btn small" data-rm="${id}">Remove</button></p>` : ''}</details>`;
+// one slow, smooth cycle every few seconds, drawn about 30 times a second
+const DUN_CYCLE = 4200;
 let dunAnimTimer = null;
-function stopDunAnim() { if (dunAnimTimer) { clearInterval(dunAnimTimer); dunAnimTimer = null; } }
+function stopDunAnim() { if (dunAnimTimer) { cancelAnimationFrame(dunAnimTimer); dunAnimTimer = null; } }
 function startDunAnim() {
   stopDunAnim();
-  if (!dun || !dun.anim || $('#dun').hidden) return;
-  dunAnimTimer = setInterval(() => {
+  if (!dun || !dun.anim || $('#dun').hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let last = 0;
+  const tick = now => {
     if (!dun || !dun.anim || $('#dun').hidden) return stopDunAnim();
-    dun.frame = (dun.frame + 1) % ANIM_FRAMES;
+    dunAnimTimer = requestAnimationFrame(tick);
+    if (now - last < 33) return; last = now;
+    dun.frame = now % DUN_CYCLE / DUN_CYCLE * ANIM_FRAMES;
     dunDraw();
-  }, 220);
+  };
+  dunAnimTimer = requestAnimationFrame(tick);
 }
 function openDungeon(poi, level = 0) {
   stopDunAnim();
   const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false);
-  const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = !(dun && dun.anim === false), light = !(dun && dun.light === false);
+  const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = !(dun && dun.anim === false), light = !(dun && dun.light === false), weather = D.field && WEATHERS[poi.weather] ? poi.weather : 'clear';
   const party = world.doc.party || { level: 3, size: 4 }; level = D.level;
   const tokens = spawnEnemyTokens(D, party);
-  dun = { poi, D, gm, grid, showEnemies, anim, light, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
+  dun = { poi, D, gm, grid, showEnemies, anim, light, fogTool: null, fogVer: 0, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
+  fogLoad();
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
   el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
-  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${darknessOf(D) ? `<label class="check" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" title="Automatically place draggable tokens where enemies spawn"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> Enemy markers</label>${gm && tokens.length ? `<button class="btn small" data-d="respawn" title="Reset enemy tokens to spawn points" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${Object.entries(WEATHERS).map(([k, w]) => `<option value="${k}" ${k === weather ? 'selected' : ''}>${w.name}</option>`).join('')}</select></label>` : ''}${darknessOf(D) ? `<label class="check" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" title="Automatically place draggable tokens where enemies spawn"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> Enemy markers</label>${gm && tokens.length ? `<button class="btn small" data-d="respawn" title="Reset enemy tokens to spawn points" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside>${fogBar()}<div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
   el.hidden = false; paintDungeon(); fitDungeon(); startDunAnim(); $('[data-d=close]', el).focus({ preventScroll: true });
 }
 const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
@@ -6243,15 +6304,66 @@ function dunDraw() {
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
   g.setTransform(k * dun.s, 0, 0, k * dun.s, k * dun.x, k * dun.y); g.imageSmoothingQuality = 'high';
   g.drawImage(dun.img.c, 0, 0);
+  const wk = dun.D.field ? dun.poi.weather || 'clear' : 'clear'; ANIM_WIND = (WEATHERS[wk] && WEATHERS[wk].wind) || 1;
   drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm, light: dun.light });
+  drawWeather(g, dun.D, dun.img, dun.frame, wk);
   if (dun.hot >= 0) { const o = dun.D.rooms[dun.hot], P = dun.img.P; if (o) { g.strokeStyle = INK.ink; g.lineWidth = 5; g.beginPath(); g.arc(o.cx * P + dun.img.pad, o.cy * P + dun.img.pad, P * .8, 0, 7); g.stroke(); } }
+  drawFog(g);
   if (dun.gm && dun.showEnemies && dun.tokens && dun.tokens.length) drawDungeonTokens(g, dun.D, dun.img, dun.tokens, { hoverId: dun.hoverTok && dun.hoverTok.id, dragId: dun.dragTok && dun.dragTok.id });
+}
+// ---------- fog of war: players see only what the storyteller has revealed ----------
+// Saved on the place, one map per level, as hex digits of 4 cells each. A new layout starts with no fog.
+const fogKey = () => dun.level + ':' + dun.D.w + 'x' + dun.D.h + ':' + dun.D.rooms.length;
+function fogLoad() {
+  const f = dun.poi.fog && dun.poi.fog[fogKey()], D = dun.D; dun.fog = null; dun.fogVer++;
+  if (f == null) return; const a = dun.fog = new Uint8Array(D.w * D.h);
+  for (let i = 0; i < a.length; i++) a[i] = parseInt(f[i >> 2] || '0', 16) >> (i & 3) & 1;
+}
+function fogSave() {
+  const a = dun.fog; let s = ''; if (a) for (let i = 0; i < a.length; i += 4) s += (a[i] | (a[i + 1] || 0) << 1 | (a[i + 2] || 0) << 2 | (a[i + 3] || 0) << 3).toString(16);
+  const p = dun.poi, k = fogKey(); change(() => { if (a) p.fog = { ...(p.fog || {}), [k]: s }; else if (p.fog) { delete p.fog[k]; if (!Object.keys(p.fog).length) delete p.fog; } }, { light: true, soft: true });
+}
+// a room and the walls around it
+function fogRoom(i, on) {
+  const D = dun.D, o = D.rooms[i]; if (!o || !dun.fog) return;
+  for (const c of o.cells) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = c[0] + dx, y = c[1] + dy; if (x >= 0 && y >= 0 && x < D.w && y < D.h) dun.fog[y * D.w + x] = on ? 1 : 0; }
+  dun.fogVer++;
+}
+function fogBrush(gx, gy, on) {
+  const D = dun.D, r = 1.6; let hit = false;
+  for (let y = Math.floor(gy - r); y <= gy + r; y++) for (let x = Math.floor(gx - r); x <= gx + r; x++) if (x >= 0 && y >= 0 && x < D.w && y < D.h && dist(x + .5, y + .5, gx, gy) <= r && dun.fog[y * D.w + x] !== (on ? 1 : 0)) { dun.fog[y * D.w + x] = on ? 1 : 0; hit = true; }
+  if (hit) { dun.fogVer++; dunDraw(); }
+}
+function fogBar() {
+  const on = !!dun.fog, t = dun.fogTool;
+  return `<div class="fogbar"><label class="check"><input type="checkbox" data-d="fog" ${on ? 'checked' : ''}> Fog of war</label>${on ? `<p>Players see only what you reveal. Right-click a room, or drag with a brush.</p><div class="row"><div class="seg" role="group" aria-label="Fog brush"><button class="btn small" data-d="fogshow" aria-pressed="${t === 'show'}">Reveal brush</button><button class="btn small" data-d="foghide" aria-pressed="${t === 'hide'}">Cover brush</button></div><button class="btn small" data-d="fogall">Show all</button><button class="btn small" data-d="fognone">Cover all</button></div>` : ''}</div>`;
+}
+function fogRedraw() { const b = $('#dun .fogbar'); if (b) b.outerHTML = fogBar(); $('#dun canvas').style.cursor = dun.fogTool ? 'crosshair' : ''; dunDraw(); }
+// soft-edged cover, rebuilt only when the fog changes; the storyteller sees through it
+function fogLayer() {
+  if (dun.fogImg && dun.fogImg.ver === dun.fogVer && dun.fogImg.ink === INK.ink + INK.paper) return dun.fogImg.c;
+  const D = dun.D, img = dun.img, P = img.P, off = img.pad / P, S = 2, m = document.createElement('canvas');
+  m.width = Math.ceil((D.w + off * 2) * S); m.height = Math.ceil((D.h + off * 2) * S);
+  const q = m.getContext('2d'); q.fillStyle = '#000'; q.fillRect(0, 0, m.width, m.height);
+  for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (dun.fog[y * D.w + x]) q.clearRect((x + off) * S, (y + off) * S, S, S);
+  const c = document.createElement('canvas'); c.width = img.c.width; c.height = img.c.height;
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(m, 0, 0, m.width, m.height, 0, 0, m.width / S * P, m.height / S * P);
+  g.globalCompositeOperation = 'source-in'; g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-atop'; g.strokeStyle = INK.ink; g.globalAlpha = .16; g.lineWidth = 1.2; g.beginPath();
+  for (let k = -c.height; k < c.width; k += 9) { g.moveTo(k, 0); g.lineTo(k + c.height, c.height); } g.stroke();
+  dun.fogImg = { c, ver: dun.fogVer, ink: INK.ink + INK.paper }; return c;
+}
+function drawFog(g, forPicture) {
+  if (!dun.fog) return; if (forPicture && dun.gm) return;
+  g.save(); g.globalAlpha = dun.gm ? .55 : 1; g.drawImage(fogLayer(), 0, 0); g.restore();
 }
 function closeDungeon() { stopDunAnim(); $('#dun').hidden = true; $('#dun').innerHTML = ''; map.c.focus({ preventScroll: true }); }
 function exportDungeonPng() {
   const out = document.createElement('canvas'); out.width = dun.img.c.width; out.height = dun.img.c.height;
   const g = out.getContext('2d'); g.drawImage(dun.img.c, 0, 0);
   drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm, light: dun.light });
+  if (dun.D.field) drawWeather(g, dun.D, dun.img, dun.frame, dun.poi.weather || 'clear');
+  drawFog(g, true);
   if (dun.gm && dun.showEnemies && dun.tokens && dun.tokens.length) drawDungeonTokens(g, dun.D, dun.img, dun.tokens, {});
   out.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
 }
@@ -6281,7 +6393,7 @@ function hitDunProp(list, gx, gy) {
   return null;
 }
 function wireDungeon() {
-  const el = $('#dun'); let drag = null, tokDrag = null;
+  const el = $('#dun'); let drag = null, tokDrag = null, fogDrag = false;
   const redo = l => { const k = dun; openDungeon(k.poi, l); };
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
   const focusRoom = idx => { if (idx < 0 || idx >= dun.D.rooms.length) return; dun.hot = idx; mark(); const li = $('li[data-r="' + idx + '"]', el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
@@ -6300,11 +6412,15 @@ function wireDungeon() {
     if (k === 'trouble') newInside(dun.poi, s => openDungeon(s), true);
     if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => redo(0));
     if (k === 'png') exportDungeonPng();
+    if (k === 'fogshow' || k === 'foghide') { const t = k === 'fogshow' ? 'show' : 'hide'; dun.fogTool = dun.fogTool === t ? null : t; fogRedraw(); }
+    if ((k === 'fogall' || k === 'fognone') && dun.fog) { dun.fog.fill(k === 'fogall' ? 1 : 0); dun.fogVer++; fogSave(); fogRedraw(); }
     if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; } dunDraw(); toast('Enemy markers reset to spawn positions'); }
   });
   el.addEventListener('change', e => {
     const k = e.target.dataset.d;
     if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); }
+    if (k === 'fog') { if (e.target.checked) { dun.fog = new Uint8Array(dun.D.w * dun.D.h); const s = dun.D.stairs.find(q => q.dir === 'in'), at = s ? roomAt(dun.D, s.x, s.y) : -1; fogRoom(at >= 0 ? at : 0, true); } else { dun.fog = null; dun.fogTool = null; } dun.fogVer++; fogSave(); fogRedraw(); return; }
+    if (k === 'weather') { const p = dun.poi, v = e.target.value; change(() => { if (v === 'clear') delete p.weather; else p.weather = v; }, { light: true, soft: true }); dunDraw(); return; }
     if (k === 'light') { dun.light = e.target.checked; dunDraw(); }
     if (k === 'anim') { dun.anim = e.target.checked; dun.anim ? startDunAnim() : stopDunAnim(); dunDraw(); }
     if (k === 'enemies') { dun.showEnemies = e.target.checked; paintDungeon(); dunDraw(); const rb = $('[data-d=respawn]', el); if (rb) rb.hidden = !dun.showEnemies; }
@@ -6333,11 +6449,13 @@ function wireDungeon() {
   });
   el.addEventListener('pointerdown', e => {
     if (e.target.tagName !== 'CANVAS' || e.button) return;
+    if (dun.fogTool && dun.fog && dun.gm) { const { gx, gy } = dunGridPos(e); fogDrag = true; try { e.target.setPointerCapture(e.pointerId); } catch {} fogBrush(gx, gy, dun.fogTool === 'show'); return; }
     const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy);
     if (tok) { tokDrag = { tok, sx: e.clientX, sy: e.clientY, dist: 0, ox: tok.x - gx, oy: tok.y - gy }; dun.dragTok = tok; showTip(null); try { e.target.setPointerCapture(e.pointerId); } catch {} dunDraw(); return; }
     drag = [e.clientX, e.clientY, 0]; try { e.target.setPointerCapture(e.pointerId); } catch {}
   });
   el.addEventListener('pointermove', e => {
+    if (fogDrag) { const { gx, gy } = dunGridPos(e); fogBrush(gx, gy, dun.fogTool === 'show'); return; }
     if (tokDrag) {
       const { gx, gy } = dunGridPos(e);
       tokDrag.dist += Math.abs(e.clientX - tokDrag.sx) + Math.abs(e.clientY - tokDrag.sy);
@@ -6359,6 +6477,7 @@ function wireDungeon() {
     }
   });
   el.addEventListener('pointerup', e => {
+    if (fogDrag) { fogDrag = false; fogSave(); return; }
     if (tokDrag) {
       const td = tokDrag; tokDrag = null; dun.dragTok = null;
       if (td.dist < 5) { td.tok.dead = !td.tok.dead; focusRoom(td.tok.room); }

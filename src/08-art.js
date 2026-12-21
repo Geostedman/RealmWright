@@ -368,6 +368,53 @@ const PROPS = {
 
 // ---------- 5-frame stepped ambient encounter animations & interactive enemy tokens ----------
 const ANIM_FRAMES = 5;
+let ANIM_WIND = 1;   // how hard the wind blows on outdoor maps: grass and trees lean and sway more
+// ---------- weather on outdoor maps ----------
+const WEATHERS = { clear: { name: 'Clear' }, wind: { name: 'Windy', wind: 2.2 }, rain: { name: 'Rain', rain: 1, dim: .08 }, storm: { name: 'Rainstorm', rain: 1.9, wind: 2.5, dim: .2 }, snow: { name: 'Snow', snow: 1, white: .1 }, blizzard: { name: 'Blizzard', snow: 2.2, wind: 2.7, white: .2 } };
+// everything moves a whole number of map widths or heights per cycle, so the loop has no seam
+function drawWeather(g, D, img, frame, kind) {
+  const W = WEATHERS[kind]; if (!W || kind === 'clear') return;
+  const P = img.P, w = D.w * P, h = D.h * P, u = frame / ANIM_FRAMES % 1, line = !INK.ground;
+  if (!img.wx) { const r = makeRng(D.w * 7 + D.h * 13); img.wx = Array.from({ length: 900 }, () => ({ x: r() * w, y: r() * h, s: r(), ph: r() })); }
+  g.save(); g.translate(img.pad, img.pad); g.beginPath(); g.rect(0, 0, w, h); g.clip(); g.lineCap = 'round';
+  if (W.dim) { g.fillStyle = INK.dark ? '#000' : '#26303c'; g.globalAlpha = W.dim; g.fillRect(0, 0, w, h); }
+  if (W.white) { g.fillStyle = INK.dark ? INK.ink : '#ffffff'; g.globalAlpha = W.white * (line ? .6 : 1); g.fillRect(0, 0, w, h); }
+  const n = (k) => Math.round(img.wx.length * k), wind = W.wind || 1;
+  if (W.rain) {
+    const slant = .12 + (wind - 1) * .25, len = P * (.45 + W.rain * .12);
+    g.strokeStyle = line ? INK.ink : INK.dark ? '#c9d6e6' : '#4f6f8f'; g.lineWidth = 1.1;
+    g.beginPath();
+    for (const p of img.wx.slice(0, n(.32 * W.rain))) {
+      const y = (p.y + u * h * 3) % h, x = ((p.x + y * slant) % w + w) % w;
+      g.moveTo(x, y); g.lineTo(x - len * slant, y - len);
+    }
+    g.globalAlpha = line ? .35 : .5; g.stroke();
+    // little splashes coming and going
+    g.lineWidth = 1;
+    for (const p of img.wx.slice(0, n(.08 * W.rain))) {
+      const k = (u * 4 + p.ph) % 1; g.globalAlpha = Math.sin(k * Math.PI) * (line ? .3 : .45);
+      g.beginPath(); g.ellipse(p.y % w, p.x % h, P * (.08 + k * .16), P * (.04 + k * .08), 0, 0, 7); g.stroke();
+    }
+  }
+  if (W.snow) {
+    const drift = wind > 1.5 ? 2 : 0;
+    for (const p of img.wx.slice(0, n(.3 * W.snow))) {
+      const y = (p.y + u * h * (wind > 1.5 ? 2 : 1)) % h, x = ((p.x + u * w * drift + Math.sin(u * 6.283 * 2 + p.ph * 6.283) * P * .5) % w + w) % w, s = P * (.04 + p.s * .06);
+      g.globalAlpha = .85; g.beginPath(); g.arc(x, y, s, 0, 7);
+      if (line) { g.fillStyle = INK.paper; g.fill(); g.strokeStyle = INK.ink; g.lineWidth = .8; g.globalAlpha = .5; g.stroke(); } else { g.fillStyle = INK.dark ? INK.ink : '#ffffff'; g.fill(); }
+    }
+  }
+  if (W.wind) {
+    // gusts: curling streaks blowing across, fading in and out
+    g.strokeStyle = INK.dark ? INK.ink : line ? INK.ink : '#ffffff'; g.lineWidth = 1.5;
+    for (const p of img.wx.slice(0, n(.02 * wind))) {
+      const x = (p.x + u * w * 2) % w, y = p.y, L = P * (1.6 + p.s * 1.8), k = (u * 2 + p.ph) % 1;
+      g.globalAlpha = Math.sin(k * Math.PI) * (line ? .4 : .6);
+      g.beginPath(); g.moveTo(x - L, y); g.bezierCurveTo(x - L * .5, y - P * .25, x - L * .3, y + P * .2, x, y); g.arc(x, y - P * .12, P * .12, Math.PI / 2, -Math.PI * 1.3, true); g.stroke();
+    }
+  }
+  g.restore();
+}
 function drawAnimWater(g, water, P, frame) {
   if (!water || !water.length) return;
   const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
@@ -382,7 +429,7 @@ function drawAnimWater(g, water, P, frame) {
     g.lineWidth = 1.35;
     g.globalAlpha = .48 + Math.sin(ph * 6.283) * .16;
     if (w.vertical) {
-      const oy = (ph - .5) * P * .55;
+      const oy = Math.sin(ph * 6.283) * P * .2;
       g.beginPath();
       g.moveTo(X + P * .32, Y + P * .15 + oy);
       g.quadraticCurveTo(X + P * .18, Y + P * .36 + oy, X + P * .32, Y + P * .58 + oy);
@@ -390,7 +437,7 @@ function drawAnimWater(g, water, P, frame) {
       g.quadraticCurveTo(X + P * .78, Y + P * .48 + oy * .8, X + P * .66, Y + P * .68 + oy * .8);
       g.stroke();
     } else {
-      const ox = (ph - .5) * P * .55;
+      const ox = Math.sin(ph * 6.283) * P * .2;
       g.beginPath();
       g.moveTo(X + P * .12 + ox, Y + P * .48);
       g.quadraticCurveTo(X + P * .3 + ox, Y + P * .34, X + P * .46 + ox, Y + P * .48);
@@ -398,11 +445,12 @@ function drawAnimWater(g, water, P, frame) {
       g.stroke();
     }
     // Soft highlight shimmer / bank foam ripple
-    if (w.bank || ph > .55) {
+    const shine = w.bank ? .42 : Math.max(0, Math.sin(ph * 6.283)) * .35;
+    if (shine > .02) {
       g.strokeStyle = INK.paper;
       g.lineWidth = 1.2;
-      g.globalAlpha = w.bank ? .42 : .35;
-      const sx = X + P * (.25 + ((ph * .6) % .5)), sy = Y + P * (.25 + (w.phase * .5));
+      g.globalAlpha = shine;
+      const sx = X + P * (.5 + Math.sin(ph * 6.283) * .22), sy = Y + P * (.25 + (w.phase * .5));
       g.beginPath();
       g.moveTo(sx, sy);
       g.lineTo(sx + (w.vertical ? 0 : P * .26), sy + (w.vertical ? P * .26 : 0));
@@ -420,7 +468,7 @@ function drawAnimGrass(g, grass, P, frame) {
   g.strokeStyle = INK.ink;
   g.lineCap = 'round';
   for (const b of grass) {
-    const sway = Math.sin(t + b.x * .38 + b.y * .16 + b.phase) * P * .16;
+    const sway = (Math.sin(t * (ANIM_WIND > 1 ? 2 : 1) + b.x * .38 + b.y * .16 + b.phase) * P * .16 + (ANIM_WIND - 1) * P * .1) * ANIM_WIND;
     const bx = b.x * P, by = b.y * P, h = P * .3 * b.h;
     g.lineWidth = b.reed ? 1.45 : 1.15;
     g.globalAlpha = b.reed ? .68 : .52;
@@ -460,7 +508,7 @@ function drawAnimTrees(g, trees, P, frame) {
   const f = ((frame % ANIM_FRAMES) + ANIM_FRAMES) % ANIM_FRAMES;
   const t = (f / ANIM_FRAMES) * 6.283;
   for (const tr of trees) {
-    const w = Math.sin(t + tr.x * .28 + tr.y * .14 + tr.phase);
+    const w = Math.sin(t * (ANIM_WIND > 1 ? 2 : 1) + tr.x * .28 + tr.y * .14 + tr.phase) * ANIM_WIND * .8 + (ANIM_WIND - 1) * .5;
     const dx = w * P * .1, dy = Math.cos(t + tr.phase) * P * .04;
     g.save();
     g.translate(tr.x * P + dx, tr.y * P + dy);
@@ -501,9 +549,9 @@ function drawAnimFires(g, fires, P, frame) {
     g.closePath();
     g.fill(); g.stroke();
     // Tiny rising ember spark
-    const ey = ((f + Math.floor(fl.phase * 3)) % ANIM_FRAMES) / ANIM_FRAMES;
+    const ey = ((f + fl.phase * 3) % ANIM_FRAMES) / ANIM_FRAMES;
     g.fillStyle = INK.ground ? '#ffde73' : INK.ink;
-    g.globalAlpha = 1 - ey * .8;
+    g.globalAlpha = Math.sin(ey * Math.PI) * .9;
     g.beginPath(); g.arc(x + Math.sin(fl.phase + ey * 5) * fs * .65, y - fs * (.8 + ey * 1.4), P * .045, 0, 7); g.fill();
     g.globalAlpha = 1;
   }
@@ -536,9 +584,10 @@ function darknessOf(D) {
 const glowCap = () => INK.ground ? (INK.glow || '#8ff0d4') : INK.paper;
 // the darkness for one animation frame, kept small and stretched, which also blurs it softly
 function lightFrame(D, img, frame) {
+  frame = Math.round(frame * 4) / 4 % ANIM_FRAMES;   // 20 steps a cycle, each drawn once
   const a = img.anim, key = INK.ink + INK.paper;
   if (!a.lf || a.lf.key !== key) a.lf = { key, frames: [] };
-  if (a.lf.frames[frame]) return a.lf.frames[frame];
+  if (a.lf.frames[frame * 4]) return a.lf.frames[frame * 4];
   const S = 8, P = img.P, off = img.pad / P, c = document.createElement('canvas'); c.width = Math.ceil((D.w + off * 2) * S); c.height = Math.ceil((D.h + off * 2) * S);
   const g = c.getContext('2d'), t = frame / ANIM_FRAMES * 6.283, line = !INK.ground;
   g.fillStyle = INK.dark ? '#000' : line ? INK.ink : '#0d0b1c'; g.globalAlpha = a.dark * (INK.dark ? .62 : line ? .55 : 1); g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1;
@@ -550,7 +599,7 @@ function lightFrame(D, img, frame) {
     grd.addColorStop(0, 'rgba(0,0,0,1)'); grd.addColorStop(.45, 'rgba(0,0,0,.85)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
   }
-  return a.lf.frames[frame] = c;
+  return a.lf.frames[frame * 4] = c;
 }
 function drawLighting(g, D, img, frame) {
   if (!img.anim.dark) return;
@@ -575,7 +624,7 @@ function drawGlows(g, glows, P, frame) {
     // two spores floating up and fading
     for (let k = 0; k < 2; k++) {
       const u = ((frame + k * 2.5 + L.phase) % ANIM_FRAMES) / ANIM_FRAMES;
-      g.globalAlpha = (1 - u) * .9; g.fillStyle = INK.ground ? (L.kind === 'glowshroom' ? '#d6fff2' : '#efe0ff') : INK.ink;
+      g.globalAlpha = Math.sin(u * Math.PI) * .8; g.fillStyle = INK.ground ? (L.kind === 'glowshroom' ? '#d6fff2' : '#efe0ff') : INK.ink;
       g.beginPath(); g.arc(x + Math.sin(L.phase * 3 + k * 2 + u * 4) * P * .3, y - P * (.15 + u * .7), P * .04, 0, 7); g.fill();
       g.globalAlpha = 1;
     }
@@ -604,8 +653,9 @@ function drawDungeonAnim(g, D, img, frame, opt) {
     g.save(); g.translate((ch.x + .5) * P, (ch.y + .5) * P);
     madeOf('gold', () => PROPS.chest(g, P, ch));
     // Subtle 5-frame treasure glint on closed chests
-    if (!ch.opened && ((frame + ch.x + ch.y) % ANIM_FRAMES) === 0) {
-      g.strokeStyle = INK.ground ? '#fff6b8' : INK.ink; g.lineWidth = 1.6;
+    const glint = Math.pow(Math.max(0, Math.sin(frame / ANIM_FRAMES * 6.283 + ch.x + ch.y)), 6);
+    if (!ch.opened && glint > .05) {
+      g.globalAlpha = glint; g.strokeStyle = INK.ground ? '#fff6b8' : INK.ink; g.lineWidth = 1.6;
       const gx = P * .26, gy = -P * .22, s = P * .12;
       g.beginPath(); g.moveTo(gx - s, gy); g.lineTo(gx + s, gy); g.moveTo(gx, gy - s); g.lineTo(gx, gy + s); g.stroke();
     }

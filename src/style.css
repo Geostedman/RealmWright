@@ -187,3 +187,5 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 
 #dun header { gap: 8px; }
 @media (max-width: 1520px) { #dun header .btn[title] span { display: none; } }
+
+.fogbar { padding: 10px 18px 12px; border-bottom: 1.5px solid var(--ink); } .fogbar p { margin: 6px 0 8px; font-size: .9em; } .fogbar .row { display: flex; flex-wrap: wrap; gap: 6px; } .fogbar .check { font-weight: 600; }

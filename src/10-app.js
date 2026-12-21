@@ -239,29 +239,36 @@ const statHtml = (b, c, id) => `<details class="stat"><summary><b>${esc(cap1(b.n
   <div class="abil">${b.scores.map(q => `<div><b>${q[0]}</b>${q[1]}<span>${q[2]}</span></div>`).join('')}</div>
   ${b.times > 1 ? `<p><b>Attacks ${b.times === 2 ? 'twice' : 'three times'}</b> each turn, in any mix.</p>` : ''}${b.attacks.map(a => `<p><b>${esc(a.name)}</b> (${a.how}): ${a.hit} to hit, ${a.dmg} ${a.type} damage.</p>`).join('')}
   <p><b>${esc(b.special.name)}:</b> ${esc(b.special.text)}</p>${id ? `<p><button class="btn small" data-rm="${id}">Remove</button></p>` : ''}</details>`;
+// one slow, smooth cycle every few seconds, drawn about 30 times a second
+const DUN_CYCLE = 4200;
 let dunAnimTimer = null;
-function stopDunAnim() { if (dunAnimTimer) { clearInterval(dunAnimTimer); dunAnimTimer = null; } }
+function stopDunAnim() { if (dunAnimTimer) { cancelAnimationFrame(dunAnimTimer); dunAnimTimer = null; } }
 function startDunAnim() {
   stopDunAnim();
-  if (!dun || !dun.anim || $('#dun').hidden) return;
-  dunAnimTimer = setInterval(() => {
+  if (!dun || !dun.anim || $('#dun').hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let last = 0;
+  const tick = now => {
     if (!dun || !dun.anim || $('#dun').hidden) return stopDunAnim();
-    dun.frame = (dun.frame + 1) % ANIM_FRAMES;
+    dunAnimTimer = requestAnimationFrame(tick);
+    if (now - last < 33) return; last = now;
+    dun.frame = now % DUN_CYCLE / DUN_CYCLE * ANIM_FRAMES;
     dunDraw();
-  }, 220);
+  };
+  dunAnimTimer = requestAnimationFrame(tick);
 }
 function openDungeon(poi, level = 0) {
   stopDunAnim();
   const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false);
-  const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = !(dun && dun.anim === false), light = !(dun && dun.light === false);
+  const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = !(dun && dun.anim === false), light = !(dun && dun.light === false), weather = D.field && WEATHERS[poi.weather] ? poi.weather : 'clear';
   const party = world.doc.party || { level: 3, size: 4 }; level = D.level;
   const tokens = spawnEnemyTokens(D, party);
-  dun = { poi, D, gm, grid, showEnemies, anim, light, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
+  dun = { poi, D, gm, grid, showEnemies, anim, light, fogTool: null, fogVer: 0, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
+  fogLoad();
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
   el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
-  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${darknessOf(D) ? `<label class="check" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" title="Automatically place draggable tokens where enemies spawn"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> Enemy markers</label>${gm && tokens.length ? `<button class="btn small" data-d="respawn" title="Reset enemy tokens to spawn points" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${Object.entries(WEATHERS).map(([k, w]) => `<option value="${k}" ${k === weather ? 'selected' : ''}>${w.name}</option>`).join('')}</select></label>` : ''}${darknessOf(D) ? `<label class="check" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" title="Automatically place draggable tokens where enemies spawn"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> Enemy markers</label>${gm && tokens.length ? `<button class="btn small" data-d="respawn" title="Reset enemy tokens to spawn points" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside>${fogBar()}<div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
   el.hidden = false; paintDungeon(); fitDungeon(); startDunAnim(); $('[data-d=close]', el).focus({ preventScroll: true });
 }
 const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
@@ -273,15 +280,66 @@ function dunDraw() {
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
   g.setTransform(k * dun.s, 0, 0, k * dun.s, k * dun.x, k * dun.y); g.imageSmoothingQuality = 'high';
   g.drawImage(dun.img.c, 0, 0);
+  const wk = dun.D.field ? dun.poi.weather || 'clear' : 'clear'; ANIM_WIND = (WEATHERS[wk] && WEATHERS[wk].wind) || 1;
   drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm, light: dun.light });
+  drawWeather(g, dun.D, dun.img, dun.frame, wk);
   if (dun.hot >= 0) { const o = dun.D.rooms[dun.hot], P = dun.img.P; if (o) { g.strokeStyle = INK.ink; g.lineWidth = 5; g.beginPath(); g.arc(o.cx * P + dun.img.pad, o.cy * P + dun.img.pad, P * .8, 0, 7); g.stroke(); } }
+  drawFog(g);
   if (dun.gm && dun.showEnemies && dun.tokens && dun.tokens.length) drawDungeonTokens(g, dun.D, dun.img, dun.tokens, { hoverId: dun.hoverTok && dun.hoverTok.id, dragId: dun.dragTok && dun.dragTok.id });
+}
+// ---------- fog of war: players see only what the storyteller has revealed ----------
+// Saved on the place, one map per level, as hex digits of 4 cells each. A new layout starts with no fog.
+const fogKey = () => dun.level + ':' + dun.D.w + 'x' + dun.D.h + ':' + dun.D.rooms.length;
+function fogLoad() {
+  const f = dun.poi.fog && dun.poi.fog[fogKey()], D = dun.D; dun.fog = null; dun.fogVer++;
+  if (f == null) return; const a = dun.fog = new Uint8Array(D.w * D.h);
+  for (let i = 0; i < a.length; i++) a[i] = parseInt(f[i >> 2] || '0', 16) >> (i & 3) & 1;
+}
+function fogSave() {
+  const a = dun.fog; let s = ''; if (a) for (let i = 0; i < a.length; i += 4) s += (a[i] | (a[i + 1] || 0) << 1 | (a[i + 2] || 0) << 2 | (a[i + 3] || 0) << 3).toString(16);
+  const p = dun.poi, k = fogKey(); change(() => { if (a) p.fog = { ...(p.fog || {}), [k]: s }; else if (p.fog) { delete p.fog[k]; if (!Object.keys(p.fog).length) delete p.fog; } }, { light: true, soft: true });
+}
+// a room and the walls around it
+function fogRoom(i, on) {
+  const D = dun.D, o = D.rooms[i]; if (!o || !dun.fog) return;
+  for (const c of o.cells) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = c[0] + dx, y = c[1] + dy; if (x >= 0 && y >= 0 && x < D.w && y < D.h) dun.fog[y * D.w + x] = on ? 1 : 0; }
+  dun.fogVer++;
+}
+function fogBrush(gx, gy, on) {
+  const D = dun.D, r = 1.6; let hit = false;
+  for (let y = Math.floor(gy - r); y <= gy + r; y++) for (let x = Math.floor(gx - r); x <= gx + r; x++) if (x >= 0 && y >= 0 && x < D.w && y < D.h && dist(x + .5, y + .5, gx, gy) <= r && dun.fog[y * D.w + x] !== (on ? 1 : 0)) { dun.fog[y * D.w + x] = on ? 1 : 0; hit = true; }
+  if (hit) { dun.fogVer++; dunDraw(); }
+}
+function fogBar() {
+  const on = !!dun.fog, t = dun.fogTool;
+  return `<div class="fogbar"><label class="check"><input type="checkbox" data-d="fog" ${on ? 'checked' : ''}> Fog of war</label>${on ? `<p>Players see only what you reveal. Right-click a room, or drag with a brush.</p><div class="row"><div class="seg" role="group" aria-label="Fog brush"><button class="btn small" data-d="fogshow" aria-pressed="${t === 'show'}">Reveal brush</button><button class="btn small" data-d="foghide" aria-pressed="${t === 'hide'}">Cover brush</button></div><button class="btn small" data-d="fogall">Show all</button><button class="btn small" data-d="fognone">Cover all</button></div>` : ''}</div>`;
+}
+function fogRedraw() { const b = $('#dun .fogbar'); if (b) b.outerHTML = fogBar(); $('#dun canvas').style.cursor = dun.fogTool ? 'crosshair' : ''; dunDraw(); }
+// soft-edged cover, rebuilt only when the fog changes; the storyteller sees through it
+function fogLayer() {
+  if (dun.fogImg && dun.fogImg.ver === dun.fogVer && dun.fogImg.ink === INK.ink + INK.paper) return dun.fogImg.c;
+  const D = dun.D, img = dun.img, P = img.P, off = img.pad / P, S = 2, m = document.createElement('canvas');
+  m.width = Math.ceil((D.w + off * 2) * S); m.height = Math.ceil((D.h + off * 2) * S);
+  const q = m.getContext('2d'); q.fillStyle = '#000'; q.fillRect(0, 0, m.width, m.height);
+  for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (dun.fog[y * D.w + x]) q.clearRect((x + off) * S, (y + off) * S, S, S);
+  const c = document.createElement('canvas'); c.width = img.c.width; c.height = img.c.height;
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(m, 0, 0, m.width, m.height, 0, 0, m.width / S * P, m.height / S * P);
+  g.globalCompositeOperation = 'source-in'; g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-atop'; g.strokeStyle = INK.ink; g.globalAlpha = .16; g.lineWidth = 1.2; g.beginPath();
+  for (let k = -c.height; k < c.width; k += 9) { g.moveTo(k, 0); g.lineTo(k + c.height, c.height); } g.stroke();
+  dun.fogImg = { c, ver: dun.fogVer, ink: INK.ink + INK.paper }; return c;
+}
+function drawFog(g, forPicture) {
+  if (!dun.fog) return; if (forPicture && dun.gm) return;
+  g.save(); g.globalAlpha = dun.gm ? .55 : 1; g.drawImage(fogLayer(), 0, 0); g.restore();
 }
 function closeDungeon() { stopDunAnim(); $('#dun').hidden = true; $('#dun').innerHTML = ''; map.c.focus({ preventScroll: true }); }
 function exportDungeonPng() {
   const out = document.createElement('canvas'); out.width = dun.img.c.width; out.height = dun.img.c.height;
   const g = out.getContext('2d'); g.drawImage(dun.img.c, 0, 0);
   drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm, light: dun.light });
+  if (dun.D.field) drawWeather(g, dun.D, dun.img, dun.frame, dun.poi.weather || 'clear');
+  drawFog(g, true);
   if (dun.gm && dun.showEnemies && dun.tokens && dun.tokens.length) drawDungeonTokens(g, dun.D, dun.img, dun.tokens, {});
   out.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
 }
@@ -311,7 +369,7 @@ function hitDunProp(list, gx, gy) {
   return null;
 }
 function wireDungeon() {
-  const el = $('#dun'); let drag = null, tokDrag = null;
+  const el = $('#dun'); let drag = null, tokDrag = null, fogDrag = false;
   const redo = l => { const k = dun; openDungeon(k.poi, l); };
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
   const focusRoom = idx => { if (idx < 0 || idx >= dun.D.rooms.length) return; dun.hot = idx; mark(); const li = $('li[data-r="' + idx + '"]', el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
@@ -330,11 +388,15 @@ function wireDungeon() {
     if (k === 'trouble') newInside(dun.poi, s => openDungeon(s), true);
     if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => redo(0));
     if (k === 'png') exportDungeonPng();
+    if (k === 'fogshow' || k === 'foghide') { const t = k === 'fogshow' ? 'show' : 'hide'; dun.fogTool = dun.fogTool === t ? null : t; fogRedraw(); }
+    if ((k === 'fogall' || k === 'fognone') && dun.fog) { dun.fog.fill(k === 'fogall' ? 1 : 0); dun.fogVer++; fogSave(); fogRedraw(); }
     if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; } dunDraw(); toast('Enemy markers reset to spawn positions'); }
   });
   el.addEventListener('change', e => {
     const k = e.target.dataset.d;
     if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); }
+    if (k === 'fog') { if (e.target.checked) { dun.fog = new Uint8Array(dun.D.w * dun.D.h); const s = dun.D.stairs.find(q => q.dir === 'in'), at = s ? roomAt(dun.D, s.x, s.y) : -1; fogRoom(at >= 0 ? at : 0, true); } else { dun.fog = null; dun.fogTool = null; } dun.fogVer++; fogSave(); fogRedraw(); return; }
+    if (k === 'weather') { const p = dun.poi, v = e.target.value; change(() => { if (v === 'clear') delete p.weather; else p.weather = v; }, { light: true, soft: true }); dunDraw(); return; }
     if (k === 'light') { dun.light = e.target.checked; dunDraw(); }
     if (k === 'anim') { dun.anim = e.target.checked; dun.anim ? startDunAnim() : stopDunAnim(); dunDraw(); }
     if (k === 'enemies') { dun.showEnemies = e.target.checked; paintDungeon(); dunDraw(); const rb = $('[data-d=respawn]', el); if (rb) rb.hidden = !dun.showEnemies; }
@@ -363,11 +425,13 @@ function wireDungeon() {
   });
   el.addEventListener('pointerdown', e => {
     if (e.target.tagName !== 'CANVAS' || e.button) return;
+    if (dun.fogTool && dun.fog && dun.gm) { const { gx, gy } = dunGridPos(e); fogDrag = true; try { e.target.setPointerCapture(e.pointerId); } catch {} fogBrush(gx, gy, dun.fogTool === 'show'); return; }
     const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy);
     if (tok) { tokDrag = { tok, sx: e.clientX, sy: e.clientY, dist: 0, ox: tok.x - gx, oy: tok.y - gy }; dun.dragTok = tok; showTip(null); try { e.target.setPointerCapture(e.pointerId); } catch {} dunDraw(); return; }
     drag = [e.clientX, e.clientY, 0]; try { e.target.setPointerCapture(e.pointerId); } catch {}
   });
   el.addEventListener('pointermove', e => {
+    if (fogDrag) { const { gx, gy } = dunGridPos(e); fogBrush(gx, gy, dun.fogTool === 'show'); return; }
     if (tokDrag) {
       const { gx, gy } = dunGridPos(e);
       tokDrag.dist += Math.abs(e.clientX - tokDrag.sx) + Math.abs(e.clientY - tokDrag.sy);
@@ -389,6 +453,7 @@ function wireDungeon() {
     }
   });
   el.addEventListener('pointerup', e => {
+    if (fogDrag) { fogDrag = false; fogSave(); return; }
     if (tokDrag) {
       const td = tokDrag; tokDrag = null; dun.dragTok = null;
       if (td.dist < 5) { td.tok.dead = !td.tok.dead; focusRoom(td.tok.room); }
