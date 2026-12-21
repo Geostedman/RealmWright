@@ -1306,7 +1306,7 @@ function refreshWorld(world) {
   world.byId = new Map(doc.pois.map(p => [p.id, p]));
   world.towns = doc.pois.filter(p => isTown(p.kind));
   world.cities = world.cities || new Map();
-  world.roads = doc.roads.map(rd => { const l = smoothLine(T, rd.pts, rd.k === 'sea' ? 4 : 5, rd.k === 'sea' ? 0 : 1.3); l.k = rd.k; return l; });
+  world.roads = doc.roads.map(rd => { const l = smoothLine(T, rd.pts, rd.k === 'sea' ? 4 : 5, rd.k === 'sea' ? 0 : 1.3); l.k = rd.k; if (rd.k !== 'sea') keepDry(T, l); return l; });
   layTerritory(world);
 }
 function nationAt(world, x, y) {
@@ -1345,6 +1345,27 @@ function settle(T, x, y, R, coast) {
 }
 
 // ----- roads -----
+// Roads are laid on the four-mile grid, but the coast drawn up close wiggles finer than that, and the road's
+// own wobble can carry it out over a bay. Walk any wet stretch back uphill onto land, a little past the shore.
+function keepDry(T, l) {
+  const n = l.x.length, wet = (x, y) => shoreAt(T, x, y, .05) < .006, moved = new Uint8Array(n); let any = false;
+  for (let i = 1; i < n - 1; i++) {                       // the ends sit in towns, which may be on the water
+    let x = l.x[i], y = l.y[i]; if (!wet(x, y)) continue;
+    for (let k = 0, go = 0; k < 40 && go < 6; k++) {
+      const h = .25, gx = shoreAt(T, x + h, y, .05) - shoreAt(T, x - h, y, .05), gy = shoreAt(T, x, y + h, .05) - shoreAt(T, x, y - h, .05), m = Math.hypot(gx, gy) || 1;
+      x += gx / m * .2; y += gy / m * .2; go += .2; if (!wet(x, y) && shoreAt(T, x, y, .05) > .02) break;
+    }
+    if (!wet(x, y)) { l.x[i] = x; l.y[i] = y; moved[i] = 1; any = true; }   // still wet after six miles: a real crossing, leave it
+  }
+  if (!any) return;
+  // soften the kinks the nudges leave, without letting anything slide back into the water
+  for (let pass = 0; pass < 2; pass++) for (let i = 1; i < n - 1; i++) {
+    if (!moved[i - 1] && !moved[i] && !moved[i + 1]) continue;
+    const x = (l.x[i - 1] + 2 * l.x[i] + l.x[i + 1]) / 4, y = (l.y[i - 1] + 2 * l.y[i] + l.y[i + 1]) / 4; if (!wet(x, y)) { l.x[i] = x; l.y[i] = y; }
+  }
+  for (let i = 1; i < n; i++) l.d[i] = l.d[i - 1] + dist(l.x[i], l.y[i], l.x[i - 1], l.y[i - 1]);
+  l.len = l.d[n - 1]; l.box = [Math.min(...l.x), Math.min(...l.y), Math.max(...l.x), Math.max(...l.y)];
+}
 function buildRoads(world, r) {
   const { doc, T } = world, towns = doc.pois.filter(q => isTown(q.kind)), edges = [];
   const land = q => {
@@ -6913,7 +6934,7 @@ function wire() {
 function loadShared(doc, realm) {
   busy(() => { const v = map && { x: map.x, y: map.y, s: map.s }; setInk(doc.ink || 'white'); world = openDoc(doc); root = world.doc; const there = realm && docOf(root, realm); if (there && there !== root) { world = finishWorld({ doc: there, T: world.T }); setInk(there.ink || 'white'); } show(true); if (v) Object.assign(map, v); map.dirty = true; }, 'Updating the map');
 }
-window.realmwright = { load: loadShared, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { load: loadShared, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();
 
 })();
