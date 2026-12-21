@@ -60,7 +60,7 @@ Object.assign(PROPS, {
 });
 
 // ---------- chamber event storytelling props ----------
-Object.assign(PROP_STUFF, { dais: 'stone', banner: 'cloth', barricade: 'wood', bedroll: 'cloth', plinth: 'stone', chalk: 'pale', tracks: 'pale', torch: 'gold' });
+Object.assign(PROP_STUFF, { dais: 'stone', banner: 'cloth', barricade: 'wood', bedroll: 'cloth', plinth: 'stone', chalk: 'pale', tracks: 'pale', torch: 'gold', glowshroom: 'leaf' });
 Object.assign(PROPS, {
   dais(g, P, i) {
     const w = (i.w || 3) * P, h = (i.h || 2) * P;
@@ -112,5 +112,15 @@ Object.assign(PROPS, {
     g.lineWidth = 1.8; g.strokeStyle = INK.ink;
     ring(g, 0, 0, P * .17, INK.paper);
     dot(g, 0, 0, P * .07);
+  },
+  glowshroom(g, P, i) {
+    // a clump of three mushrooms with pale caps; the glow itself is drawn live
+    g.rotate((i.v || 0) * 1.3); g.lineWidth = 1.5; g.strokeStyle = INK.ink;
+    for (const [x, y, s] of [[-.2, .12, .8], [.16, .06, 1], [-.02, -.2, .65]]) {
+      const X = x * P * 1.25, Y = y * P * 1.25, w = P * .25 * s;
+      g.fillStyle = INK.paper; g.beginPath(); g.rect(X - w * .22, Y - w * .1, w * .44, w * .9); g.fill(); g.stroke();
+      g.fillStyle = glowCap(); g.beginPath(); g.ellipse(X, Y - w * .1, w, w * .62, 0, Math.PI, 0); g.closePath(); g.fill(); g.stroke();
+      dot(g, X - w * .35, Y - w * .38, P * .022); dot(g, X + w * .3, Y - w * .32, P * .018);
+    }
   }
 });

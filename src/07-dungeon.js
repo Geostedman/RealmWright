@@ -56,7 +56,7 @@ function genDungeon(doc, poi, level) {
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
   stock(D, doc, poi, r, kind); addExtras(D, doc, poi);
-  stageEvents(D, r, kind);
+  stageEvents(D, r, kind); lightUp(D, kind);
   return D;
 }
 const bySize = (D, small, medium, large) => D.size === 'small' ? small : D.size === 'large' ? large : medium;
@@ -355,6 +355,39 @@ function stageEvents(D, r, kind) {
     }
     o.eventTags = [...new Set(tags)];
   });
+}
+
+// ---------- light sources: torches in halls, glowing mushrooms and crystals in caves ----------
+// Uses its own dice, so the rest of the map comes out the same as before.
+const LIGHT_T = new Set(['fire', 'brazier', 'torch', 'hearth', 'forge', 'candles', 'glowshroom', 'crystal', 'gateway']);
+function lightUp(D, kind) {
+  if (D.field || (D.house && !D.cellar) || kind === 'ruin') return;
+  const r = makeRng(hashStr('lights:' + kind + ':' + D.w + 'x' + D.h + ':' + D.level + ':' + D.rooms.length));
+  const has = (o, set) => D.items.some(i => set.has(i.t) && o.cells.some(c => c[0] === i.x && c[1] === i.y));
+  const put = (o, k, t, prefer) => { const c = eventSpot(D, o, r, prefer); if (c) D.items.push({ t, x: c[0], y: c[1], rot: 0, v: r.int(0, 3), room: k }); };
+  D.rooms.forEach((o, k) => {
+    if (D.cave && kind !== 'mine') {
+      // caves glow: clumps of luminous mushrooms along the walls, crystals in some hollows
+      const crystals = /crystal/i.test(o.name || ''), n = crystals ? 1 : clamp(Math.round(o.cells.length / 34), 1, 4);
+      if (kind !== 'lair' || r.chance(.6)) for (let q = 0; q < n; q++) if (r.chance(.8)) put(o, k, 'glowshroom', 'wall');
+      if (crystals) for (let q = 0; q < 3; q++) put(o, k, 'crystal', 'wall');
+      else if (r.chance(.28)) put(o, k, 'crystal', 'wall');
+    } else if (D.cave) {
+      // mines are worked by people, so they keep torches lit
+      if (!has(o, LIGHT_T)) for (let q = clamp(Math.round(o.cells.length / 110), 1, 2); q > 0; q--) put(o, k, 'torch', 'wall');
+      if (r.chance(.3)) put(o, k, 'glowshroom', 'wall');
+    } else if (!has(o, LIGHT_T) && r.chance(.72)) put(o, k, kind === 'crypt' && r.chance(.55) ? 'candles' : 'torch', 'wall');
+  });
+  if (D.cave) return;
+  // sconces now and then along the corridors
+  const inRoom = new Set(); for (const o of D.rooms) for (const c of o.cells) inRoom.add(c[0] + ',' + c[1]);
+  const spots = [];
+  for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) {
+    if (G(D, x, y) !== 1 || inRoom.has(x + ',' + y) || D.items.some(i => i.x === x && i.y === y) || D.doors.some(d => Math.abs(d.x - x) + Math.abs(d.y - y) < 2)) continue;
+    if (!G(D, x + 1, y) + !G(D, x - 1, y) + !G(D, x, y + 1) + !G(D, x, y - 1) >= 2) spots.push([x, y]);
+  }
+  const lit = [];
+  for (const c of r.shuffle(spots)) if (!lit.some(q => Math.abs(q[0] - c[0]) + Math.abs(q[1] - c[1]) < 9) && r.chance(.7)) { lit.push(c); D.items.push({ t: 'torch', x: c[0], y: c[1], rot: 0, v: 0 }); }
 }
 
 // Smart tactical enemy spawn tokens for every chamber that has enemies

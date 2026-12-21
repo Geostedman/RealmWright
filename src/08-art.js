@@ -137,7 +137,7 @@ function drawDungeon(D, opt) {
   const P = CELLPX, pad = P, c = document.createElement('canvas'); c.width = D.w * P + pad * 2; c.height = D.h * P + pad * 2;
   const g = c.getContext('2d'), r = makeRng(D.w * 31 + D.rooms.length * 7 + D.level); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.translate(pad, pad); g.lineCap = g.lineJoin = 'round';
   const liveAnim = !!opt.liveAnim;
-  const anim = { water: [], grass: [], trees: [], fires: [], motes: [], chests: [], traps: [] };
+  const anim = { water: [], grass: [], trees: [], fires: [], motes: [], chests: [], traps: [], lights: [], glows: [], dark: darknessOf(D) };
   if (D.house && !D.cellar) houseGround(g, D, P, opt);
   const floor = !INK.ground ? INK.paper : D.field ? INK.ground[opt.ground || 0] : D.cave ? INK.rock[0] : INK.street;
   const shape = new Path2D();
@@ -187,6 +187,7 @@ function drawDungeon(D, opt) {
   D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => {
     if (i.gm && !opt.gm) return;
     if (FIRE_T.has(i.t)) anim.fires.push({ x: i.x + .5, y: i.y + .5, big: i.t === 'fire' || i.t === 'hearth' || i.t === 'forge', phase: hash01(19, i.x, i.y) * 6.283 });
+    const lr = LIGHT_REACH[i.t]; if (lr) { const L = { x: i.x + .5, y: i.y + .5, r: lr, cool: !FIRE_T.has(i.t), kind: i.t, phase: hash01(29, i.x, i.y) * 6.283 }; anim.lights.push(L); if (L.cool) anim.glows.push(L); }
     if (i.t === 'chest') {
       anim.chests.push(i);
       if (liveAnim) return;
@@ -218,13 +219,19 @@ function drawDungeon(D, opt) {
     const c0 = rm && rm.cells.length ? rm.cells[Math.floor(hash01(81, k, D.w) * rm.cells.length)] : [D.w / 2, D.h / 2];
     anim.motes.push({ x: c0[0] + hash01(82, k, D.h), y: c0[1] + hash01(83, k, D.w), phase: hash01(84, k, 3) * 6.283, r: hash01(85, k, 7) });
   }
-  if (!liveAnim) drawAnimFires(g, anim.fires, P, 0);
+  for (const s of D.stairs) if (s.dir === 'in') anim.lights.push({ x: s.x + .5, y: s.y + .5, r: 3.4, day: true, phase: 0 });   // daylight spills in at the way in
+  if (!liveAnim) { drawAnimFires(g, anim.fires, P, 0); drawGlows(g, anim.glows, P, 0); if (anim.dark) { g.save(); g.translate(-pad, -pad); drawLighting(g, D, { P, pad, anim }, 0); g.restore(); } }
+  const img = { c, pad, P, anim, opt };
+  if (!liveAnim || !anim.dark) drawKeys(g, D, P, opt);
+  return img;
+}
+function drawKeys(g, D, P, opt) {
+  const r = makeRng(D.w * 31 + D.rooms.length * 7 + D.level);
   if (opt.keys !== false) for (const o of D.rooms) {
     const x = o.cx * P, y = o.cy * P; g.font = `700 ${P * .62}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.beginPath(); g.arc(x, y, P * .48, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = 2; g.strokeStyle = INK.ink; g.stroke(); g.fillStyle = INK.ink; g.fillText(o.n, x, y + 1);
     if (opt.gm && !opt.hideMarks) for (const m of [...(o.mark ? [o.mark] : []), ...(o.marks || [])]) { const X = (m[0] + .5) * P, Y = (m[1] + .5) * P; g.beginPath(); g.arc(X, Y, P * .46, 0, 7); g.fillStyle = INK.ink; g.fill(); g.strokeStyle = INK.paper; g.lineWidth = 2; g.stroke(); g.save(); g.translate(X, Y + P * .27); g.strokeStyle = INK.ink; const q = pen(g, P * .78, 1.2); GLYPHS.skull(q, r); g.restore(); }
   }
-  return { c, pad, P, anim };
 }
 const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
 function wetCells(D, g, P, r, anim, liveAnim) {
@@ -519,6 +526,63 @@ function drawAnimMotes(g, motes, D, P, frame) {
   g.restore();
 }
 
+// ---------- lighting: the dark between the lights ----------
+const LIGHT_REACH = { torch: 2.8, candles: 2, brazier: 3.4, fire: 4.2, hearth: 4, forge: 4, glowshroom: 2.4, crystal: 2.6, gateway: 3.6 };
+// how dark a place is with no light at all: caves darkest, towers have windows, ruins are open to the sky
+function darknessOf(D) {
+  if (D.field || (D.house && !D.cellar) || D.kind === 'ruin') return 0;
+  return D.cave ? .7 : D.layout === 'tower' ? .42 : .6;
+}
+const glowCap = () => INK.ground ? (INK.glow || '#8ff0d4') : INK.paper;
+// the darkness for one animation frame, kept small and stretched, which also blurs it softly
+function lightFrame(D, img, frame) {
+  const a = img.anim, key = INK.ink + INK.paper;
+  if (!a.lf || a.lf.key !== key) a.lf = { key, frames: [] };
+  if (a.lf.frames[frame]) return a.lf.frames[frame];
+  const S = 8, P = img.P, off = img.pad / P, c = document.createElement('canvas'); c.width = Math.ceil((D.w + off * 2) * S); c.height = Math.ceil((D.h + off * 2) * S);
+  const g = c.getContext('2d'), t = frame / ANIM_FRAMES * 6.283, line = !INK.ground;
+  g.fillStyle = INK.dark ? '#000' : line ? INK.ink : '#0d0b1c'; g.globalAlpha = a.dark * (INK.dark ? .62 : line ? .55 : 1); g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1;
+  g.globalCompositeOperation = 'destination-out';
+  for (const L of a.lights) {
+    const wob = L.day ? 1 : L.cool ? 1 + Math.sin(t + L.phase) * .06 : 1 + Math.sin(t * 2 + L.phase) * .07 + Math.sin(t * 3 + L.phase * 2) * .04;
+    const x = (L.x + off) * S, y = (L.y + off) * S, rad = L.r * S * wob;
+    const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+    grd.addColorStop(0, 'rgba(0,0,0,1)'); grd.addColorStop(.45, 'rgba(0,0,0,.85)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+  }
+  return a.lf.frames[frame] = c;
+}
+function drawLighting(g, D, img, frame) {
+  if (!img.anim.dark) return;
+  const c = lightFrame(D, img, frame), P = img.P, off = img.pad / P;
+  g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(c, 0, 0, c.width, c.height, 0, 0, c.width / 8 * P, c.height / 8 * P); g.restore();
+  void off;
+}
+// soft coloured glow and drifting spores around mushrooms, crystals and portals
+function drawGlows(g, glows, P, frame) {
+  if (!glows || !glows.length) return;
+  const t = frame / ANIM_FRAMES * 6.283;
+  g.save();
+  for (const L of glows) {
+    const x = L.x * P, y = L.y * P, pulse = .5 + .5 * Math.sin(t + L.phase), rad = P * (1.5 + pulse * .35) * (L.kind === 'gateway' ? 1.6 : 1);
+    if (INK.ground) {
+      const rgb = L.kind === 'glowshroom' ? '110, 240, 205' : '190, 140, 255';
+      const grd = g.createRadialGradient(x, y, P * .05, x, y, rad);
+      grd.addColorStop(0, `rgba(${rgb}, ${.55 + pulse * .25})`); grd.addColorStop(.5, `rgba(${rgb}, .22)`); grd.addColorStop(1, `rgba(${rgb}, 0)`);
+      g.fillStyle = grd; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+    }
+    // two spores floating up and fading
+    for (let k = 0; k < 2; k++) {
+      const u = ((frame + k * 2.5 + L.phase) % ANIM_FRAMES) / ANIM_FRAMES;
+      g.globalAlpha = (1 - u) * .9; g.fillStyle = INK.ground ? (L.kind === 'glowshroom' ? '#d6fff2' : '#efe0ff') : INK.ink;
+      g.beginPath(); g.arc(x + Math.sin(L.phase * 3 + k * 2 + u * 4) * P * .3, y - P * (.15 + u * .7), P * .04, 0, 7); g.fill();
+      g.globalAlpha = 1;
+    }
+  }
+  g.restore();
+}
+
 function drawDungeonAnim(g, D, img, frame, opt) {
   const P = img.P, a = img.anim;
   if (!a) return;
@@ -547,10 +611,13 @@ function drawDungeonAnim(g, D, img, frame, opt) {
     }
     g.restore();
   }
+  if (a.dark && opt.light !== false) { g.save(); g.translate(-img.pad, -img.pad); drawLighting(g, D, img, frame); g.restore(); }
+  drawGlows(g, a.glows, P, frame);
   drawAnimFires(g, a.fires, P, frame);
   if (D.field) drawAnimTrees(g, a.trees, P, frame);
   drawAnimMotes(g, a.motes, D, P, frame);
   if (D.field) g.restore();
+  if (a.dark) drawKeys(g, D, P, img.opt);
   g.restore();
 }
 
