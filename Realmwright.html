@@ -6413,6 +6413,7 @@ function dunDraw() {
   if (dun.focus != null && dun.D.rooms[dun.focus]) { const b = roomBox(dun.D.rooms[dun.focus]), P = dun.img.P, p = dun.img.pad; g.save(); g.strokeStyle = INK.ink; g.lineWidth = 3 / Math.max(.4, dun.s); g.setLineDash([12, 8]); g.strokeRect(p + (b[0] - .6) * P, p + (b[1] - .6) * P, (b[2] - b[0] + 1.2) * P, (b[3] - b[1] + 1.2) * P); g.restore(); }
   drawPresenter();
   const vt = visTokens(); if (vt.length) drawDungeonTokens(g, dun.D, dun.img, vt, { hoverId: dun.hoverTok && dun.hoverTok.id, dragId: dun.dragTok && dun.dragTok.id, sel: dun.sel });
+  if (dun.grid) drawRulers(g, dun.D, dun.img, k, dun.s, dun.x, dun.y, dun.hoverCell);
   if (dun.box) { const P = dun.img.P, p = dun.img.pad, b = dun.box; g.save(); g.strokeStyle = INK.ink; g.lineWidth = 2 / Math.max(.4, dun.s); g.setLineDash([8, 6]); g.fillStyle = 'rgba(244,201,93,.14)'; const x = p + Math.min(b[0], b[2]) * P, y = p + Math.min(b[1], b[3]) * P, w = Math.abs(b[2] - b[0]) * P, h = Math.abs(b[3] - b[1]) * P; g.fillRect(x, y, w, h); g.strokeRect(x, y, w, h); g.restore(); }
 }
 // ---------- fog of war: players see only what the storyteller has revealed ----------
@@ -6510,6 +6511,22 @@ function hpDialog(list) {
     toast(`${which === 'heal' ? 'Healed' : 'Dealt'} ${which === 'heal' ? n : half} ${list.length > 1 ? `to ${list.length} markers` : ''}`.trim());
   });
 }
+// ---------- grid names, so a player can say "move me to G6" ----------
+const colName = i => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + i % 26);
+const cellName = (x, y) => colName(x) + (y + 1);
+// letters along the top and numbers down the left, pinned to the screen edges
+function drawRulers(g, D, img, k, s, ox, oy, hot) {
+  const c = g.canvas, W = c.width, H = c.height, P = img.P, cell = P * s * k, T = Math.round(22 * k);
+  const at = (i, o) => k * (o + (img.pad + (i + .5) * P) * s), step = Math.max(1, Math.ceil((D.w > 26 ? 25 : 17) * k / cell)), stepY = Math.max(1, Math.ceil(16 * k / cell));
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = INK.paper; g.globalAlpha = .9; g.fillRect(0, 0, W, T); g.fillRect(0, 0, T, H); g.globalAlpha = 1;
+  g.strokeStyle = INK.ink; g.lineWidth = k; g.beginPath(); g.moveTo(T, T); g.lineTo(W, T); g.moveTo(T, T); g.lineTo(T, H); g.stroke();
+  g.font = `700 ${Math.round(Math.min(13 * k, cell * .55 + 6 * k))}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < D.w; i += step) { const x = at(i, ox); if (x < T || x > W) continue; const on = hot && hot[0] === i; if (on) { g.fillStyle = '#f4c95d'; g.fillRect(x - cell / 2, 0, cell, T); } g.fillStyle = INK.ink; g.fillText(colName(i), x, T / 2 + k); }
+  for (let j = 0; j < D.h; j += stepY) { const y = at(j, oy); if (y < T || y > H) continue; const on = hot && hot[1] === j; if (on) { g.fillStyle = '#f4c95d'; g.fillRect(0, y - cell / 2, T, cell); } g.fillStyle = INK.ink; g.fillText(String(j + 1), T / 2, y + k); }
+  if (hot) { g.fillStyle = INK.ink; g.font = `700 ${Math.round(10 * k)}px ${SERIF}`; g.fillText(cellName(hot[0], hot[1]), T / 2, T / 2 + k); }
+  g.restore();
+}
 // the cells a room covers, as [left, top, right, bottom]
 function roomBox(o) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const c of o.cells) { x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]); x1 = Math.max(x1, c[0] + 1); y1 = Math.max(y1, c[1] + 1); } return [x0, y0, x1, y1]; }
 // double-click a room: both screens close in on it; again (or on empty ground) to see everything
@@ -6575,7 +6592,7 @@ function drawPresenter() {
   const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
   if (!on) return;
   const D = dun.D;
-  if (!dun.pimg) dun.pimg = drawDungeon(D, { gm: false, grid: dun.grid, ground: groundOf(dun.poi), liveAnim: true, hideMarks: true });
+  if (!dun.pimg) dun.pimg = drawDungeon(D, { gm: false, grid: true, ground: groundOf(dun.poi), liveAnim: true, hideMarks: true });
   const img = dun.pimg, P = img.P, f = dun.fog;
   // frame what has been revealed, or the whole map without fog
   let x0 = 0, y0 = 0, x1 = D.w, y1 = D.h;
@@ -6595,6 +6612,7 @@ function drawPresenter() {
   // enemy markers only where the players can see
   // the party is always shown; enemy markers only where the players can see
   if (dun.tokens) { const seen = dun.tokens.filter(t => t.role === 'hero' || f && dun.showEnemies && f[Math.floor(t.y) * D.w + Math.floor(t.x)]); if (seen.length) drawDungeonTokens(g, D, img, seen, {}); }
+  drawRulers(g, D, img, k, v.s, v.x, v.y);
 }
 addEventListener('pagehide', () => { if (pres && !pres.closed) pres.close(); });
 function closeDungeon() { stopDunAnim(); $('#dun').hidden = true; $('#dun').innerHTML = ''; drawPresenter(); map.c.focus({ preventScroll: true }); }
@@ -6723,7 +6741,8 @@ function wireDungeon() {
     if (e.target.tagName === 'CANVAS' && dun && dun.img) {
       const { gx, gy, sx, sy } = dunGridPos(e), tok = hitDunToken(gx, gy), prevHover = dun.hoverTok;
       dun.hoverTok = tok;
-      if (tok) { e.target.style.cursor = 'pointer'; showTip(tok.name + (tok.num ? ' #' + tok.num : '') + ' • AC ' + tok.ac + ' • HP ' + tok.hp + '/' + tok.maxHp + (tok.dead ? ' (Defeated)' : '') + ' — Drag to move. Click to mark ' + (tok.role === 'hero' ? 'down' : 'defeated') + '. Shift-click to select several.', sx, sy); if (prevHover !== tok) dunDraw(); return; }
+      { const cx = Math.floor(gx), cy = Math.floor(gy), on = cx >= 0 && cy >= 0 && cx < dun.D.w && cy < dun.D.h ? [cx, cy] : null; if (String(on) !== String(dun.hoverCell)) { dun.hoverCell = on; if (dun.grid && !dunAnimTimer) dunDraw(); } }
+      if (tok) { e.target.style.cursor = 'pointer'; showTip(tok.name + (tok.num ? ' #' + tok.num : '') + ' • ' + cellName(Math.floor(tok.x), Math.floor(tok.y)) + ' • AC ' + tok.ac + ' • HP ' + tok.hp + '/' + tok.maxHp + (tok.dead ? ' (Defeated)' : '') + ' — Drag to move. Click to mark ' + (tok.role === 'hero' ? 'down' : 'defeated') + '. Shift-click to select several.', sx, sy); if (prevHover !== tok) dunDraw(); return; }
       const ch = hitDunProp(dun.img.anim && dun.img.anim.chests, gx, gy);
       if (ch) { e.target.style.cursor = 'pointer'; const rm = ch.room != null ? dun.D.rooms[ch.room] : null; showTip('Treasure chest (' + (ch.opened ? 'Open' : 'Closed') + ')' + (rm && rm.loot ? ': ' + rm.loot : '') + ' — Click to ' + (ch.opened ? 'close' : 'open'), sx, sy); if (prevHover) dunDraw(); return; }
       const tr = dun.gm ? hitDunProp(dun.img.anim && dun.img.anim.traps, gx, gy) : null;
