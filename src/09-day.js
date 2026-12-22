@@ -22,7 +22,7 @@ function drawDaylight(v, g) {
   if (n > .02) {
     const lamp = (x, y, r, rgb, a) => { const p = v.toScreen(x, y); if (p[0] > -r && p[1] > -r && p[0] < v.w + r && p[1] < v.h + r) lamps.push([p[0], p[1], r, rgb, a * n]); };
     for (const t of v.world.doc.pois) {
-      if (t.ruined || gone(t) || t.secret && v.viewer) continue; const T = TOWN_KINDS[t.kind];
+      if (t.ruined || gone(t) || t.secret && v.viewer || veiled(t)) continue; const T = TOWN_KINDS[t.kind];
       if (T) {
         const R = T.r * s; lamp(t.x, t.y, Math.max([26, 20, 14, 9][T.rank], R * 1.5), '255,190,104', R > 120 ? .5 : .8);
         if (s > 300 && dist(t.x, t.y, v.x, v.y) * s < Math.max(v.w, v.h) + R * 1.5) { const C = getCity(v.world, t); for (const k of C.shops) lamp(t.x + k.at[0], t.y + k.at[1], .055 * s, '255,196,110', .75); for (const k of C.marks) lamp(t.x + k.m[0], t.y + k.m[1], .1 * s, '255,196,110', .6); }

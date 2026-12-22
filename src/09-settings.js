@@ -11,6 +11,10 @@ const FEATURES = [
     ['roadside', 'Road encounters', 'Ambushes, tolls, caravans and bridges'],
     ['ferries', 'Boats and crossings', 'Sea lanes, and boats for hire']
   ]],
+  ['The party on the map', [
+    ['party', 'Travel', 'The party\'s banner, their journeys and the days that pass'],
+    ['mist', 'Unexplored map', 'Players see only where the party has been', 'party']
+  ]],
   ['How it looks', [
     ['view3d', '3D view', 'Tilting and turning the map'],
     ['models', '3D buildings and trees', 'Off draws flat shapes, which is quicker'],
@@ -82,6 +86,7 @@ function setFeatures(next) {
   if (turned.every(id => LAYERS.includes(id))) return;
   if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
   if (!feat('measure') && map.trip) endPick(); if (!feat('factions') && facs) closeFactions(); if (!feat('paint') && terr) closeTerrain();
+  if (!feat('party')) { stopTrek(); if (mistTool) setMistTool(null); if (partyOpen()) closeInfo(); } if (!feat('mist') && mistTool) setMistTool(null); if (hit('mist')) { map.invalidate(); if (map.t3d) map.t3d.mesh = null; }
   if (hit('time')) showTime(root.time); if (hit('seasons')) showSeason(root.season);
   if (hit('models', 'shadows', 'factions', 'ferries', 'lighthouses', 'roadside', 'worlds')) map.invalidate(true);
   if (hit('worlds')) { if (!feat('worlds') && hereId()) goRealm(''); drawRealms(); }

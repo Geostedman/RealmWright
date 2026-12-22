@@ -240,6 +240,8 @@ dialog:has(.settings) { width: 800px; overflow: hidden; } .settings { max-height
 .settings label.check { align-items: flex-start; padding: 4px 0; } .settings label.under { margin-left: 24px; } .settings label input { flex: none; margin-top: 3px; } .settings label b { display: block; font-weight: 600; line-height: 1.25; } .settings label small { display: block; line-height: 1.3; font-size: .88em; } .settings label:has(:disabled) { opacity: .5; cursor: default; }
 @media (max-width: 640px) { .setcols { columns: 1; } }
 #menu > hr:first-child, #menu > hr:last-child, #menu > hr + hr, #menu > b + hr { display: none; }
+.partyset { display: grid; gap: 8px; margin: 8px 0; } .partyset label { display: grid; gap: 4px; }
+.treklog { list-style: none; margin: 8px 0; padding: 0; } .treklog li { padding: 6px 0; border-top: 1px solid var(--ink); } .treklog b { display: block; font-size: .85em; color: var(--mute); }
 </style>
 </head>
 <body>
@@ -5063,7 +5065,7 @@ const tiltedAt = v => { const s = v.s, rad = v.tilt * Math.PI / 180, st = Math.s
 // the towns and places in sight, far to near, each with a way to get its models
 function tiltedPlaces(v) {
   const s = v.s, ts = S0 * 2 ** clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), W = v.world, T = W.T, es = v.elevScale(), theme = W.doc.params.theme, put = tiltedAt(v), all = []; if (ts <= SOLID_SITE) return all;
-  const seen = (q, m) => { if (q.secret && v.viewer || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
+  const seen = (q, m) => { if (q.secret && v.viewer || veiled(q) || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
   if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2)) all.push([q, () => citySolids(getCity(W, q), q, theme, T)]);
   for (const q of W.doc.pois) if (hasSite(q) && !atBridge(W, q) && seen(q, .3 * s)) all.push([q, () => siteSolids(q, theme)]);
   if (ts > SOLID_TOWN) for (const B of roadBridges(W)) if (seen(B, .4 * s)) all.push([B, () => roadBridgeSolids(W, B)]);
@@ -5170,7 +5172,7 @@ function drawDaylight(v, g) {
   if (n > .02) {
     const lamp = (x, y, r, rgb, a) => { const p = v.toScreen(x, y); if (p[0] > -r && p[1] > -r && p[0] < v.w + r && p[1] < v.h + r) lamps.push([p[0], p[1], r, rgb, a * n]); };
     for (const t of v.world.doc.pois) {
-      if (t.ruined || gone(t) || t.secret && v.viewer) continue; const T = TOWN_KINDS[t.kind];
+      if (t.ruined || gone(t) || t.secret && v.viewer || veiled(t)) continue; const T = TOWN_KINDS[t.kind];
       if (T) {
         const R = T.r * s; lamp(t.x, t.y, Math.max([26, 20, 14, 9][T.rank], R * 1.5), '255,190,104', R > 120 ? .5 : .8);
         if (s > 300 && dist(t.x, t.y, v.x, v.y) * s < Math.max(v.w, v.h) + R * 1.5) { const C = getCity(v.world, t); for (const k of C.shops) lamp(t.x + k.at[0], t.y + k.at[1], .055 * s, '255,196,110', .75); for (const k of C.marks) lamp(t.x + k.m[0], t.y + k.m[1], .1 * s, '255,196,110', .6); }
@@ -5667,7 +5669,7 @@ function editJob(j) {
 // an exclamation mark on the map wherever the party has work to do
 function drawJobMarks(v, g) {
   if (!feat('jobs')) return; const seen = new Set(); for (const j of takenJobs()) {
-    const q = jobPlace(j); if (!q || gone(q) || q.secret && v.viewer || seen.has(q.id + (j.ref || ''))) continue; seen.add(q.id + (j.ref || '')); let x = q.x, y = q.y, up = isTown(q.kind) ? 20 : 30;
+    const q = jobPlace(j); if (!q || gone(q) || q.secret && v.viewer || veiled(q) || seen.has(q.id + (j.ref || ''))) continue; seen.add(q.id + (j.ref || '')); let x = q.x, y = q.y, up = isTown(q.kind) ? 20 : 30;
     if (j.ref && v.s > 200) { const s = siteOf(v.world, q, j.ref); if (s) { x = s.x; y = s.y; } } const p = v.toScreen(x, y), X = p[0] + 15, Y = p[1] - up; if (X < -20 || Y < -20 || X > v.w + 20 || Y > v.h + 20) continue;
     g.save(); g.beginPath(); g.arc(X, Y, 10, 0, 7); g.fillStyle = '#f2b632'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#1d1a16'; g.stroke(); g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(X, Y - 5); g.lineTo(X, Y + 1); g.moveTo(X, Y + 5.2); g.lineTo(X, Y + 5.3); g.stroke(); g.restore();
   }
@@ -6613,18 +6615,19 @@ class Tilt3D {
       g.lineJoin = 'round';
     }
     drawTint({ world: v.world, s, show: v.show, toScreen: toTex }, g);
+    drawMist({ world: v.world, s, w: uSpan, h: vSpan, toScreen: toTex }, g);
   }
   buildMesh(v, b) {
     const NX = this.NX, NY = this.NY, T = v.world.T, s = v.s, hScale = v.elevScale();
     const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
     const du = uSpan / (NX - 1), dv = vSpan / (NY - 1);
-    const E = this.elevBuf, V = this.verts;
+    const E = this.elevBuf, V = this.verts, known = PLAYER && misty() ? knownLand(v.world.doc) : null;
     for (let j = 0; j < NY; j++) {
       const py = b.vMin + j * dv, wy = v.y + py / s;
       const inY = wy >= 0 && wy <= WH;
       for (let i = 0; i < NX; i++) {
         const px = b.uMin + i * du, wx = v.x + px / s;
-        E[j * NX + i] = (inY && wx >= 0 && wx <= WW) ? elevAt(T, wx, wy) : 0;
+        E[j * NX + i] = (inY && wx >= 0 && wx <= WW) ? elevAt(T, wx, wy) * (known ? known(wx, wy) : 1) : 0;
       }
     }
     // Compute smooth vertex normals + 4-axis directional ridgeline curvature
@@ -6676,8 +6679,10 @@ class Tilt3D {
   soft(v, now) { return !!(this.mesh && this.mesh.loose && now - this.movedAt > 220 && !this.moving(v)); }
   render(v) {
     const reqB = this.boundsFor(v, v.tilt), now = performance.now(), here = [v.x, v.y, v.s, v.tilt, v.turn].join(); if (here !== this.here) { this.here = here; this.movedAt = now; }
+    // the unexplored part grows smaller as the party moves: show that a few times a second
+    if (misty()) seenOf(v.world.doc); const mist = misty() ? mistVer : -1, was = this.cache, late = !!was && was.mist !== mist, stale = late && now - this.paintedAt > 260; if (late && !stale) v.dirty = true;
     let m = this.mesh; const r = m ? v.s / m.s : 1, inA = (k, at, from) => (k / v.s + at - from) * m.s;
-    const fits = m && (this.gl || m.x === v.x && m.y === v.y && m.s === v.s) && m.world === v.world && m.ver === v.ver && r > .87 && r < 1.15 && !this.soft(v, now)
+    const fits = m && (this.gl || m.x === v.x && m.y === v.y && m.s === v.s) && m.world === v.world && m.ver === v.ver && !(stale && PLAYER) && r > .87 && r < 1.15 && !this.soft(v, now)
       // the ground reaches well past the edges, so a few pixels short is fine. Without that, rounding alone made it again every time
       && inA(reqB.uMin, v.x, m.x) >= m.b.uMin - 8 && inA(reqB.uMax, v.x, m.x) <= m.b.uMax + 8 && inA(reqB.vMin, v.y, m.y) >= m.b.vMin - 8 && inA(reqB.vMax, v.y, m.y) <= m.b.vMax + 8;
     if (!fits) {
@@ -6686,7 +6691,7 @@ class Tilt3D {
       if (this.gl) this.buildMesh(v, b);
       m = this.mesh = { world: v.world, ver: v.ver, x: v.x, y: v.y, s: v.s, b, loose: go };
     }
-    const b = m.b, c = this.cache, same = fits && c && c.ink === INK && c.tint === v.show.tint && c.face === v.face;
+    const b = m.b, c = this.cache, same = fits && !stale && c && c.ink === INK && c.tint === v.show.tint && c.face === v.face;
     // handing the picture to the graphics card is slow, so show new tiles a few times a second rather than after each one
     if (!same || this.fresh && (!this.left || now - this.paintedAt > this.wait)) {
       this.renderSurface(v, b, m, true); this.paintedAt = performance.now();
@@ -6696,7 +6701,7 @@ class Tilt3D {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.texC);
         gl.generateMipmap(gl.TEXTURE_2D);
       }
-      this.cache = { ink: INK, tint: v.show.tint, face: v.face }; this.wait = clamp((performance.now() - now) * 3, 250, 900);
+      this.cache = { ink: INK, tint: v.show.tint, face: v.face, mist }; this.wait = clamp((performance.now() - now) * 3, 250, 900);
     } else if (this.fresh) this.renderSurface(v, b, m, false);
     else v.pending = false;
     const g = v.g, d = v.dpr;
@@ -6882,7 +6887,7 @@ class MapView {
   hitAt(p) { for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (p[0] >= h.b[0] && p[0] <= h.b[2] && p[1] >= h.b[1] && p[1] <= h.b[3]) return h; } return null; }
   click(p) { const w = this.toWorld(p[0], p[1]); if (this.mode) { this.on.place && this.on.place(w[0], w[1]); return; } const h = this.hitAt(p) || this.houseAt(w); this.last = h && h.poi ? { h, p, t: performance.now() } : null; this.on.pick && this.on.pick(h); }
   buildingAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; for (const b of getCity(this.world, q).buildings) if (inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, b }; } return null; }
-  houseAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const k of C.marks) if (inPoly(k.p, w[0] - q.x, w[1] - q.y)) return { poi: q, mark: k }; if (this.s >= 260) for (const b of C.buildings) if ((b.shop || b.home) && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return b.shop ? { poi: q, shop: b.shop } : { poi: q, home: b.home }; } return null; }
+  houseAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || veiled(q) || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const k of C.marks) if (inPoly(k.p, w[0] - q.x, w[1] - q.y)) return { poi: q, mark: k }; if (this.s >= 260) for (const b of C.buildings) if ((b.shop || b.home) && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return b.shop ? { poi: q, shop: b.shop } : { poi: q, home: b.home }; } return null; }
 
   loop(now) {
     requestAnimationFrame(this.loop); const dt = Math.min(.05, (now - (this.t0 || now)) / 1000); this.t0 = now; if (!this.world) return;
@@ -6899,7 +6904,7 @@ class MapView {
     if (this.tilt > .01 && this.turnTo == null && !this._tilting && now - this.turnT > 160) { const f = Math.round(this.turn * 24) / 24; if (f !== this.face) { this.face = f; this.dirty = true; } }
     if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } const w2 = this.toWorld(z.px, z.py); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; this.dirty = true; }
     if (this.vel && !this.c.classList.contains('drag')) { this.x -= this.vel[0] / this.s; this.y -= this.vel[1] / this.s; const f = Math.exp(-dt * 7); this.vel[0] *= f; this.vel[1] *= f; if (Math.abs(this.vel[0]) + Math.abs(this.vel[1]) < .4) this.vel = null; this.dirty = true; }
-    if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.memo ? h.memo.id : h.home ? h.poi.id + h.home.id : h.mark ? h.poi.id + h.mark.id : h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode || this.brush ? 'crosshair' : h && (h.poi || h.memo || (h.label && !this.viewer)) ? 'pointer' : ''; }
+    if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.party ? 'party' : h.memo ? h.memo.id : h.home ? h.poi.id + h.home.id : h.mark ? h.poi.id + h.mark.id : h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode || this.brush ? 'crosshair' : h && (h.poi || h.party || h.memo || (h.label && !this.viewer)) ? 'pointer' : ''; }
     if (this.dirty || this.pending) this.draw();
   }
   draw() {
@@ -6931,12 +6936,12 @@ class MapView {
       const a = this.toScreen(0, 0), b = this.toScreen(WW, WH), c = v => clamp(v, -20, 1e4); if (a[0] > 0 || a[1] > 0 || b[0] < this.w || b[1] < this.h) {
         g.fillStyle = INK.sea; const x0 = c(a[0]), y0 = c(a[1]), x1 = c(b[0]), y1 = c(b[1]); g.fillRect(0, 0, this.w, y0); g.fillRect(0, y1, this.w, this.h); g.fillRect(0, 0, x0, this.h); g.fillRect(x1, 0, this.w, this.h);
         g.strokeStyle = INK.ink; g.lineJoin = 'miter'; g.lineWidth = 3; g.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10); g.lineWidth = 1; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.lineJoin = 'round'; }
-      drawTint(this, g);
+      drawTint(this, g); drawMist(this, g);
     }
     drawDaylight(this, g);
     // markers, most important first
     const minS = { capital: 0, city: .3, town: .62, village: 1.5 }, cand = [];
-    for (const q of W.doc.pois) { if (hidden(q) && q.id !== this.sel) continue; const p = this.toScreen(q.x, q.y); if (!onScreen(p, 140)) continue; const T = TOWN_KINDS[q.kind], rank = q.id === this.sel ? -2 : q.user ? (T ? T.rank : 2.5) - .5 : T ? T.rank : 2.5; if (q.id !== this.sel && !q.user && s < (T ? minS[q.kind] : .95)) continue; cand.push({ q, p, T, rank }); }
+    for (const q of W.doc.pois) { if (hidden(q) && q.id !== this.sel || veiled(q)) continue; const p = this.toScreen(q.x, q.y); if (!onScreen(p, 140)) continue; const T = TOWN_KINDS[q.kind], rank = q.id === this.sel ? -2 : q.user ? (T ? T.rank : 2.5) - .5 : T ? T.rank : 2.5; if (q.id !== this.sel && !q.user && s < (T ? minS[q.kind] : .95)) continue; cand.push({ q, p, T, rank }); }
     cand.sort((a, b) => a.rank - b.rank || a.q.seed - b.q.seed);
     const clockT = performance.now();
     for (const { q, p, T } of cand) {
@@ -6959,31 +6964,31 @@ class MapView {
     }
     const underline = b => { g.strokeStyle = INK.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(b[0], b[3]); g.lineTo(b[2], b[3]); g.stroke(); };
     // names of the big buildings
-    if (s > 210 && this.show.towns && feat('signs')) for (const q of W.towns) { if (q.secret && this.viewer || !onScreen(this.toScreen(q.x, q.y), TOWN_KINDS[q.kind].r * s * 1.5)) continue; for (const k of getCity(W, q).marks) {
+    if (s > 210 && this.show.towns && feat('signs')) for (const q of W.towns) { if (q.secret && this.viewer || veiled(q) || !onScreen(this.toScreen(q.x, q.y), TOWN_KINDS[q.kind].r * s * 1.5)) continue; for (const k of getCity(W, q).marks) {
       const a = this.toScreen(q.x + k.m[0], q.y + k.m[1]); if (!onScreen(a, 90)) continue; const hot = this.hover === q.id + k.id || this.selShop === q.id + k.id, fs = s > 500 ? 15 : 13, w = this.measure(g, k.name, fs, 700);
       // under the building, or over it if something is in the way; a castle is big enough to write on
       let y0 = 1e9, y1 = -1e9; for (const v of k.p) { y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); } const up = (y0 - k.m[1]) * s - fs * .8, dn = (y1 - k.m[1]) * s + fs * .8, at = d => [a[0] - w / 2 - 4, a[1] + d - fs * .7, a[0] + w / 2 + 4, a[1] + d + fs * .7];
       const b = (k.kind === 'castle' ? [0, dn, up] : [dn, up, 0]).map(at).find(free) || (hot ? at(dn) : null); if (!b) continue; a[1] = (b[1] + b[3]) / 2; boxes.push(b); hits.push({ b, poi: q, mark: k }); jobs.push(() => { this.text(g, k.name, a[0], a[1], { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); } }
     // houses with a name or a resident
-    if (s > 420 && this.show.towns && feat('signs')) for (const q of W.towns) { if (!q.homes || !q.homes.length || q.secret && this.viewer) continue; for (const h of getCity(W, q).homes) {
+    if (s > 420 && this.show.towns && feat('signs')) for (const q of W.towns) { if (!q.homes || !q.homes.length || q.secret && this.viewer || veiled(q)) continue; for (const h of getCity(W, q).homes) {
       const a = this.toScreen(q.x + h.at[0], q.y + h.at[1]); if (!onScreen(a, 90)) continue; const hot = this.hover === q.id + h.id || this.selShop === q.id + h.id, t = homeTitle(h), w = this.measure(g, t, 13, 600), b = [a[0] - w / 2 - 3, a[1] + .012 * s, a[0] + w / 2 + 3, a[1] + .012 * s + 17]; if (!hot && !free(b)) continue;
       boxes.push(b); hits.push({ b, poi: q, home: h }); jobs.push(() => { this.text(g, t, a[0], b[1] + 8, { size: 13, weight: 600, style: 'italic' }); if (hot) underline(b); }); } }
     // shops
-    if (s > 420 && feat('signs')) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
+    if (s > 420 && feat('signs')) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined || veiled(q)) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
       jobs.push(() => { g.beginPath(); g.arc(a[0], a[1], 11, 0, 7); g.fillStyle = hot ? INK.paper : INK.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(); g.save(); g.translate(a[0] - 7, a[1] - 7); g.scale(14 / 24, 14 / 24); g.lineWidth = 2.6; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(icon2d(sh.harbor ? 'anchor' : 'shop')); g.restore(); if (nm) this.text(g, sh.name, a[0], a[1] + 20, { size: fs, weight: 600 }); }); } }
     if (this.show.labels && feat('factions') && s > .9 && s < 40) for (const F of W.fronts) for (const f of F) {
-      const p = this.toScreen(f.x, f.y), t = 'No man\'s land', fs = clamp(9 + s * 2.2, 12, 24), w = this.measure(g, t, fs, 700); if (!onScreen(p, w)) continue; const bs = []; for (let k = -2; k <= 2; k++) { const x = p[0] + Math.cos(this.lean(f.ang)) * k * w / 5, y = p[1] + Math.sin(this.lean(f.ang)) * k * w / 5; bs.push([x - w / 10, y - fs * .6, x + w / 10, y + fs * .6]); }
+      if (veiled(f)) continue; const p = this.toScreen(f.x, f.y), t = 'No man\'s land', fs = clamp(9 + s * 2.2, 12, 24), w = this.measure(g, t, fs, 700); if (!onScreen(p, w)) continue; const bs = []; for (let k = -2; k <= 2; k++) { const x = p[0] + Math.cos(this.lean(f.ang)) * k * w / 5, y = p[1] + Math.sin(this.lean(f.ang)) * k * w / 5; bs.push([x - w / 10, y - fs * .6, x + w / 10, y + fs * .6]); }
       if (!bs.every(free)) continue; boxes.push(...bs); g.save(); g.translate(p[0], p[1]); g.rotate(this.lean(f.ang)); this.text(g, t, 0, 0, { size: fs, weight: 700, style: 'italic', hw: 5 }); g.restore(); break;
     }
     // names of realms, seas, ranges...
     if (this.show.labels) for (const l of W.doc.labels.slice().sort((a, b) => (b.kind === 'nation') - (a.kind === 'nation'))) {
-      const nat = l.kind === 'nation'; if (nat && !this.show.realms) continue; if (nat && l.size * s < 340) { squeezeName(this, g, l, boxes, hits); continue; } const p = this.toScreen(l.x, l.y), len = l.size * s; if (!onScreen(p, len / 2) || len < (nat ? 90 : 62) || len > Math.max(this.w, 700) * (nat ? 1 : 1.5)) continue;
+      const nat = l.kind === 'nation'; if (nat && !this.show.realms || veiled(l)) continue; if (nat && l.size * s < 340) { squeezeName(this, g, l, boxes, hits); continue; } const p = this.toScreen(l.x, l.y), len = l.size * s; if (!onScreen(p, len / 2) || len < (nat ? 90 : 62) || len > Math.max(this.w, 700) * (nat ? 1 : 1.5)) continue;
       const wet = l.kind === 'sea' || l.kind === 'bay' || l.kind === 'lake' || l.kind === 'river', str = nat ? l.name.toUpperCase() : l.name; let fs = nat ? clamp(len * .052, 11, 34) : clamp(len * .085, 11, 26), space = nat ? fs * .22 : wet ? fs * .06 : fs * .1; let w = this.measure(g, str, fs, nat ? 700 : 500) + space * str.length; if (w > len * 1.35) { const k = len * 1.35 / w; fs *= k; space *= k; w *= k; } if (fs < 9.5) continue;
       const la = this.lean(l.ang), ca = Math.cos(la), sa = Math.sin(la), off = l.kind === 'river' ? -fs * .8 : l.kind === 'range' ? fs * .2 : 0; const bs = []; let ok = true; for (let k = 0, n = Math.ceil(w / 34); k <= n; k++) { const u = (k / n - .5) * w, b = [p[0] + ca * u - 10, p[1] + sa * u + off - fs * .6, p[0] + ca * u + 10, p[1] + sa * u + off + fs * .6]; if (!free(b)) { ok = false; break; } bs.push(b); } if (!ok && l.id !== this.hover) continue; boxes.push(...bs); bs.forEach(b => hits.unshift({ b, label: l }));
       g.save(); g.translate(p[0], p[1]); g.rotate(la); this.text(g, str, 0, off, { size: fs, weight: nat ? 700 : 500, style: nat ? '' : 'italic', space, halo: l.kind === 'sea' || l.kind === 'bay' ? INK.sea : INK.paper, hw: 5, alpha: nat ? .82 : .92 }); g.restore();
     }
-    for (let i = jobs.length - 1; i >= 0; i--) jobs[i]();
-    drawJobMarks(this, g); if (!this.viewer) drawMemos(this, g, hits); drawMeasure(this, g); if (this.brush) this.brush.draw(this, g);
+    drawWhispers(this, g, boxes); for (let i = jobs.length - 1; i >= 0; i--) jobs[i]();
+    drawJobMarks(this, g); if (!this.viewer) drawMemos(this, g, hits); drawMeasure(this, g); drawParty(this, g, hits); if (this.brush) this.brush.draw(this, g);
     this.hits = hits; this.scaleBar(g);
   }
   measure(g, t, fs, w) { const k = t + '|' + w; this.mw = this.mw || new Map(); let v = this.mw.get(k); if (!v) { g.font = `${w} 20px ${SERIF}`; v = g.measureText(t).width / 20; this.mw.set(k, v); } return v * fs; }
@@ -7018,7 +7023,7 @@ function makeMirror(base, o) {
 }
 // make a mirror afresh, keeping what the storyteller added to it
 function remakeMirror(base, old, more) {
-  const d = makeMirror(base, { ...old, theme: old.params.theme, ...more }); d.pois.push(...old.pois.filter(p => p.user)); if (old.memos) d.memos = old.memos; if (old.guilds) d.guilds = old.guilds; d.nextId = Math.max(d.nextId, old.nextId); return d;
+  const d = makeMirror(base, { ...old, theme: old.params.theme, ...more }); d.pois.push(...old.pois.filter(p => p.user)); if (old.memos) d.memos = old.memos; if (old.seen) d.seen = old.seen; if (old.rumors) d.rumors = old.rumors; if (old.guilds) d.guilds = old.guilds; d.nextId = Math.max(d.nextId, old.nextId); return d;
 }
 // after the main world is rebuilt: new mirrors, and doorways that still lead to each other. `ids` maps old place ids to new
 function carryRealms(prev, next, ids) {
@@ -7091,9 +7096,9 @@ const gateTwin = p => { const d = p.gate && allDocs().find(q => (q.realm || '') 
 function dropPoi(poi) { change(d => { const t = gateTwin(poi); for (const q of allDocs()) if (q === d || t) q.pois = q.pois.filter(p => q === d ? p.id !== poi.id : p !== t); }); }
 
 // what players get: only revealed realms, and nothing there that would give away a place hidden in the main world
-function playerRealms(doc, dungeons, dangers) {
+function playerRealms(doc, dungeons, dangers, live) {
   const bye = new Set(doc.pois.filter(p => p.secret).map(p => p.id));
-  return realmsOf(doc).filter(q => !q.secret).map(q => playerDoc({ ...q, pois: q.pois.map(p => !p.user && bye.has(p.id) ? { ...p, secret: true } : p) }, dungeons, dangers));
+  return realmsOf(doc).filter(q => !q.secret).map(q => playerDoc({ ...q, pois: q.pois.map(p => !p.user && bye.has(p.id) ? { ...p, secret: true } : p) }, dungeons, dangers, live));
 }
 
 // ---------- settings: one window that turns features on and off ----------
@@ -7108,6 +7113,10 @@ const FEATURES = [
     ['lighthouses', 'Lighthouses', 'And their keepers'],
     ['roadside', 'Road encounters', 'Ambushes, tolls, caravans and bridges'],
     ['ferries', 'Boats and crossings', 'Sea lanes, and boats for hire']
+  ]],
+  ['The party on the map', [
+    ['party', 'Travel', 'The party\'s banner, their journeys and the days that pass'],
+    ['mist', 'Unexplored map', 'Players see only where the party has been', 'party']
   ]],
   ['How it looks', [
     ['view3d', '3D view', 'Tilting and turning the map'],
@@ -7180,6 +7189,7 @@ function setFeatures(next) {
   if (turned.every(id => LAYERS.includes(id))) return;
   if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
   if (!feat('measure') && map.trip) endPick(); if (!feat('factions') && facs) closeFactions(); if (!feat('paint') && terr) closeTerrain();
+  if (!feat('party')) { stopTrek(); if (mistTool) setMistTool(null); if (partyOpen()) closeInfo(); } if (!feat('mist') && mistTool) setMistTool(null); if (hit('mist')) { map.invalidate(); if (map.t3d) map.t3d.mesh = null; }
   if (hit('time')) showTime(root.time); if (hit('seasons')) showSeason(root.season);
   if (hit('models', 'shadows', 'factions', 'ferries', 'lighthouses', 'roadside', 'worlds')) map.invalidate(true);
   if (hit('worlds')) { if (!feat('worlds') && hereId()) goRealm(''); drawRealms(); }
@@ -8058,8 +8068,8 @@ function renderTripCard() {
   const h = $('#hint'), a = M.a, b = M.b, routes = M.routes || [];
   if (!routes.length) {
     const straight = dist(a[0], a[1], b[0], b[1]);
-    h.innerHTML = `<span class="trip"><b>${esc(a[2] || 'Start')} to ${esc(b[2] || 'end')}</b><br>${milesText(straight)} in a straight line. There is no way there by land or by a known ship route.<br>${elevText(elevChange(world.T, [[a, b]], a, b))}</span><button class="btn small">Done</button>`;
-    h.hidden = false; $('button', h).onclick = endPick;
+    h.innerHTML = `<span class="trip"><b>${esc(a[2] || 'Start')} to ${esc(b[2] || 'end')}</b><br>${milesText(straight)} in a straight line. There is no way there by land or by a known ship route.<br>${elevText(elevChange(world.T, [[a, b]], a, b))}</span>${M.go ? '<button class="btn small" data-jump>Move them anyway</button>' : ''}<button class="btn small" data-done>Done</button>`;
+    h.hidden = false; $('[data-done]', h).onclick = endPick; if (M.go) $('[data-jump]', h).onclick = () => { endPick(); placeParty(b[0], b[1]); };
     return;
   }
   const sel = routes[M.sel] || routes[0];
@@ -8078,13 +8088,13 @@ function renderTripCard() {
   h.innerHTML = `<div class="trip-wrap">
     <div class="trip-head">
       <div><b>${esc(a[2] || 'Start')} to ${esc(b[2] || 'end')}</b> <span class="trip-straight">(${milesText(sel.straight)} straight)</span></div>
-      <button type="button" class="btn small" data-done>Done</button>
+      ${M.go ? `<button type="button" class="btn small solid" data-setoff>Set out ${root.trek.pace === 'ride' ? 'riding' : 'on foot'}</button>` : ''}<button type="button" class="btn small" data-done>${M.go ? 'Cancel' : 'Done'}</button>
     </div>
     <div class="trip-routes">${optsHtml}</div>
     <div class="trip-foot">${bits.length > 1 || sel.road || sel.sea ? `<span><b>Route:</b> ${bits.join(', ')}.</span> ` : ''}${elevText(sel.elev)}</div>
   </div>`;
   h.hidden = false;
-  $('[data-done]', h).onclick = endPick;
+  $('[data-done]', h).onclick = endPick; if (M.go) $('[data-setoff]', h).onclick = setOff;
   $$('.route-opt', h).forEach(btn => { btn.onclick = () => selectTripRoute(+btn.dataset.ri); });
 }
 
@@ -8248,10 +8258,11 @@ function showMenu(sx, sy, label, html, pick) {
 function mapMenu(x, y, sx, sy) {
   if (!feat('menu') || map.mode || !okSpot(x, y)) return; const th = world.doc.params.theme, item = (k, icon, text, need) => need && !feat(need) ? '' : `<button role="menuitem" data-a="${k}">${svg(icon, 18)}${text}</button>`;
   const r = map.c.getBoundingClientRect(), top = map.hitAt([sx - r.left, sy - r.top]), under = (top && !top.label ? top : map.houseAt([x, y])) || {}, p = under.poi;
-  const spot = item('note', 'memo', 'Add note here', 'notes') + item('measure', 'measure', 'Measure distance from here', 'measure') + item('gate', 'portal', 'Open a doorway to another realm', 'worlds') + (feat('worlds') ? otherDocs() : []).map(d => `<button role="menuitem" data-realm="${d.realm || ''}">${svg('portal', 18)}See this spot in ${esc(d.title)}</button>`).join('');
+  const spot = item('note', 'memo', 'Add note here', 'notes') + item('measure', 'measure', 'Measure distance from here', 'measure') + item('party', 'banner', partyHere() ? 'Send the party here' : 'Put the party here', 'party') + item('gate', 'portal', 'Open a doorway to another realm', 'worlds') + (feat('worlds') ? otherDocs() : []).map(d => `<button role="menuitem" data-realm="${d.realm || ''}">${svg('portal', 18)}See this spot in ${esc(d.title)}</button>`).join('');
   // show a menu; `acts` holds what each choice does, and notes and measuring work everywhere
-  const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (b.dataset.realm != null) goRealm(b.dataset.realm, p && p.id); else if (acts[a]) acts[a](); else if (a === 'gate') addGate(x, y); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
+  const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (b.dataset.realm != null) goRealm(b.dataset.realm, p && p.id); else if (acts[a]) acts[a](); else if (a === 'party') { const [X, Y] = p ? [p.x, p.y] : [x, y]; partyHere() ? p ? sendParty(X, Y, p.name, p.id) : sendParty(X, Y) : placeParty(X, Y); } else if (a === 'gate') addGate(x, y); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
   const held = top && top.label && top.label.kind === 'nation' ? world.doc.nations.findIndex((n, k) => factionLabel(world.doc, k) === top.label) : world.realm[landCell(x, y)];
+  if (under.party) return menu('The party', 'The party', item('see', 'search', 'Show details') + item('go', 'measure', 'Travel somewhere') + (root.trek.way ? item('on', 'banner', 'Travel on') : ''), { see: openParty, go: pickGoal, on: () => travel(Infinity) });
   if (under.memo) return menu('Note', 'Your note', item('edit', 'edit', 'Read or edit note') + item('del', 'trash', 'Remove note') + item('measure', 'measure', 'Measure distance from here', 'measure'), { edit: () => editMemo(under.memo), del: () => dropMemo(under.memo) });
   if (under.shop) return menu('Shop', under.shop.name, `${item('open', 'shop', 'Show details')}${item('in', 'dungeon', 'Look inside', 'maps')}${item('edit', 'edit', under.shop.guild ? 'Edit this hall' : 'Edit shop')}${under.shop.guild ? item('guild', 'person', 'About the guild', 'guilds') : ''}<hr>${spot}`, { guild: () => openGuild(under.shop.guild), in: () => enterSite(p, under.shop.id), open: () => openTown(p, under.shop.id, true), edit: () => editShop(p, under.shop) });
   if (under.mark) return menu('Building', under.mark.name, `${item('open', 'city', 'Show details')}${item('in', 'dungeon', 'Look inside', 'maps')}${item('name', 'edit', 'Rename')}${under.mark.guild ? item('guild', 'person', 'About the guild', 'guilds') : ''}<hr>${spot}`, { guild: () => openGuild(under.mark.guild), in: () => enterSite(p, under.mark.id), open: () => openTown(p, null, true, under.mark.id), name: () => renameMark(p, under.mark) });
@@ -8288,6 +8299,278 @@ function renameMark(poi, k) {
 }
 function toggleSecret(poi) { change(() => { poi.secret = !poi.secret; const t = gateTwin(poi); if (t) t.secret = poi.secret; }); openPoi(poi, true); toast(poi.secret ? 'Hidden: player copies will leave it out' : 'Revealed to players'); }
 
+// ---------- the party on the map: travel day by day, and a world map the players uncover as they go ----------
+// root.trek is where the party is: { x, y, realm, day, sday, pace, risk, sight, been, log, way }. There is one party for all realms.
+//   day: days since the start, sday: day of the season, way: the journey they are on, or null
+//   way.pts: [x, y, days from the start of the journey], way.at: days travelled so far, way.next: when something happens
+// root.mist turns the unexplored map on. Each realm keeps what has been seen of it in doc.seen, and places only heard of in doc.rumors
+ICONS.banner = 'M6 22V3 M6 4c5-3 8 3 14 0l-3 5 3 5c-6 3-9-3-14 0';
+const SEASON_DAYS = 90, SEASON_ORDER = ['spring', 'summer', 'fall', 'winter'], RISKS = { none: ['Never', 0], few: ['Now and then', .05], some: ['Often', .12], many: ['Most days', .4] };
+const SIGHTS = [15, 30, 60], HOME_SIGHT = 70;
+const partyHere = () => feat('party') && root.trek && (root.trek.realm || '') === hereId() ? root.trek : null;
+const partyOpen = () => !!$('#info .partybox') && !$('#info').hidden;
+const seasonNow = () => SEASONS[root.season] ? root.season : 'summer', hourNow = () => Number.isFinite(root.time) ? root.time : NOON;
+
+// ----- the calendar: a day on the move is eight hours, spread between eight in the morning and six in the evening -----
+function calAfter(c, days) {
+  let { day, sday, season, hour } = c; if (days > 0) {
+    if (hour >= 18) { day++; sday++; hour = 8; } else if (hour < 8) hour = 8;
+    const left = (18 - hour) / 10; if (days <= left + 1e-9) hour += days * 10; else { const t = days - left, n = Math.ceil(t - 1e-9); day += n; sday += n; hour = 8 + (t - n + 1) * 10; }
+  }
+  while (sday > SEASON_DAYS) { sday -= SEASON_DAYS; season = SEASON_ORDER[(SEASON_ORDER.indexOf(season) + 1) % 4]; }
+  return { day, sday, season, hour: Math.min(18, Math.round(hour * 4) / 4) };
+}
+const calNow = t => ({ day: t.day, sday: t.sday, season: seasonNow(), hour: hourNow() });
+function setCal(t, c, clock) {
+  t.day = c.day; t.sday = c.sday; if (c.season === 'summer') delete root.season; else root.season = c.season; if (SEASON !== c.season) showSeason(c.season);
+  if (clock) { if (c.hour === NOON) delete root.time; else root.time = c.hour; showTime(c.hour); }
+}
+const dayText = t => `Day ${t.sday} of ${seasonNow()}`;
+function trekLog(t, text) { t.log = [...(t.log || []), { n: t.day, d: dayText(t), t: text }].slice(-80); }
+
+// ----- where they are -----
+const spotOf = (x, y) => { let b = null, bd = 1.2; for (const q of world.doc.pois) { if (gone(q)) continue; const d = dist(x, y, q.x, q.y); if (d < bd) { bd = d; b = q; } } return b; };
+function whereText(t) {
+  const q = spotOf(t.x, t.y); if (q) return `${isTown(q.kind) ? 'In' : 'At'} ${q.name}`; const n = nearestTown(world.doc, t.x, t.y); if (!n) return 'In the wilds';
+  return `${milesText(dist(t.x, t.y, n.x, n.y))} ${compass(t.x - n.x, t.y - n.y)} of ${n.name}`;
+}
+function placeParty(x, y) {
+  stopTrek(); change(() => {
+    const t = root.trek = { day: 1, sday: 1, pace: 'foot', risk: 'some', sight: 30, been: {}, log: [], ...(root.trek || {}), x, y, realm: hereId(), way: null }; if (misty()) reveal([[x, y]], HOME_SIGHT); const q = spotOf(x, y); if (q) { if (isTown(q.kind) && !q.ruined) hearRumors(t, q); t.been = { ...t.been, [q.id]: 1 }; }
+    if (!t.log.length) trekLog(t, q ? `The story begins in ${q.name}.` : 'The story begins.');
+  }, { light: true, soft: true }); openParty();
+}
+
+// ----- the world the players have seen -----
+const misty = () => feat('mist') && !!root.mist, seenCache = new WeakMap();
+function seenOf(doc) { const s = doc.seen || '', c = seenCache.get(doc); if (c && c.s === s) return c.a; const a = readClaims(s); seenCache.set(doc, { s, a }); if (doc === world.doc) { mistVer++; mistBox = [0, 0, HW - 1, HH - 1]; } return a; }
+const seenAt = (x, y, doc = world.doc) => seenOf(doc)[landCell(x, y)] === 1;
+// for players: a place, or a spot, they have not found yet
+const veiled = q => PLAYER && misty() && !seenAt(q.x, q.y);
+function setSeen(doc, cells, v) {
+  const a = seenOf(doc); let n = 0, x0 = HW, y0 = HH, x1 = 0, y1 = 0; for (const i of cells) if (a[i] !== v) { a[i] = v; n++; const x = i % HW, y = (i / HW) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (!n) return 0; const s = writeClaims(a); if (s) doc.seen = s; else delete doc.seen; seenCache.set(doc, { s: s || '', a }); mistVer++; mistBox = mistBox ? [Math.min(mistBox[0], x0), Math.min(mistBox[1], y0), Math.max(mistBox[2], x1), Math.max(mistBox[3], y1)] : [x0, y0, x1, y1]; if (map) map.dirty = true; return n;
+}
+const reveal = (pts, r) => setSeen(world.doc, cellsNear(pts, r), 1);
+// places the party has been told about: on the grapevine, or because they took a job there
+const heardOf = doc => new Set([...(doc.rumors || []), ...(doc.jobs || []).filter(j => j.state === 'taken' && j.at).map(j => j.at)]);
+function hearRumors(t, p) {
+  if (!misty()) return []; const known = heardOf(world.doc), n = { capital: 4, city: 3, town: 2, village: 1 }[p.kind] || 0;
+  const l = world.doc.pois.filter(q => q !== p && !q.secret && !gone(q) && !known.has(q.id) && !seenAt(q.x, q.y)).map(q => ({ q, d: dist(q.x, q.y, p.x, p.y) })).filter(o => o.d < 420).sort((a, b) => a.d - b.d).slice(0, n).map(o => o.q);
+  if (l.length) world.doc.rumors = [...(world.doc.rumors || []), ...l.map(q => q.id)]; return l;
+}
+
+// The unexplored part as a picture, two pixels to a cell each way: paper with faint clouds, and an uneven inked edge.
+// Only the part that changed is drawn again
+let mistVer = 0, mistBox = null, mistPic = null, mistNoise = null;
+const MW = HW * 2, MH = HH * 2;
+function cloudy() {
+  if (mistNoise) return mistNoise; const rough = new Float32Array(MW * MH), cloud = new Float32Array(MW * MH);
+  const at = (seed, x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v); return lerp(lerp(hash01(seed, i, j), hash01(seed, i + 1, j), a), lerp(hash01(seed, i, j + 1), hash01(seed, i + 1, j + 1), a), b); };
+  for (let y = 0, k = 0; y < MH; y++) for (let x = 0; x < MW; x++, k++) { rough[k] = at(5, x / 9, y / 9) * .65 + at(6, x / 4.5, y / 4.5) * .35; cloud[k] = at(7, x / 46, y / 30) * .6 + at(8, x / 17, y / 11) * .4; }
+  return mistNoise = { rough, cloud };
+}
+function mistSheet(doc) {
+  const seen = seenOf(doc), ink = INK.ink + INK.paper; if (mistPic && mistPic.doc === doc && mistPic.ink === ink && mistPic.ver === mistVer) return mistPic;
+  const same = mistPic && mistPic.doc === doc && mistPic.ink === ink && mistBox, c = mistPic ? mistPic.c : document.createElement('canvas'); if (!mistPic) { c.width = MW; c.height = MH; }
+  const [x0, y0, x1, y1] = same ? [Math.max(0, mistBox[0] * 2 - 5), Math.max(0, mistBox[1] * 2 - 5), Math.min(MW - 1, mistBox[2] * 2 + 6), Math.min(MH - 1, mistBox[3] * 2 + 6)] : [0, 0, MW - 1, MH - 1], w = x1 - x0 + 1, h = y1 - y0 + 1;
+  const g = c.getContext('2d', { willReadFrequently: true }), im = g.createImageData(w, h), P = rgbOf(INK.paper), I = rgbOf(INK.ink), N = cloudy();
+  // how much of the ground around each corner is known, then halfway steps between
+  const bw = HW + 2, bh = HH + 2, S = mistPic && same ? mistPic.soft : new Float32Array(bw * bh), get = (x, y) => seen[clamp(y, 0, HH - 1) * HW + clamp(x, 0, HW - 1)];
+  const [bx0, by0, bx1, by1] = [Math.max(0, (x0 >> 1) - 1), Math.max(0, (y0 >> 1) - 1), Math.min(HW + 1, (x1 >> 1) + 2), Math.min(HH + 1, (y1 >> 1) + 2)];
+  for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) { let s = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) s += get(x - 1 + i, y - 1 + j) * (i ? 1 : 2) * (j ? 1 : 2); S[y * bw + x] = s / 16; }
+  for (let y = y0, o = 0; y <= y1; y++) for (let x = x0; x <= x1; x++, o += 4) {
+    const fx = (x + .5) / 2 + .5, fy = (y + .5) / 2 + .5, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, t = fy - j, q = j * bw + i, v = lerp(lerp(S[q], S[q + 1], u), lerp(S[q + bw], S[q + bw + 1], u), t), k = y * MW + x;
+    const a = 1 - smooth(.26, .72, v + (N.rough[k] - .5) * 2.6 * v * (1 - v)), tone = N.cloud[k] * .1 + 4 * a * (1 - a) * .5; for (let m = 0; m < 3; m++) im.data[o + m] = P[m] + (I[m] - P[m]) * tone; im.data[o + 3] = a * 255;
+  }
+  g.putImageData(im, x0, y0); mistBox = null; return mistPic = { doc, ink, ver: mistVer, c, soft: S };
+}
+// how well a spot is known, 0 to 1. In the tilted view the players' land lies flat until they find it, so no mountain gives itself away
+function knownLand(doc) { const S = mistSheet(doc).soft, bw = HW + 2; return (x, y) => { const fx = clamp(x / HC, 0, HW - .01) + .5, fy = clamp(y / HC, 0, HH - .01) + .5, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, t = fy - j, q = j * bw + i; return smooth(.4, .8, lerp(lerp(S[q], S[q + 1], u), lerp(S[q + bw], S[q + bw + 1], u), t)); }; }
+const mistStrength = () => PLAYER ? 1 : .55;   // the storyteller sees through it
+function drawMist(v, g) {
+  if (!misty()) return; const c = mistSheet(v.world.doc).c, a = v.toScreen(0, 0), s = v.s, W = v.w, H = v.h, k = MW / WW;
+  // only the part in view: the whole picture would be far too big up close
+  const x0 = Math.max(0, -a[0] / s), y0 = Math.max(0, -a[1] / s), x1 = Math.min(WW, (W - a[0]) / s), y1 = Math.min(WH, (H - a[1]) / s); if (x1 <= x0 || y1 <= y0) return;
+  g.save(); g.globalAlpha = mistStrength(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(c, x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k, a[0] + x0 * s, a[1] + y0 * s, (x1 - x0) * s, (y1 - y0) * s); g.restore();
+}
+// places the players only know by name
+function drawWhispers(v, g, boxes) {
+  if (!misty() || !PLAYER) return; for (const q of v.world.doc.whispers || []) {
+    if (seenAt(q.x, q.y)) continue; const p = v.toScreen(q.x, q.y, 0); if (p[0] < -120 || p[1] < -40 || p[0] > v.w + 120 || p[1] > v.h + 40) continue; const r = q.town ? 12 : 10, fs = q.town ? 15 : 13, w = v.measure(g, q.name, fs, 600), b = [p[0] - w / 2 - 3, p[1] - r - 2, p[0] + w / 2 + 3, p[1] + r + fs * 1.3];
+    if (boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; boxes.push(b);
+    g.save(); g.globalAlpha = .75; g.strokeStyle = INK.ink; g.lineWidth = 1.8; g.setLineDash([3.5, 3.5]); g.beginPath(); g.arc(p[0], p[1], r, 0, 7); g.stroke(); g.restore();
+    v.text(g, '?', p[0], p[1] + 1, { size: r * 1.5, weight: 700, hw: 0.1, alpha: .75 }); v.text(g, q.name, p[0], p[1] + r + fs * .75, { size: fs, weight: 600, style: 'italic', alpha: .75 });
+  }
+}
+
+// ----- the party's banner: planted where they are, flying to the left so it never covers the place's own marker -----
+function drawParty(v, g, hits) {
+  const t = partyHere(); if (!t) return;
+  if (t.way && !PLAYER) {   // the road ahead
+    const l = t.way.pts, i = l.findIndex(p => p[2] > t.way.at); if (i > 0) for (const [c, w, d] of [[INK.paper, 6, []], [INK.mark || INK.ink, 2.8, [2, 7]]]) { g.save(); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = c; g.lineWidth = w; g.setLineDash(d); g.beginPath(); const a = v.toScreen(t.x, t.y); g.moveTo(a[0], a[1]); for (let k = i; k < l.length; k++) { const p = v.toScreen(l[k][0], l[k][1]); g.lineTo(p[0], p[1]); } g.stroke(); g.restore(); }
+  }
+  const [x, y] = v.toScreen(t.x, t.y); if (x < -60 || y < -20 || x > v.w + 60 || y > v.h + 80) return; const hot = v.hover === 'party', k = hot ? 1.15 : 1, H = 50 * k, W = 30 * k, D = 21 * k;
+  g.save(); g.translate(x, y); g.lineCap = g.lineJoin = 'round'; g.fillStyle = INK.ink; g.globalAlpha = .28; g.beginPath(); g.ellipse(0, 0, 8, 3.4, 0, 0, 7); g.fill(); g.globalAlpha = 1;
+  const flag = () => { g.beginPath(); g.moveTo(0, -H); g.bezierCurveTo(-W * .35, -H - 5, -W * .6, -H + 5, -W, -H); g.lineTo(-W * .74, -H + D / 2); g.lineTo(-W, -H + D); g.bezierCurveTo(-W * .6, -H + D + 5, -W * .35, -H + D - 5, 0, -H + D); g.closePath(); };
+  g.strokeStyle = INK.paper; g.lineWidth = 8; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -H - 4); g.stroke(); flag(); g.lineWidth = 6; g.stroke();
+  g.strokeStyle = INK.ink; g.lineWidth = 3.4; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -H - 4); g.stroke(); flag(); g.fillStyle = INK.ground ? '#2f6f9f' : INK.ink; g.fill(); g.lineWidth = 2; g.stroke();
+  // a star on the cloth
+  g.fillStyle = INK.ground ? '#fff' : INK.paper; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = (i % 2 ? 2.5 : 6) * k; g.lineTo(-W * .38 + Math.cos(a) * r, -H + D / 2 + Math.sin(a) * r); } g.closePath(); g.fill(); g.restore();
+  if (!PLAYER) hits.push({ b: [x - W - 3, y - H - 6, x + 5, y - H + D + 5], party: true });
+}
+
+// ----- planning a journey -----
+function sendParty(x, y, name, id) {
+  const t = root.trek; if (!t) return placeParty(x, y); if (!partyHere()) return toast('The party is in another realm. Take them through a doorway first, or move them.'); stopTrek(); bindTripMapClick(); closeInfo(); endPick();
+  const a = [t.x, t.y, (spotOf(t.x, t.y) || {}).name || 'The party'], b = [x, y, name || '']; if (dist(a[0], a[1], x, y) < .3) { openParty(); return toast('The party is already there'); }
+  const routes = findRoutes(world, a, b); map.trip = { a, b, routes, sel: 0, lines: routes.length ? routes[0].lines : [[a, b]], go: true, id }; map.dirty = true; renderTripCard();
+}
+function pickGoal() { closeInfo(); pickSpot('Click where the party is going', (x, y) => { if (!okSpot(x, y)) return false; const h = map.hitAt(map.toScreen(x, y)), q = h && h.poi; setTimeout(() => q ? sendParty(q.x, q.y, q.name, q.id) : sendParty(x, y)); }); }
+// one line for the whole route, with how many days it takes to reach each point
+function wayPoints(r, a, b, ride) {
+  const out = [[a[0], a[1], 0]]; let cur = a, days = 0; const T = world.T;
+  const run = (pts, k) => { for (const p of pts) { const d = dist(cur[0], cur[1], p[0], p[1]); if (d < 1e-6) continue; const q = k === 'sea' ? null : segTravelDays(T, cur, p, k === 'road'); days += q ? ride ? q.ride : q.days : d / PACE.sea; cur = p; const l = out[out.length - 1], sea = k === 'sea' ? 1 : 0; if (dist(l[0], l[1], p[0], p[1]) < .4 && out.length > 1 && p !== pts[pts.length - 1] && !l[3] === !sea) continue; out.push([+p[0].toFixed(3), +p[1].toFixed(3), +days.toFixed(4), ...(sea ? [1] : [])]); } };
+  const L = r.segs.filter(s => s.pts && s.pts.length > 1), ends = s => Math.min(dist(a[0], a[1], s.pts[0][0], s.pts[0][1]), dist(a[0], a[1], s.pts[s.pts.length - 1][0], s.pts[s.pts.length - 1][1])); if (L.length > 1 && ends(L[L.length - 1]) < ends(L[0])) L.reverse();
+  for (const s of L) { const n = s.pts.length - 1, back = dist(cur[0], cur[1], s.pts[n][0], s.pts[n][1]) < dist(cur[0], cur[1], s.pts[0][0], s.pts[0][1]); run(back ? s.pts.slice().reverse() : s.pts, s.k); } run([[b[0], b[1]]], 'wild'); return out;
+}
+const nextTrouble = (t, at) => { const p = (RISKS[t.risk] || RISKS.some)[1]; return p ? at + .15 - Math.log(1 - Math.random()) / p : null; };
+function setOff() {
+  const M = map.trip, t = root.trek, r = M && M.routes[M.sel]; if (!r || !t) return; const ride = t.pace === 'ride'; snap();
+  t.way = { id: M.id || null, name: M.b[2] || 'the spot they chose', pts: wayPoints(r, M.a, M.b, ride), at: 0, met: [] }; t.way.next = nextTrouble(t, 0); trekLog(t, `Set off${M.a[2] && M.a[2] !== 'The party' ? ` from ${M.a[2]}` : ''} for ${t.way.name}.`); endPick(); travel(Infinity, true);
+}
+
+// ----- on the move -----
+let trekRun = null;
+const wayAt = (w, at) => { const l = w.pts; let i = 1; while (i < l.length - 1 && l[i][2] < at) i++; const a = l[i - 1], b = l[i], u = clamp((at - a[2]) / Math.max(1e-9, b[2] - a[2]), 0, 1); return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), !!b[3]]; };
+const wayEnd = w => w.pts[w.pts.length - 1][2];
+const wayMiles = w => { const p = wayAt(w, w.at); let n = 0, l = p; for (const q of w.pts) if (q[2] > w.at) { n += dist(l[0], l[1], q[0], q[1]); l = q; } return n; };
+// road encounters already on the map that lie on the way, each met once
+function onTheWay(w, been = {}) {
+  let best = null; if (!feat('roadside')) return best; for (const q of world.doc.pois) { if (!isRoad(q.kind) || w.met.includes(q.id) || been[q.id] || q.id === w.id) continue; for (let i = 1; i < w.pts.length; i++) { const a = w.pts[i - 1], b = w.pts[i]; if (b[2] <= w.at || segDist(q.x, q.y, a[0], a[1], b[0], b[1]) > 1) continue; const L = dist(a[0], a[1], b[0], b[1]) || 1, u = clamp(((q.x - a[0]) * (b[0] - a[0]) + (q.y - a[1]) * (b[1] - a[1])) / (L * L), 0, 1), at = lerp(a[2], b[2], u); if (at >= w.at && (!best || at < best.at)) best = { q, at }; break; } } return best;
+}
+function travel(limit, fresh) {
+  const t = partyHere(), w = t && t.way; if (!w || trekRun) return; if (!fresh) snap(); if (mistTool) setMistTool(null); closeInfo(); endPick();
+  while (w.next != null && w.next < wayEnd(w) && wayAt(w, w.next)[2]) w.next += .25;   // nothing jumps out at sea
+  const stops = [[wayEnd(w), 'there'], [w.at + limit, 'camp']], met = onTheWay(w, t.been); if (met) stops.push([met.at, 'place', met.q]); if (w.next != null && feat('roadside')) stops.push([Math.max(w.at, w.next), 'trouble']); stops.sort((a, b) => a[0] - b[0]);
+  const [to, why, q] = stops[0], from = w.at, base = calNow(t), days = to - from, still = matchMedia('(prefers-reduced-motion: reduce)').matches, ms = still ? 0 : clamp(1200 + days * 260, 1200, 9000), R = trekRun = { t, root, ms: 0, last: [t.x, t.y], why, q, base, from };
+  // keep the whole leg in sight
+  const e = wayAt(w, to), mid = [(t.x + e[0]) / 2, (t.y + e[1]) / 2], out = [[t.x, t.y], e].some(p => { const s = map.toScreen(p[0], p[1]); return s[0] < 60 || s[1] < 90 || s[0] > map.w - 60 || s[1] > map.h - 120; }), span = Math.max(4, dist(t.x, t.y, e[0], e[1])); if (out) map.flyTo(mid[0], mid[1], Math.min(map.s, Math.min(map.w, map.h) * .6 / span));
+  const h = $('#hint'), tell = () => { h.innerHTML = `<span><b>${dayText(t)}</b><br><span class="trip">${milesText(wayMiles(w))} to ${esc(w.name)}</span></span><button class="btn small">Stop here</button>`; h.hidden = false; $('button', h).onclick = () => stopTrek(true); }; tell();
+  let clock = performance.now(), told = t.day; R.step = () => {
+    if (root !== R.root || root.trek !== t || t.way !== w || hereId() !== (t.realm || '')) return stopTrek(); const now = performance.now(); R.ms += Math.min(200, now - clock); clock = now; const u = ms ? Math.min(1, R.ms / ms) : 1;
+    moveAlong(R, lerp(from, to, u)); if (t.day !== told) { told = t.day; tell(); } if (u >= 1) { stopTrek(); arrive(t, w, why, q); }
+  };
+  R.timer = setInterval(R.step, 33); if (!ms) R.step();
+}
+function moveAlong(R, at) {
+  const { t } = R, w = t.way, p = wayAt(w, at), pts = [R.last, ...w.pts.filter(q => q[2] > w.at && q[2] < at), p]; w.at = at; t.x = p[0]; t.y = p[1]; setCal(t, calAfter(R.base, at - R.from), false);
+  if (misty()) { if (dist(p[0], p[1], R.last[0], R.last[1]) > 4 || at >= wayEnd(w)) { reveal(pts, t.sight || 30); R.last = p; } } map.dirty = true; presParty();
+}
+// halt: by hand, or because the leg is over
+function stopTrek(byHand) {
+  const R = trekRun; if (!R) return; trekRun = null; clearInterval(R.timer); $('#hint').hidden = true; if (root !== R.root || root.trek !== R.t) return; if (misty() && hereId() === (R.t.realm || '')) reveal([R.last, [R.t.x, R.t.y]], R.t.sight || 30);
+  if (R.t.way) setCal(R.t, calAfter(R.base, R.t.way.at - R.from), true); stash(); presParty(); if (byHand) openParty();
+}
+function arrive(t, w, why, q) {
+  if (why === 'camp') { openParty(); return; }
+  if (why === 'place') { w.met.push(q.id); t.been = { ...t.been, [q.id]: 1 }; trekLog(t, `Came upon ${q.name}.`); stash(); openPoi(q); toast(`${dayText(t)}: the party comes upon ${q.name}`); return; }
+  if (why === 'trouble') { w.next = nextTrouble(t, w.at); stash(); return trouble(t, w); }
+  t.way = null; const p = w.id && world.byId.get(w.id); let said = `Arrived at ${w.name}.`; if (p) { t.x = p.x; t.y = p.y; if (isTown(p.kind)) said = `Arrived in ${p.name}.`; }
+  const first = p && !(t.been || {})[p.id], heard = first && isTown(p.kind) && !p.ruined ? hearRumors(t, p) : [], jobs = p && feat('jobs') ? takenJobs().filter(j => j.at === p.id) : []; if (p) t.been = { ...(t.been || {}), [p.id]: 1 };
+  trekLog(t, said + (heard.length ? ` Heard talk of ${heard.map(o => o.name).join(', ').replace(/, ([^,]*)$/, ' and $1')}.` : '') + (jobs.length ? ` This is the place for the job “${jobs[0].title}”.` : '')); if (misty()) reveal([[t.x, t.y]], Math.max(t.sight || 30, p && isTown(p.kind) ? 45 : 0)); stash(); presParty(); openParty(); toast(`${dayText(t)}: ${said}`);
+}
+// something happens on the road. The storyteller decides whether it does
+function trouble(t, w) {
+  const road = world.roads.some(R => { if (R.k === 'sea') return false; for (let k = 1; k < R.x.length; k++) if (Math.abs(R.x[k] - t.x) < 12 && Math.abs(R.y[k] - t.y) < 12 && segDist(t.x, t.y, R.x[k - 1], R.y[k - 1], R.x[k], R.y[k]) < 1.5) return true; return false; });
+  const kinds = road ? ['ambush', 'toll', 'beast', 'wagon', 'caravan', 'stranger'] : ['beast', 'beast', 'ambush', 'stranger'], th = world.doc.params.theme; let kind = kinds[Math.floor(Math.random() * kinds.length)];
+  const show = () => {
+    const D = ROAD[kind], says = Array.isArray(D.desc) ? D.desc : L(D.desc); dialog(`<h2>${esc(kindLabel(th, kind))}</h2><p class="note">${dayText(t)}, ${esc(whereText(t).replace(/^(In|At) /, m => m.toLowerCase()))}</p><p>${esc(says[Math.floor(Math.random() * says.length)])}</p><p class="note">Only you see this until you use it.</p><div class="end"><button class="btn" value="skip">Skip it</button><button class="btn" value="other">Something else</button><button class="btn solid" value="use">Use this</button></div>`, (v, act) => {
+      if (act === 'other') { const l = kinds.filter(k => k !== kind); kind = l[Math.floor(Math.random() * l.length)]; setTimeout(show); return; }
+      if (act === 'skip') { setTimeout(() => travel(Infinity)); return; }
+      const q = addEncounter(kind, t.x, t.y, true); if (!q) return openParty(); w.met.push(q.id); t.been = { ...t.been, [q.id]: 1 }; trekLog(t, `${kindLabel(th, kind)}${q.name.includes(' near ') ? q.name.slice(q.name.indexOf(' near ')) : ''}.`); stash(); if (feat('maps')) openDungeon(q);
+    }); const b = $('#dlg .solid'); if (b) b.focus();
+  }; openParty(); show();
+}
+function camp() { const t = root.trek; change(() => { let { day, sday, season } = calNow(t); day++; sday++; setCal(t, calAfter({ day, sday, season, hour: 8 }, 0), true); for (const h of root.heroes || []) h.hp = h.max; trekLog(t, 'Rested for the night.'); }, { light: true, soft: true }); openParty(); toast(`${dayText(t)}: morning. Everyone is rested${(root.heroes || []).length ? ' and back to full health' : ''}`); }
+// step through a doorway they are standing at
+function throughGate(q) { const there = gateTwin(q); if (!there) return toast('That doorway leads nowhere now'); change(() => { const t = root.trek; t.x = there.x; t.y = there.y; t.realm = q.gate.to; t.way = null; trekLog(t, `Stepped through ${q.name}.`); }, { light: true, soft: true }); goRealm(q.gate.to); const then = () => { if (building) return setTimeout(then, 60); if (partyHere()) { if (misty()) reveal([[root.trek.x, root.trek.y]], HOME_SIGHT); stash(); openParty(); } }; setTimeout(then, 60); }
+
+// ----- the party's panel -----
+function openParty() {
+  const t = root.trek, head = (sub) => `<div class="head partybox"><span class="badge">${svg('banner', 26)}</span><div><h2>The party</h2><p>${sub}</p></div><button class="btn icon bare" data-x aria-label="Close details">${svg('close')}</button></div>`; map.sel = map.selShop = null; const old = partyOpen() && $('#info .scroll').scrollTop; let e;
+  if (!t) {
+    const c = world.towns.filter(q => !q.ruined && !q.secret).sort((a, b) => TOWN_KINDS[a.kind].rank - TOWN_KINDS[b.kind].rank)[0];
+    e = panel(`${head('Not on the map yet')}<div class="scroll"><p>Put the party on the map, then send them from place to place. The days pass as they travel, the seasons turn, and things can happen on the road.</p><div class="acts">${c ? `<button class="btn solid" data-p="home">Start in ${esc(c.name)}</button>` : ''}<button class="btn" data-p="spot">Choose a spot</button></div></div>`); e.dataset.home = c ? c.id : '';
+  } else {
+    const w = t.way, here = partyHere(), q = here && spotOf(t.x, t.y), hs = feat('heroes') ? root.heroes || [] : [], sel = (k, l, v) => `<select data-pset="${k}">${l.map(([id, n]) => `<option value="${id}" ${String(id) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select>`, b = (k, icon, text, solid) => `<button class="btn${solid ? ' solid' : ''}" data-p="${k}">${icon ? svg(icon, 18) : ''}${text}</button>`;
+    e = panel(`${head(`${dayText(t)}, ${clockText(hourNow())}`)}<div class="scroll">${here ? `<p><b>${esc(whereText(t))}</b>${t.day > 1 ? `, ${t.day - 1} day${t.day === 2 ? '' : 's'} into the story` : ''}.</p>` : `<p>They are in ${esc((docOf(root, t.realm) || {}).title || 'another realm')}.</p>`}
+    ${!here ? `<div class="acts">${b('realm', 'portal', 'Go to that realm', 1)}</div>` : w ? `<p>On the way to <b>${esc(w.name)}</b>: ${milesText(wayMiles(w))} left, about ${timeText(wayEnd(w) - w.at)}.</p><div class="acts">${b('on', '', 'Travel on', 1)}${b('day', '', 'Travel one day')}${wayAt(w, w.at)[2] ? '' : b('drop', '', 'Change plans')}</div>${wayAt(w, w.at)[2] ? '<p class="note">They are at sea. They can change plans once they land.</p>' : ''}` : `<div class="acts">${b('send', 'measure', 'Travel somewhere', 1)}${q && PLACE_KINDS[q.kind] && canEnter() ? b('enter', 'dungeon', 'Open encounter map') : ''}${q && q.gate && feat('worlds') ? b('gate', 'portal', 'Take them through') : ''}${q ? b('see', 'search', `About ${esc(q.name)}`) : ''}</div>`}
+    <div class="acts">${here ? b('find', 'search', 'Show on map') : ''}${b('camp', 'clock', 'Rest until morning')}</div>
+    <h3>How they travel</h3><div class="partyset"><label>Pace ${sel('pace', [['foot', 'On foot'], ['ride', 'Riding']], t.pace)}</label><label data-feat="roadside">Things happen on the road ${sel('risk', Object.entries(RISKS).map(([k, r]) => [k, r[0]]), t.risk)}</label></div>${w ? '<p class="note">A new pace counts from the next journey.</p>' : ''}
+    ${hs.length ? `<h3>Adventurers</h3>${hs.map(h => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><b>${esc(h.name)}</b><span>HP ${h.hp}/${h.max}</span></div>`).join('')}` : ''}
+    <div data-feat="mist"><h3>Unexplored map</h3><label class="check"><input type="checkbox" data-pset="mist" ${root.mist ? 'checked' : ''}> Players see only what the party has explored</label>${root.mist ? `<p class="note">It clears as they travel. In each new town they hear of places nearby, which show as question marks.</p><div class="partyset"><label>How far they see ${sel('sight', SIGHTS.map(n => [n, n + ' miles']), t.sight)}</label></div>${here ? `<div class="acts"><button class="btn small" data-p="show" aria-pressed="${mistTool === 'show'}">Reveal brush</button><button class="btn small" data-p="hide" aria-pressed="${mistTool === 'hide'}">Cover brush</button><button class="btn small" data-p="cover">Cover everything again</button></div>` : ''}` : ''}</div>
+    ${jobsBox('log')}${(t.log || []).length ? `<h3>Travel log</h3><ul class="treklog">${t.log.slice().reverse().map(l => `<li><b>${esc(l.d)}</b>${esc(l.t)}</li>`).join('')}</ul>` : ''}
+    <div class="acts">${b('spot', 'move', 'Move without traveling')}${b('gone', 'trash', 'Take off the map')}</div></div>`);
+    if (old) $('.scroll', e).scrollTop = old;
+  }
+  e.onclick = ev => {
+    const x = ev.target.closest('button'); if (!x) return; if (x.hasAttribute('data-x')) return closeInfo(); if (jobClick(x)) return; const k = x.dataset.p, q = t && partyHere() && spotOf(t.x, t.y);
+    if (k === 'home') { const c = world.byId.get(e.dataset.home); if (c) placeParty(c.x, c.y); } if (k === 'spot') { closeInfo(); pickSpot('Click where the party should be', (x, y) => { if (!okSpot(x, y)) return false; const h = map.hitAt(map.toScreen(x, y)), q = h && h.poi; setTimeout(() => q ? placeParty(q.x, q.y) : placeParty(x, y)); }); }
+    if (k === 'send') pickGoal(); if (k === 'on') travel(Infinity); if (k === 'day') travel(1); if (k === 'drop') { change(() => { t.way = null; }, { light: true, soft: true }); openParty(); } if (k === 'camp') camp(); if (k === 'realm') goRealm(t.realm || '');
+    if (k === 'find') map.flyTo(t.x, t.y, clamp(map.s, 2, 14)); if (k === 'see' && q) openPoi(q); if (k === 'enter' && q) openDungeon(q); if (k === 'gate' && q) throughGate(q);
+    if (k === 'show' || k === 'hide') setMistTool(mistTool === k ? null : k); if (k === 'cover') { change(d => { delete d.seen; delete d.rumors; reveal([[t.x, t.y]], HOME_SIGHT); }, { light: true, soft: true }); openParty(); toast('Covered again, except around the party'); }
+    if (k === 'gone') { change(() => { delete root.trek; }, { light: true, soft: true }); closeInfo(); toast(`The party is off the map.${misty() ? ' Players still see only what was explored.' : ''} Undo brings them back.`); }
+  };
+  e.onchange = ev => {
+    const k = ev.target.dataset.pset, v = ev.target.value; if (!k) return; change(() => {
+      if (k === 'mist') { if (ev.target.checked) { root.mist = true; if (partyHere() && !world.doc.seen) { reveal([[t.x, t.y]], HOME_SIGHT); const q = spotOf(t.x, t.y); if (q && isTown(q.kind) && !q.ruined) hearRumors(t, q); } } else { delete root.mist; setMistTool(null); } } else t[k] = k === 'sight' ? +v : v; if (k === 'risk' && t.way) t.way.next = nextTrouble(t, t.way.at);
+    }, { light: true, soft: true }); if (k === 'mist') openParty();
+  };
+}
+// in the details of a town or place: what the party has to do with it
+function trekActs(poi) {
+  if (PLAYER || !feat('party')) return ''; const t = root.trek, here = partyHere(), at = here && dist(t.x, t.y, poi.x, poi.y) < .3, known = misty() && (seenAt(poi.x, poi.y) ? 2 : heardOf(world.doc).has(poi.id) ? 1 : 0);
+  return `<div class="acts">${at ? `<button class="btn" data-do="party">${svg('banner', 18)}The party is here</button>${t.way ? '<button class="btn solid" data-do="on">Travel on</button>' : ''}` : `<button class="btn" data-do="send">${svg('banner', 18)}${t ? 'Send the party here' : 'Start the party here'}</button>`}${misty() && !known && !poi.secret ? `<button class="btn" data-do="tell">${svg('person', 18)}Tell the party of it</button>` : ''}</div>${misty() && known < 2 && !poi.secret ? `<p class="note">${known ? 'Players have heard of this place but not found it.' : 'Players do not know of this place yet.'}</p>` : ''}`;
+}
+function trekClick(k, poi) {
+  if (k === 'party') { openParty(); return true; } if (k === 'on') { travel(Infinity); return true; } if (k === 'send') { root.trek && partyHere() ? sendParty(poi.x, poi.y, poi.name, poi.id) : root.trek ? sendParty(poi.x, poi.y) : placeParty(poi.x, poi.y); return true; }
+  if (k === 'tell') { change(d => { d.rumors = [...(d.rumors || []), poi.id]; if (root.trek) trekLog(root.trek, `Heard talk of ${poi.name}.`); }, { light: true, soft: true }); openPoi(poi, true); toast('Players now see a question mark there'); return true; } return false;
+}
+
+// ----- uncovering by hand -----
+let mistTool = null;
+function setMistTool(k) {
+  if (k === mistTool) return; if (k) { closeFactions(true); closeTerrain(true); endPick(); } mistTool = k; $$('#info [data-p=show], #info [data-p=hide]').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === k)); document.body.classList.toggle('drawing', !!k); map.c.style.cursor = k ? 'crosshair' : ''; map.dirty = true; if (!k) { map.brush = null; return; }
+  const size = () => clamp(30 / map.s, 8, 130), B = map.brush = {
+    pts: null, down(w) { B.pts = [w]; map.dirty = true; }, move(w) { if (B.pts) { B.pts.push(w); map.dirty = true; } }, cancel() { B.pts = null; map.dirty = true; },
+    up() { const pts = B.pts; B.pts = null; if (pts) change(d => setSeen(d, cellsNear(pts, size()), mistTool === 'show' ? 1 : 0), { light: true, soft: true }); },
+    draw(v, g) {
+      const R = size() * v.s; g.save(); g.lineCap = g.lineJoin = 'round'; if (B.pts) { const l = B.pts.map(p => v.toScreen(p[0], p[1])); g.beginPath(); l.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); if (l.length === 1) g.lineTo(l[0][0] + .1, l[0][1]); g.globalAlpha = .45; g.strokeStyle = mistTool === 'show' ? '#f4c95d' : INK.paper; g.lineWidth = R * 2; g.stroke(); }
+      g.globalAlpha = 1; if (v.mouse) for (const [c, w] of [[INK.paper, 4], [INK.ink, 1.8]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(v.mouse[0], v.mouse[1], R, 0, 7); g.stroke(); } g.restore();
+    }
+  };
+}
+
+// ----- what players get -----
+// Everything here is the part that changes as the party moves. The players' screen is sent just this, many times a second
+function partyFor(docs = allDocs().filter(d => !d.secret)) {
+  const t = root.trek; return { mist: misty() || undefined, trek: t && docs.some(d => (d.realm || '') === (t.realm || '')) ? { x: t.x, y: t.y, realm: t.realm } : undefined, docs: docs.map(d => ({ realm: d.realm || '', seen: d.seen, whispers: whispersOf(d) })) };
+}
+function whispersOf(d) { if (!misty()) return undefined; const l = [...heardOf(d)].map(id => d.pois.find(q => q.id === id)).filter(q => q && !q.secret && !gone(q) && !seenAt(q.x, q.y, d)).map(q => ({ x: q.x, y: q.y, name: q.name, ...(isTown(q.kind) ? { town: 1 } : {}) })); return l.length ? l : undefined; }
+// a player copy of one realm. In a file to keep, what has not been explored is really taken out. The live screen only covers it
+function hideUnseen(d, doc, live) {
+  delete d.trek; delete d.mist; delete d.rumors; if (!doc.realm) Object.assign(d, { mist: misty() || undefined, trek: partyFor().trek }); d.whispers = whispersOf(doc); if (!misty()) { delete d.seen; return; } if (live) return;
+  const see = (x, y) => seenAt(x, y, doc); for (const j of d.jobs || []) { const q = j.at && d.pois.find(p => p.id === j.at); if (q && !see(q.x, q.y)) { j.at = null; delete j.ref; delete j.make; } }
+  d.pois = d.pois.filter(q => see(q.x, q.y)); d.labels = d.labels.filter(l => see(l.x, l.y)); d.roads = d.roads.filter(r => r.pts.some(p => see(p[0], p[1])));
+}
+function presParty() {
+  const R = pres && !pres.closed && pres.realmwright; if (!R || !R.setParty || !R.world) return; const p = partyFor(), l = presParty.last, same = l && l.w === R.world && l.mist === p.mist && JSON.stringify(l.trek) === JSON.stringify(p.trek) && l.docs.length === p.docs.length && p.docs.every((d, i) => d.seen === l.docs[i].seen && JSON.stringify(d.whispers) === JSON.stringify(l.docs[i].whispers)); if (same) return; presParty.last = { ...p, w: R.world }; R.setParty(JSON.parse(JSON.stringify(p)));
+}
+function takeParty(p) { root.mist = p.mist; root.trek = p.trek; for (const q of p.docs) { const d = docOf(root, q.realm); if (d && (d.realm || '') === q.realm) { if (d.seen !== q.seen) mistFrom(d, q.seen); d.whispers = q.whispers; } } map.dirty = true; }
+// take over a new picture of what is known, noting which part changed so only that is drawn again
+function mistFrom(d, s) { const a = seenOf(d), b = readClaims(s), on = [], off = []; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) (b[i] ? on : off).push(i); setSeen(d, on, 1); setSeen(d, off, 0); if (s) d.seen = s; else delete d.seen; seenCache.set(d, { s: s || '', a }); }
+
 // ---------- app: panels, editing, saving, sharing ----------
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => [...el.querySelectorAll(q)];
@@ -8312,7 +8595,7 @@ function build() {
   <header id="top">
     ${PLAYER ? `<h1 class="title"></h1>` : `<button class="btn" id="b-world" aria-expanded="false" aria-controls="forge">${svg('sliders')}<span>Shape world</span></button><input id="title" class="title" aria-label="World name" spellcheck="false" maxlength="60">`}
     <div class="find" data-feat="search"><label>${svg('search', 18)}<input id="find" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></label><ul id="found" hidden></ul></div>
-    ${PLAYER ? '' : `<button class="btn" id="b-add" data-feat="adding">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button>
+    ${PLAYER ? '' : `<button class="btn" id="b-add" data-feat="adding">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button><button class="btn" id="b-party" data-feat="party" title="The party: where they are, and where they go next">${svg('banner')}<span>Party</span></button>
     <span class="gap"></span><button class="btn" id="b-present" data-feat="present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" id="b-open">${svg('open')}<span>Open</span></button><button class="btn" id="b-save">${svg('save')}<span>Save</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button><button class="btn icon" id="b-set" title="Settings" aria-label="Settings" aria-haspopup="dialog">${svg('gear')}</button>`}
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
@@ -8338,7 +8621,7 @@ function start() {
     if (in_) { if (before > 1000) return false; map.flyTo(q.x + in_[0], q.y + in_[1], 1200); return true; }
     if (before > (isTown(q.kind) ? 90 / TOWN_KINDS[q.kind].r : 900)) return false; isTown(q.kind) ? visit(q) : map.flyTo(q.x, q.y, 1100); return true;
   };
-  map.on.pick = h => { if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) { if (h.label.kind === 'nation') { const k = world.doc.nations.findIndex((n, i) => factionLabel(world.doc, i) === h.label); k < 0 ? renameLabel(h.label) : openFactions(k); } else renameLabel(h.label); } else closeInfo(); };
+  map.on.pick = h => { if (h && h.party) openParty(); else if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) { if (h.label.kind === 'nation') { const k = world.doc.nations.findIndex((n, i) => factionLabel(world.doc, i) === h.label); k < 0 ? renameLabel(h.label) : openFactions(k); } else renameLabel(h.label); } else closeInfo(); };
   if (!PLAYER) map.on.menu = mapMenu;
   map.on.place = (x, y) => placeAt && placeAt(x, y);
   wire();
@@ -8361,7 +8644,7 @@ function busy(fn, msg) {
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
 
 // ---------- changes, undo, autosave ----------
-const edited = () => { const d = world.doc; return !!(d.touched || d.guilds && d.guilds.length || root.land || d.claims || d.ties || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.folk || p.insides || p.extras || p.extraShops)); };
+const edited = () => { const d = world.doc; return !!(d.touched || root.trek || root.mist || d.guilds && d.guilds.length || root.land || d.claims || d.ties || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.folk || p.insides || p.extras || p.extraShops)); };
 function snap() { undoStack.push({ s: JSON.stringify(root), at: hereId() }); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false; }
 function change(fn, opt = {}) {
   snap();
@@ -8415,7 +8698,9 @@ function rebuild() {
   const focus = document.activeElement && document.activeElement.id, top = $('#forge .scroll').scrollTop;
   busy(() => {
     pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })), was = keep.map(p => p.id); snap();
-    const sameSpot = params.seed === prev.params.seed && params.landmass === prev.params.landmass; world = newDoc(params, keep, sameSpot ? prev.land : undefined); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.guilds) { world.doc.guilds = prev.guilds; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id])));
+    const sameSpot = params.seed === prev.params.seed && params.landmass === prev.params.landmass; world = newDoc(params, keep, sameSpot ? prev.land : undefined); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.guilds) { world.doc.guilds = prev.guilds; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; }
+    // the party stays where it was if the land did; on new land they start over
+    if (prev.mist) root.mist = true; if (!moved) { if (prev.trek) { root.trek = { ...prev.trek, way: null, been: {} }; if (prev.season) root.season = prev.season; if (prev.time != null) root.time = prev.time; } if (prev.seen) root.seen = prev.seen; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id]))); if (moved) for (const d of realmsOf(root)) { delete d.seen; delete d.rumors; }
     show(!moved); if (moved) map.home(); stash(); $('#forge .scroll').scrollTop = top; const f = focus && document.getElementById(focus); if (f && $('#forge').contains(f)) f.focus();
   }, moved ? 'Raising mountains' : 'Founding towns');
 }
@@ -8423,8 +8708,8 @@ function toggleForge(on) { const f = $('#forge'); if (!f) return; if (facs && (o
 
 // ---------- details panel ----------
 function panel(html) { if (innerWidth < 760) toggleForge(false); const e = $('#info'); e.innerHTML = html; e.hidden = false; document.body.classList.add('info-open'); const s = $('.scroll', e); if (s) s.scrollTop = 0; map.dirty = true; return e; }
-function closeInfo() { $('#info').hidden = true; document.body.classList.remove('info-open'); map.sel = null; map.selShop = null; map.dirty = true; }
-function select(poi) { map.sel = poi.id; map.selShop = null; map.dirty = true; }
+function closeInfo() { if (mistTool) setMistTool(null); $('#info').hidden = true; document.body.classList.remove('info-open'); map.sel = null; map.selShop = null; map.dirty = true; }
+function select(poi) { if (mistTool) setMistTool(null); map.sel = poi.id; map.selShop = null; map.dirty = true; }
 const openPoi = (poi, still) => isTown(poi.kind) ? openTown(poi, null, still) : openPlace(poi);
 const headHtml = (poi, sub) => `<div class="head"><span class="badge">${svg(isTown(poi.kind) ? poi.kind : (PLACE_KINDS[poi.kind] || { icon: poi.kind === 'lighthouse' ? 'lighthouse' : 'custom' }).icon, 26)}</span><div><h2>${esc(poi.name)}</h2><p>${sub}</p></div><button class="btn icon bare" data-x aria-label="Close details">${svg('close')}</button></div>`;
 const tags = poi => (poi.secret ? `<span class="tag">${svg('hide', 14)} Hidden from players</span>` : '') + (poi.ruined ? '<span class="tag">In ruins</span>' : '');
@@ -8435,7 +8720,7 @@ function openTown(poi, shopId, still, markId) {
   const f = townFacts(world, poi), nat = nationAt(world, poi.x, poi.y), city = getCity(world, poi), shops = city.shops, marks = city.marks, homes = city.homes; select(poi);
   const e = panel(`${headHtml(poi, `${esc(townKind(poi))}${nat && feat('factions') ? ' in ' + esc(nat.name) : ''}`)}<div class="scroll">${tags(poi)}${frontHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
   <dl><div><dt>People</dt><dd>${poi.ruined ? 'Few, if any' : f.pop.toLocaleString('en')}</dd></div><div><dt>Ruled by</dt><dd>${esc(cap1(f.ruler))}</dd></div><div><dt>Speaks for the town</dt><dd>${esc(f.speaker)}, ${esc(f.speakerFolk)}</dd></div></dl>
-  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button>${PLAYER ? '' : `<button class="btn" data-do="convert">${svg('person', 18)}${feat('factions') ? 'People and faction' : 'Its people'}</button>`}</div>${seaHtml(poi)}${jobsBox('here|' + poi.id)}${crossHtml(poi)}${notesHtml(poi)}
+  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button>${PLAYER ? '' : `<button class="btn" data-do="convert">${svg('person', 18)}${feat('factions') ? 'People and faction' : 'Its people'}</button>`}</div>${trekActs(poi)}${seaHtml(poi)}${jobsBox('here|' + poi.id)}${crossHtml(poi)}${notesHtml(poi)}
   ${PLAYER || !feat('hooks') ? '' : `<h3>What is going on</h3><ul class="hooks">${f.hooks.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`}
   ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}${guildLinks(k.guild, poi)}${k.kind === 'market' && !poi.ruined ? stallList(poi, marketShop(k)) + shopInvite(marketShop(k)) : ''}<div class="acts">${enterBtn(k.id)}${k.kind === 'market' && !poi.ruined ? talkBtn(marketShop(k)) : ''}<button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
   ${homesHtml(homes, markId)}
@@ -8457,7 +8742,7 @@ const clocksHtml = poi => { const n = feat('clocks') && placeClocks(world.doc, p
 function openPlace(poi) {
   const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && canEnter(), hooks = !PLAYER && feat('hooks'); select(poi);
   const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${frontHtml(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
-  ${poi.kind === 'lighthouse' && !poi.ruined ? keeperHtml(poi) : ''}<div class="acts"><button class="btn small" data-do="look">${svg('search', 16)}Zoom to it</button></div>
+  ${poi.kind === 'lighthouse' && !poi.ruined ? keeperHtml(poi) : ''}<div class="acts"><button class="btn small" data-do="look">${svg('search', 16)}Zoom to it</button></div>${trekActs(poi)}
   ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${jobsBox('here|' + poi.id)}${crossHtml(poi)}${notesHtml(poi)}${f.twist && hooks ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && hooks ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
   if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false, ground: groundOf(poi) }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
   e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); if (b.dataset.do === 'look') map.flyTo(poi.x, poi.y, 1100);
@@ -8465,6 +8750,7 @@ function openPlace(poi) {
 }
 function common(b, poi) {
   if (b.hasAttribute('data-x')) { closeInfo(); return true; } if (guildClick(b) || harborClick(b)) return true; if (b.dataset.cross != null) { goRealm(b.dataset.cross, b.dataset.at); return true; } const k = b.dataset.do;
+  if (trekClick(k, poi)) return true;
   if (k === 'edit') { editPlace(poi); return true; }
   if (k === 'secret') { toggleSecret(poi); return true; }
   if (k === 'del') { dropPoi(poi); closeInfo(); toast(`${poi.name} removed. Undo brings it back.`); return true; }
@@ -8474,7 +8760,7 @@ function common(b, poi) {
 
 // ---------- adding and editing places ----------
 let placeAt = null;
-function pickSpot(msg, fn) { endPick(); map.mode = 'place'; map.c.style.cursor = 'crosshair'; const h = $('#hint'); h.innerHTML = `${esc(msg)} <button class="btn small">Cancel</button>`; h.hidden = false; $('button', h).onclick = endPick; placeAt = (x, y) => { if (fn(x, y) !== false) endPick(); }; }
+function pickSpot(msg, fn) { stopTrek(); endPick(); map.mode = 'place'; map.c.style.cursor = 'crosshair'; const h = $('#hint'); h.innerHTML = `${esc(msg)} <button class="btn small">Cancel</button>`; h.hidden = false; $('button', h).onclick = endPick; placeAt = (x, y) => { if (fn(x, y) !== false) endPick(); }; }
 function endPick() { map.mode = null; map.trip = null; map.dirty = true; placeAt = null; $('#hint').hidden = true; map.c.style.cursor = ''; }
 function okSpot(x, y) { if (x < 0 || y < 0 || x > WW || y > WH) { toast('That is off the edge of the world'); return false; } return true; }
 const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).filter(k => !isRoad(k) && (k === sel || !goneKind(k))).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup>${feat('roadside') || isRoad(sel) ? `<optgroup label="On the road">${Object.keys(ROAD).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup>` : ''}<optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option>${feat('lighthouses') || sel === 'lighthouse' ? `<option value="lighthouse" ${sel === 'lighthouse' ? 'selected' : ''}>Lighthouse</option>` : ''}</optgroup>`; };
@@ -8504,7 +8790,7 @@ function addEncounter(kind, x, y, exact) {
   const near = nearestTown(world.doc, x, y), used = new Set(world.doc.pois.map(p => p.name)); let name = `${kindLabel(world.doc.params.theme, kind)}${near ? ' near ' + near.name : ''}`; for (let k = 0; used.has(name) && k < 12; k++) name = suggest(kind);
   // hidden from players to begin with, or the surprise is spoiled
   const q = { id: 'p' + world.doc.nextId++, kind, x, y, name, desc: '', notes: '', secret: true, clocks: 0, seed: (Math.random() * 2e9) | 0, plan: { floors: 1, size: 'small', busy: 1, want: { floors: 0, clocks: 0, size: 'small' } }, user: true };
-  change(d => d.pois.push(q)); openPoi(q, true); toast(`${name} added, hidden from players for now`);
+  change(d => d.pois.push(q)); openPoi(q, true); toast(`${name} added, hidden from players for now`); return q;
 }
 function addPlace() { closeInfo(); pickSpot('Click the map where the new place should go', placeAtSpot); }
 function placeAtSpot(x, y) {
@@ -8858,8 +9144,8 @@ function openPresenter() {
   if (pres && !pres.closed) { pres.focus(); return; }
   pres = open('', 'realmwright-players', 'popup=yes,width=1280,height=800');
   if (!pres) { toast('The browser blocked the second window. Allow pop-ups for this page, then try again.'); return; }
-  presDoc = JSON.stringify(playerDoc(root, true, true));
-  const html = shareHtml(JSON.parse(presDoc), 'player').replace('</head>', `<style>body.screen>*:not(#map):not(#screen){display:none!important}#screen{position:fixed;inset:0;z-index:50;background:var(--paper,#fff)}#screen canvas{display:block;width:100vw;height:100vh}</style></head>`);
+  const first = playerDoc(root, true, true, true); presDoc = presKey(first);
+  const html = shareHtml(first, 'player').replace('</head>', `<style>body.screen>*:not(#map):not(#screen){display:none!important}#screen{position:fixed;inset:0;z-index:50;background:var(--paper,#fff)}#screen canvas{display:block;width:100vw;height:100vh}</style></head>`);
   const d = pres.document; d.open(); d.write(html); d.close();
   d.body.classList.add('screen');
   const sc = d.createElement('div'); sc.id = 'screen'; sc.hidden = true; sc.innerHTML = '<canvas></canvas>'; d.body.append(sc);
@@ -8880,13 +9166,15 @@ function presView() {
   const m = map, [l, r] = m.inset, vw = Math.max(50, m.w - l - r), c = m.toWorld(l + vw / 2, m.h / 2), pm = R.map, s = m.s * pm.w / vw;
   const key = [c[0].toFixed(2), c[1].toFixed(2), s.toFixed(4), INK.ink, map.time, SEASON].join();
   if (key !== presView.last) { presView.last = key; pm.anim = null; pm.zoomTo = null; pm.autoHome = false; pm.x = c[0]; pm.y = c[1]; pm.s = s; pm.limit(); pm.dirty = true; R.setTime(map.time); R.setSeason(SEASON); const day = pres.document.getElementById('almanac'); if (day) day.hidden = true; }
-  if (!dunAnimTimer) drawPresenter();
+  presParty(); if (!dunAnimTimer) drawPresenter();
 }
+// what is worth loading the world again for. The clock and the party's travels are sent on their own
+const presKey = d => JSON.stringify(d, (k, v) => ['time', 'season', 'trek', 'mist', 'seen', 'whispers'].includes(k) ? undefined : v);
 // after an edit, send the players' copy of the world again (only when what players see has changed)
 function presSend() {
   if (!pres || pres.closed || !pres.realmwright) return;
-  const d = playerDoc(root, true, true); delete d.time; delete d.season; const s = JSON.stringify(d); if (s === presDoc) return; presDoc = s;
-  pres.realmwright.load(JSON.parse(s), hereId()); presView.last = '';
+  const d = playerDoc(root, true, true, true), s = presKey(d); if (s === presDoc) return; presDoc = s;
+  pres.realmwright.load(JSON.parse(JSON.stringify(d)), hereId()); presView.last = '';
 }
 function presButton() { for (const b of $$('#dun [data-d=present], #b-present')) b.setAttribute('aria-pressed', !!(pres && !pres.closed)); }
 function drawPresenter() {
@@ -9127,12 +9415,12 @@ function openText(t) {
   busy(() => { snap(); pend = null; if (doc.realms) doc.realms = doc.realms.filter(q => q && Array.isArray(q.pois) && q.params && THEMES[q.params.theme]); world = openDoc(root = doc); setInk(doc.ink || 'white'); show(); stash(); toast(`Opened ${doc.title}`); }, 'Unrolling the map');
 }
 // The player copy really lacks the hidden things: they are removed, not just not shown
-function playerDoc(doc, dungeons, dangers = true) {
-  const d = JSON.parse(JSON.stringify({ ...doc, realms: undefined })), bye = d.pois.filter(p => p.secret && isTown(p.kind)); d.pois = d.pois.filter(p => !p.secret && (dangers || !PLACE_KINDS[p.kind])); const strip = s => { const h = hintOf(s.secret); if (h) s.hint = h; delete s.secret; return s; };
+function playerDoc(doc, dungeons, dangers = true, live) {
+  const d = JSON.parse(JSON.stringify({ ...doc, realms: undefined })); hideUnseen(d, doc, live); const bye = d.pois.filter(p => p.secret && isTown(p.kind)); d.pois = d.pois.filter(p => !p.secret && (dangers || !PLACE_KINDS[p.kind])); const strip = s => { const h = hintOf(s.secret); if (h) s.hint = h; delete s.secret; return s; };
   for (const p of d.pois) { delete p.notes; delete p.user; delete p.extras; delete p.quests; if (p.insides) for (const q of Object.values(p.insides)) { delete q.extras; delete q.quests; if (q.plan) delete q.plan.trouble; } if (p.homes) p.homes.forEach(h => { if (h.who) strip(h.who); }); if (p.extraShops) p.extraShops.forEach(strip); if (p.shopEdits) Object.values(p.shopEdits).forEach(strip); }
   // a road ending in empty wilderness would give a hidden town away
   d.roads = d.roads.filter(r => !bye.some(p => [r.pts[0], r.pts[r.pts.length - 1]].some(q => dist(q[0], q[1], p.x, p.y) < .01)));
-  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; delete d.fights; hideJobs(d, doc.party && doc.party.level); hideGuilds(d); const rs = playerRealms(doc, dungeons, dangers); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
+  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; delete d.fights; hideJobs(d, doc.party && doc.party.level); hideGuilds(d); const rs = playerRealms(doc, dungeons, dangers, live); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
 }
 function shareHtml(doc, mode) {
   const css = $('#app-css').textContent, js = APP_JS, data = JSON.stringify({ mode, doc, off: OFF.size ? [...OFF] : undefined }).replace(/</g, '\\u003c');
@@ -9151,7 +9439,7 @@ function share() {
 function find(q) {
   const ul = $('#found'); q = q.trim().toLowerCase(); if (!q) { ul.hidden = true; return; }
   const score = n => { n = n.toLowerCase(); const i = n.indexOf(q); return i < 0 ? 99 : i === 0 ? 0 : n[i - 1] === ' ' ? 1 : 2; }; const th = world.doc.params.theme;
-  const res = [...world.doc.pois.filter(p => !gone(p)).map(p => ({ n: p.name, s: score(p.name) + (isTown(p.kind) ? TOWN_KINDS[p.kind].rank * .1 : .5), k: kindLabel(th, p.kind), p })), ...world.doc.labels.filter(l => l.kind !== 'nation' || feat('factions')).map(l => ({ n: l.name, s: score(l.name) + .3, k: { nation: 'Faction', range: 'Mountains', sea: 'Sea', bay: 'Sea', river: 'River', lake: 'Lake', island: 'Island' }[l.kind] || 'Region', l })), ...(feat('guilds') && world.doc.guilds || []).map(g => ({ n: g.name, s: score(g.name), k: 'Guild', g }))].filter(r => r.s < 90).sort((a, b) => a.s - b.s).slice(0, 9);
+  const res = [...world.doc.pois.filter(p => !gone(p) && !veiled(p)).map(p => ({ n: p.name, s: score(p.name) + (isTown(p.kind) ? TOWN_KINDS[p.kind].rank * .1 : .5), k: kindLabel(th, p.kind), p })), ...world.doc.labels.filter(l => (l.kind !== 'nation' || feat('factions')) && !veiled(l)).map(l => ({ n: l.name, s: score(l.name) + .3, k: { nation: 'Faction', range: 'Mountains', sea: 'Sea', bay: 'Sea', river: 'River', lake: 'Lake', island: 'Island' }[l.kind] || 'Region', l })), ...(feat('guilds') && world.doc.guilds || []).map(g => ({ n: g.name, s: score(g.name), k: 'Guild', g }))].filter(r => r.s < 90).sort((a, b) => a.s - b.s).slice(0, 9);
   ul.innerHTML = res.length ? res.map((r, i) => `<li><button data-i="${i}"><b>${esc(r.n)}</b><span>${esc(r.k)}</span></button></li>`).join('') : '<li class="none">Nothing by that name</li>'; ul.hidden = false;
   ul.onclick = e => { const b = e.target.closest('button'); if (!b) return; const r = res[+b.dataset.i]; ul.hidden = true; $('#find').value = ''; if (r.g) return openGuild(r.g.id); if (r.p) { openPoi(r.p); isTown(r.p.kind) ? visit(r.p) : map.flyTo(r.p.x, r.p.y, 14); } else map.flyTo(r.l.x, r.l.y, Math.min(map.w, map.h) * .7 / r.l.size); };
 }
@@ -9179,9 +9467,9 @@ function wire() {
   document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; });
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
   addEventListener('keydown', e => { if ((e.key === 'n' || e.key === 'N') && dun && dun.init && feat('initiative') && !$('#dun').hidden && !$('#dlg').open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { initStep(1); return; }
-  if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && (dun.held || dun.sel && dun.sel.size)) { dun.held = null; dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
+  if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && (dun.held || dun.sel && dun.sel.size)) { dun.held = null; dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); mistTool ? setMistTool(null) : terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
-  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());
+  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-party', 'click', () => partyOpen() ? closeInfo() : openParty()); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
   on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));
@@ -9194,7 +9482,7 @@ function wire() {
 function loadShared(doc, realm) {
   busy(() => { const v = map && { x: map.x, y: map.y, s: map.s }; setInk(doc.ink || 'white'); world = openDoc(doc); root = world.doc; const there = realm && docOf(root, realm); if (there && there !== root) { world = finishWorld({ doc: there, T: world.T }); setInk(there.ink || 'white'); } show(true); if (v) Object.assign(map, v); map.dirty = true; }, 'Updating the map');
 }
-window.realmwright = { load: loadShared, roadBridges, setTime: h => showTime(h), setSeason: k => showSeason(k), setFeatures: l => setFeatures(knownOff(l)), feat, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { load: loadShared, setParty: takeParty, partyFor, placeParty, sendParty, setOff, travel, openParty, setMist: on => change(() => { on ? root.mist = true : delete root.mist; }, { light: true, soft: true }), roadBridges, setTime: h => showTime(h), setSeason: k => showSeason(k), setFeatures: l => setFeatures(knownOff(l)), feat, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();
 
 })();

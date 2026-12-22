@@ -26,7 +26,7 @@ function makeMirror(base, o) {
 }
 // make a mirror afresh, keeping what the storyteller added to it
 function remakeMirror(base, old, more) {
-  const d = makeMirror(base, { ...old, theme: old.params.theme, ...more }); d.pois.push(...old.pois.filter(p => p.user)); if (old.memos) d.memos = old.memos; if (old.guilds) d.guilds = old.guilds; d.nextId = Math.max(d.nextId, old.nextId); return d;
+  const d = makeMirror(base, { ...old, theme: old.params.theme, ...more }); d.pois.push(...old.pois.filter(p => p.user)); if (old.memos) d.memos = old.memos; if (old.seen) d.seen = old.seen; if (old.rumors) d.rumors = old.rumors; if (old.guilds) d.guilds = old.guilds; d.nextId = Math.max(d.nextId, old.nextId); return d;
 }
 // after the main world is rebuilt: new mirrors, and doorways that still lead to each other. `ids` maps old place ids to new
 function carryRealms(prev, next, ids) {
@@ -99,7 +99,7 @@ const gateTwin = p => { const d = p.gate && allDocs().find(q => (q.realm || '') 
 function dropPoi(poi) { change(d => { const t = gateTwin(poi); for (const q of allDocs()) if (q === d || t) q.pois = q.pois.filter(p => q === d ? p.id !== poi.id : p !== t); }); }
 
 // what players get: only revealed realms, and nothing there that would give away a place hidden in the main world
-function playerRealms(doc, dungeons, dangers) {
+function playerRealms(doc, dungeons, dangers, live) {
   const bye = new Set(doc.pois.filter(p => p.secret).map(p => p.id));
-  return realmsOf(doc).filter(q => !q.secret).map(q => playerDoc({ ...q, pois: q.pois.map(p => !p.user && bye.has(p.id) ? { ...p, secret: true } : p) }, dungeons, dangers));
+  return realmsOf(doc).filter(q => !q.secret).map(q => playerDoc({ ...q, pois: q.pois.map(p => !p.user && bye.has(p.id) ? { ...p, secret: true } : p) }, dungeons, dangers, live));
 }

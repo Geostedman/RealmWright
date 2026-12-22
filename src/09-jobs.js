@@ -109,7 +109,7 @@ function editJob(j) {
 // an exclamation mark on the map wherever the party has work to do
 function drawJobMarks(v, g) {
   if (!feat('jobs')) return; const seen = new Set(); for (const j of takenJobs()) {
-    const q = jobPlace(j); if (!q || gone(q) || q.secret && v.viewer || seen.has(q.id + (j.ref || ''))) continue; seen.add(q.id + (j.ref || '')); let x = q.x, y = q.y, up = isTown(q.kind) ? 20 : 30;
+    const q = jobPlace(j); if (!q || gone(q) || q.secret && v.viewer || veiled(q) || seen.has(q.id + (j.ref || ''))) continue; seen.add(q.id + (j.ref || '')); let x = q.x, y = q.y, up = isTown(q.kind) ? 20 : 30;
     if (j.ref && v.s > 200) { const s = siteOf(v.world, q, j.ref); if (s) { x = s.x; y = s.y; } } const p = v.toScreen(x, y), X = p[0] + 15, Y = p[1] - up; if (X < -20 || Y < -20 || X > v.w + 20 || Y > v.h + 20) continue;
     g.save(); g.beginPath(); g.arc(X, Y, 10, 0, 7); g.fillStyle = '#f2b632'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#1d1a16'; g.stroke(); g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(X, Y - 5); g.lineTo(X, Y + 1); g.moveTo(X, Y + 5.2); g.lineTo(X, Y + 5.3); g.stroke(); g.restore();
   }

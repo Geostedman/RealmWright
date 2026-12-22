@@ -580,8 +580,8 @@ function renderTripCard() {
   const h = $('#hint'), a = M.a, b = M.b, routes = M.routes || [];
   if (!routes.length) {
     const straight = dist(a[0], a[1], b[0], b[1]);
-    h.innerHTML = `<span class="trip"><b>${esc(a[2] || 'Start')} to ${esc(b[2] || 'end')}</b><br>${milesText(straight)} in a straight line. There is no way there by land or by a known ship route.<br>${elevText(elevChange(world.T, [[a, b]], a, b))}</span><button class="btn small">Done</button>`;
-    h.hidden = false; $('button', h).onclick = endPick;
+    h.innerHTML = `<span class="trip"><b>${esc(a[2] || 'Start')} to ${esc(b[2] || 'end')}</b><br>${milesText(straight)} in a straight line. There is no way there by land or by a known ship route.<br>${elevText(elevChange(world.T, [[a, b]], a, b))}</span>${M.go ? '<button class="btn small" data-jump>Move them anyway</button>' : ''}<button class="btn small" data-done>Done</button>`;
+    h.hidden = false; $('[data-done]', h).onclick = endPick; if (M.go) $('[data-jump]', h).onclick = () => { endPick(); placeParty(b[0], b[1]); };
     return;
   }
   const sel = routes[M.sel] || routes[0];
@@ -600,13 +600,13 @@ function renderTripCard() {
   h.innerHTML = `<div class="trip-wrap">
     <div class="trip-head">
       <div><b>${esc(a[2] || 'Start')} to ${esc(b[2] || 'end')}</b> <span class="trip-straight">(${milesText(sel.straight)} straight)</span></div>
-      <button type="button" class="btn small" data-done>Done</button>
+      ${M.go ? `<button type="button" class="btn small solid" data-setoff>Set out ${root.trek.pace === 'ride' ? 'riding' : 'on foot'}</button>` : ''}<button type="button" class="btn small" data-done>${M.go ? 'Cancel' : 'Done'}</button>
     </div>
     <div class="trip-routes">${optsHtml}</div>
     <div class="trip-foot">${bits.length > 1 || sel.road || sel.sea ? `<span><b>Route:</b> ${bits.join(', ')}.</span> ` : ''}${elevText(sel.elev)}</div>
   </div>`;
   h.hidden = false;
-  $('[data-done]', h).onclick = endPick;
+  $('[data-done]', h).onclick = endPick; if (M.go) $('[data-setoff]', h).onclick = setOff;
   $$('.route-opt', h).forEach(btn => { btn.onclick = () => selectTripRoute(+btn.dataset.ri); });
 }
 
@@ -770,10 +770,11 @@ function showMenu(sx, sy, label, html, pick) {
 function mapMenu(x, y, sx, sy) {
   if (!feat('menu') || map.mode || !okSpot(x, y)) return; const th = world.doc.params.theme, item = (k, icon, text, need) => need && !feat(need) ? '' : `<button role="menuitem" data-a="${k}">${svg(icon, 18)}${text}</button>`;
   const r = map.c.getBoundingClientRect(), top = map.hitAt([sx - r.left, sy - r.top]), under = (top && !top.label ? top : map.houseAt([x, y])) || {}, p = under.poi;
-  const spot = item('note', 'memo', 'Add note here', 'notes') + item('measure', 'measure', 'Measure distance from here', 'measure') + item('gate', 'portal', 'Open a doorway to another realm', 'worlds') + (feat('worlds') ? otherDocs() : []).map(d => `<button role="menuitem" data-realm="${d.realm || ''}">${svg('portal', 18)}See this spot in ${esc(d.title)}</button>`).join('');
+  const spot = item('note', 'memo', 'Add note here', 'notes') + item('measure', 'measure', 'Measure distance from here', 'measure') + item('party', 'banner', partyHere() ? 'Send the party here' : 'Put the party here', 'party') + item('gate', 'portal', 'Open a doorway to another realm', 'worlds') + (feat('worlds') ? otherDocs() : []).map(d => `<button role="menuitem" data-realm="${d.realm || ''}">${svg('portal', 18)}See this spot in ${esc(d.title)}</button>`).join('');
   // show a menu; `acts` holds what each choice does, and notes and measuring work everywhere
-  const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (b.dataset.realm != null) goRealm(b.dataset.realm, p && p.id); else if (acts[a]) acts[a](); else if (a === 'gate') addGate(x, y); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
+  const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (b.dataset.realm != null) goRealm(b.dataset.realm, p && p.id); else if (acts[a]) acts[a](); else if (a === 'party') { const [X, Y] = p ? [p.x, p.y] : [x, y]; partyHere() ? p ? sendParty(X, Y, p.name, p.id) : sendParty(X, Y) : placeParty(X, Y); } else if (a === 'gate') addGate(x, y); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
   const held = top && top.label && top.label.kind === 'nation' ? world.doc.nations.findIndex((n, k) => factionLabel(world.doc, k) === top.label) : world.realm[landCell(x, y)];
+  if (under.party) return menu('The party', 'The party', item('see', 'search', 'Show details') + item('go', 'measure', 'Travel somewhere') + (root.trek.way ? item('on', 'banner', 'Travel on') : ''), { see: openParty, go: pickGoal, on: () => travel(Infinity) });
   if (under.memo) return menu('Note', 'Your note', item('edit', 'edit', 'Read or edit note') + item('del', 'trash', 'Remove note') + item('measure', 'measure', 'Measure distance from here', 'measure'), { edit: () => editMemo(under.memo), del: () => dropMemo(under.memo) });
   if (under.shop) return menu('Shop', under.shop.name, `${item('open', 'shop', 'Show details')}${item('in', 'dungeon', 'Look inside', 'maps')}${item('edit', 'edit', under.shop.guild ? 'Edit this hall' : 'Edit shop')}${under.shop.guild ? item('guild', 'person', 'About the guild', 'guilds') : ''}<hr>${spot}`, { guild: () => openGuild(under.shop.guild), in: () => enterSite(p, under.shop.id), open: () => openTown(p, under.shop.id, true), edit: () => editShop(p, under.shop) });
   if (under.mark) return menu('Building', under.mark.name, `${item('open', 'city', 'Show details')}${item('in', 'dungeon', 'Look inside', 'maps')}${item('name', 'edit', 'Rename')}${under.mark.guild ? item('guild', 'person', 'About the guild', 'guilds') : ''}<hr>${spot}`, { guild: () => openGuild(under.mark.guild), in: () => enterSite(p, under.mark.id), open: () => openTown(p, null, true, under.mark.id), name: () => renameMark(p, under.mark) });
