@@ -7852,7 +7852,7 @@ function newInside(site, done, add) {
   dialog(`<h2>${add ? 'Add trouble' : 'New layout'}</h2><label>What is going on?<select name="trouble">${add ? '' : ruin ? opt('', 'Surprise me', sel) + opt('none', 'Nobody is here, all is quiet', sel) : opt('', 'An ordinary day, no fighting', sel)}<optgroup label="Trouble, with a fight">${ruin ? '' : opt('any', 'Surprise me', sel)}${troublesFor(site).map((t, i) => opt(i, t[0], sel)).join('')}</optgroup></select></label>
   <label>Floors<select name="floors">${opt('', 'Any', was.floors)}${opt(1, 'Ground floor only', was.floors)}${opt(2, 'Up to two', was.floors)}${opt(3, 'As many as it can have', was.floors)}</select></label><label>Size<select name="size">${opt('', 'Usual for this town', was.size)}${opt('small', 'Small', was.size)}${opt('large', 'Large', was.size)}</select></label>
   <label class="check"><input type="checkbox" name="same" ${add ? 'checked' : ''}> Keep the rooms as they are, where possible</label><p class="note">${add ? 'If you keep the rooms, anything you added to the map stays too.' : 'This replaces anything you added to the map. Undo brings it back.'}</p>${dlgEnd(add ? 'Add trouble' : 'Draw new layout')}`, v => {
-    const plan = {}; if (v.trouble) plan.trouble = v.trouble; if (v.floors) plan.floors = +v.floors; const t = v.trouble && troublesFor(site)[v.trouble]; if (t && FLOOR_OF[t[2]]) { plan.need = t[2]; if (plan.floors === 1) plan.floors = 2; } if (v.size) plan.size = v.size; done(editSite(site, m => { if (!v.same) m.reroll = (m.reroll || 0) + 1; m.plan = plan; if (!add || !v.same) delete m.extras; }));
+    const plan = {}; if (v.trouble) plan.trouble = v.trouble; if (v.floors) plan.floors = +v.floors; const t = v.trouble && troublesFor(site)[v.trouble]; if (t && FLOOR_OF[t[2]]) { plan.need = t[2]; if (plan.floors === 1) plan.floors = 2; } if (v.size) plan.size = v.size; done(editSite(site, m => { if (!v.same) { m.reroll = (m.reroll || 0) + 1; delete m.fog; } m.plan = plan; if (!add || !v.same) delete m.extras; }));
   });
 }
 
@@ -8145,6 +8145,7 @@ function openDungeon(poi, level = 0, from = null) {
   const tokens = spawnEnemyTokens(D, party); tokens.push(...spawnPeople(D, tokens)); foeLoad(poi, level, tokens); tokens.push(...heroTokens(D, tokens, from).map(t => { const o = stood && stood.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; }));
   dun = { poi, D, gm, grid, showEnemies, anim, light, fogTool: null, fogVer: 0, sel: new Set(), box: null, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
   dun.board = hallBoard(poi, D); fogLoad(); if (!dun.fog && gm && !PLAYER && pres && !pres.closed) fogStart();
+  if (dun.fog && fogWalk && !PLAYER && from != null && from !== level && tokens.filter(t => t.role === 'hero' && fogSee(Math.floor(t.x), Math.floor(t.y))).length) fogSave();   // the party looks around as it comes off the stairs
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
   el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
@@ -8195,13 +8196,15 @@ function dunDraw() {
 // Saved on the place, one map per level, as hex digits of 4 cells each. A new layout starts with no fog.
 const fogKey = () => dun.level + ':' + dun.D.w + 'x' + dun.D.h + ':' + dun.D.rooms.length;
 function fogLoad() {
-  const f = dun.poi.fog && dun.poi.fog[fogKey()], D = dun.D; dun.fog = null; dun.fogVer++;
+  const f = dun.poi.fog && dun.poi.fog[fogKey()], D = dun.D; dun.fog = dun.fogA = null; dun.fogVer++;
   if (f == null) return; const a = dun.fog = new Uint8Array(D.w * D.h);
   for (let i = 0; i < a.length; i++) a[i] = parseInt(f[i >> 2] || '0', 16) >> (i & 3) & 1;
 }
 function fogSave() {
   const a = dun.fog; let s = ''; if (a) for (let i = 0; i < a.length; i += 4) s += (a[i] | (a[i + 1] || 0) << 1 | (a[i + 2] || 0) << 2 | (a[i + 3] || 0) << 3).toString(16);
-  const p = dun.poi, k = fogKey(); change(() => { if (a) p.fog = { ...(p.fog || {}), [k]: s }; else if (p.fog) { delete p.fog[k]; if (!Object.keys(p.fog).length) delete p.fog; } }, { light: true, soft: true });
+  const p = dun.poi, k = fogKey(); change(() => { if (a) p.fog = { ...(p.fog || {}), [k]: s }; else if (p.fog) { delete p.fog[k]; if (!Object.keys(p.fog).length) delete p.fog; }
+    // a building's own record is kept on its town
+    const town = p.inside && world.byId.get(p.of.id); if (town) { const all = { ...(town.insides || {}) }, { fog, ...mine } = all[p.key] || {}; if (p.fog) mine.fog = p.fog; if (Object.keys(mine).length) all[p.key] = mine; else delete all[p.key]; if (Object.keys(all).length) town.insides = all; else delete town.insides; } }, { light: true, soft: true });
 }
 // a room and the walls around it
 function fogRoom(i, on) {
@@ -8215,25 +8218,69 @@ function fogBrush(gx, gy, on) {
   if (hit) { dun.fogVer++; dunDraw(); }
 }
 // fog over everything but the way in
-function fogStart() { const D = dun.D; dun.fog = new Uint8Array(D.w * D.h); const s = D.stairs.find(q => q.dir === 'in'), at = s ? roomAt(D, s.x, s.y) : -1; fogRoom(at >= 0 ? at : 0, true); dun.fogVer++; fogSave(); }
+function fogStart() { const D = dun.D; dun.fog = new Uint8Array(D.w * D.h); const s = D.stairs.find(q => q.dir === 'in'), at = s ? roomAt(D, s.x, s.y) : -1; fogRoom(at >= 0 ? at : 0, true); if (fogWalk) for (const t of dun.tokens) if (t.role === 'hero') fogSee(Math.floor(t.x), Math.floor(t.y)); dun.fogA = null; dun.fogVer++; fogSave(); }
 function fogBar() {
   const on = !!dun.fog, t = dun.fogTool;
-  return `<div class="fogbar"><label class="check"><input type="checkbox" data-d="fog" ${on ? 'checked' : ''}> Fog of war</label>${on ? `<p>Players see only what you reveal. Right-click a room, or drag with a brush.</p><div class="row"><div class="seg" role="group" aria-label="Fog brush"><button class="btn small" data-d="fogshow" aria-pressed="${t === 'show'}">Reveal brush</button><button class="btn small" data-d="foghide" aria-pressed="${t === 'hide'}">Cover brush</button></div><button class="btn small" data-d="fogall">Show all</button><button class="btn small" data-d="fognone">Cover all</button></div>` : ''}</div>`;
+  return `<div class="fogbar"><label class="check"><input type="checkbox" data-d="fog" ${on ? 'checked' : ''}> Fog of war</label>${on ? `<label class="check"><input type="checkbox" data-d="fogwalk" ${fogWalk ? 'checked' : ''}> Adventurers clear it as they move</label><p>Players see only what is revealed. You can also right-click a room, or drag with a brush.</p><div class="row"><div class="seg" role="group" aria-label="Fog brush"><button class="btn small" data-d="fogshow" aria-pressed="${t === 'show'}">Reveal brush</button><button class="btn small" data-d="foghide" aria-pressed="${t === 'hide'}">Cover brush</button></div><button class="btn small" data-d="fogall">Show all</button><button class="btn small" data-d="fognone">Cover all</button></div>` : ''}</div>`;
 }
 function fogRedraw() { const b = $('#dun .fogbar'); if (b) b.outerHTML = fogBar(); $('#dun canvas').style.cursor = dun.fogTool ? 'crosshair' : ''; dunDraw(); }
-// soft-edged cover, rebuilt only when the fog changes; the storyteller sees through it
+// ----- adventurers clear the fog as they walk: whatever they can see, up to walls and shut doors -----
+let fogWalk = true;
+// edges between squares that sight, or feet, cannot cross. Doors stop sight unless they stand open or are barred gates
+function fogEdges() {
+  const D = dun.D; if (D.edges) return D.edges; const doors = new Map(); for (const d of D.doors) doors.set(d.v ? `v${d.x + (d.side ? 1 : 0)},${d.y}` : `h${d.x},${d.y + (d.side ? 1 : 0)}`, d.t);
+  // from a square to the one beside it: 0 blocked, 1 clear, 2 a shut door, 3 a secret one, which nobody sees through by standing near
+  return D.edges = (x, y, X, Y) => { if (!G(D, X, Y)) return 0; const t = doors.get(x !== X ? `v${Math.max(x, X)},${y}` : `h${x},${Math.max(y, Y)}`); if (t) return t === 'open' || t === 'gate' ? 1 : t === 'secret' ? 3 : 2; return D.house && D.own[y * D.w + x] !== D.own[Y * D.w + X] && G(D, x, y) ? 0 : 1; };
+}
+function fogSee(cx, cy, wait = 0) {              // show what can be seen from one square. True if any of it was hidden
+  const D = dun.D, f = dun.fog; if (!f || !G(D, cx, cy)) return false; const step = fogEdges(), R = D.field || D.house ? 12 : 9, now = performance.now(); let hit = false; if (!dun.fogWait) dun.fogWait = new Float64Array(D.w * D.h);
+  const show = (x, y) => { if (x < 0 || y < 0 || x >= D.w || y >= D.h) return; const i = y * D.w + x; if (f[i]) return; f[i] = 1; hit = true; dun.fogWait[i] = now + wait + dist(x, y, cx, cy) * 45; };
+  // someone right at a door looks through it
+  const go = (x, y, X, Y) => { const v = step(x, y, X, Y); return v === 1 || v === 2 && (x === cx && y === cy || X === cx && Y === cy); }; show(cx, cy);
+  for (let k = 0; k < 360; k++) {
+    const a = k * Math.PI / 180, dx = Math.cos(a) * .2, dy = Math.sin(a) * .2; let x = cx, y = cy, px = cx + .5, py = cy + .5;
+    for (let n = 0; n < R * 5; n++) {
+      px += dx; py += dy; const X = Math.floor(px), Y = Math.floor(py); if (X === x && Y === y) continue;
+      const open = X === x || Y === y ? go(x, y, X, Y) : go(x, y, X, y) && go(X, y, X, Y) || go(x, y, x, Y) && go(x, Y, X, Y);
+      if (!open) { if (!G(D, X, Y)) show(X, Y); break; } show(X, Y); x = X; y = Y;
+    }
+  }
+  if (hit) dun.fogVer++; return hit;
+}
+// the squares walked from one to another, or null when the way round is long or there is none
+function walkPath(a, b) {
+  const D = dun.D, step = fogEdges(), most = (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])) * 1.6 + 5, id = (x, y) => y * D.w + x, from = new Map([[id(...a), -1]]); let edge = [a];
+  for (let n = 0; n <= most && edge.length; n++) { const next = []; for (const [x, y] of edge) { if (x === b[0] && y === b[1]) { const l = []; for (let i = id(x, y); i >= 0; i = from.get(i)) l.push([i % D.w, (i / D.w) | 0]); return l.reverse(); } for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (!from.has(id(X, Y)) && step(x, y, X, Y)) { from.set(id(X, Y), id(x, y)); next.push([X, Y]); } } } edge = next; }
+  return null;
+}
+// an adventurer has come to a square. landed: they were set down there, so they see from it however they got in
+function fogFollow(at, x, y, landed) {
+  if (!dun.fog || !fogWalk || PLAYER || !G(dun.D, x, y)) return at; const way = at && G(dun.D, ...at) ? walkPath(at, [x, y]) : null; if (!way && !landed) return at;
+  let hit = false; (way || [[x, y]]).forEach((c, i) => { if (fogSee(c[0], c[1], i * 60)) hit = true; }); if (hit) dun.fogTrod = true; return [x, y];
+}
+function fogKeep() { if (dun.fogTrod) { dun.fogTrod = false; fogSave(); } }
+// how covered each square looks now, on its way to shown or hidden. Hiding is quicker than showing
+function fogStep() {
+  const f = dun.fog, n = f.length, now = performance.now(); if (!dun.fogA || dun.fogA.length !== n) { dun.fogA = Float32Array.from(f); dun.fogSeen = dun.fogVer; dun.fogStamp = (dun.fogStamp || 0) + 1; dun.fogBusy = false; return; }
+  if (dun.fogSeen !== dun.fogVer) { dun.fogSeen = dun.fogVer; if (!dun.fogBusy) dun.fogAt = now; dun.fogBusy = true; } if (!dun.fogBusy) return;
+  const A = dun.fogA, W = dun.fogWait, dt = Math.min(100, now - dun.fogAt), still = matchMedia('(prefers-reduced-motion: reduce)').matches; if (dt < 1 && !still) return; dun.fogAt = now; let busy = false;
+  for (let i = 0; i < n; i++) if (A[i] !== f[i]) { if (still) A[i] = f[i]; else if (!f[i]) A[i] = Math.max(0, A[i] - dt / 250); else if (!W || now >= W[i]) A[i] = Math.min(1, A[i] + dt / 700); if (A[i] !== f[i]) busy = true; }
+  dun.fogBusy = busy; dun.fogStamp++;
+}
+const fogClear = t => { const i = Math.floor(t.y) * dun.D.w + Math.floor(t.x); return !!dun.fog[i] && (!dun.fogA || dun.fogA[i] > .6); };   // nobody shows before the fog over them has thinned
+// soft-edged cover, rebuilt only while the fog changes; the storyteller sees through it
 function fogLayer() {
-  if (dun.fogImg && dun.fogImg.ver === dun.fogVer && dun.fogImg.ink === INK.ink + INK.paper) return dun.fogImg.c;
-  const D = dun.D, img = dun.img, P = img.P, off = img.pad / P, S = 4, m = document.createElement('canvas');
-  m.width = Math.ceil((D.w + off * 2) * S); m.height = Math.ceil((D.h + off * 2) * S);
-  const q = m.getContext('2d'); q.fillStyle = '#000'; q.fillRect(0, 0, m.width, m.height);
-  q.globalCompositeOperation = 'destination-out'; for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) if (dun.fog[y * D.w + x]) { q.beginPath(); q.arc((x + off + .5) * S, (y + off + .5) * S, S * .78, 0, 7); q.fill(); }
-  const c = document.createElement('canvas'); c.width = img.c.width; c.height = img.c.height;
-  const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(m, 0, 0, m.width, m.height, 0, 0, m.width / S * P, m.height / S * P);
-  g.globalCompositeOperation = 'source-in'; g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
-  g.globalCompositeOperation = 'source-atop'; g.strokeStyle = INK.ink; g.globalAlpha = .16; g.lineWidth = 1.2; g.beginPath();
-  for (let k = -c.height; k < c.width; k += 9) { g.moveTo(k, 0); g.lineTo(k + c.height, c.height); } g.stroke();
-  dun.fogImg = { c, ver: dun.fogVer, ink: INK.ink + INK.paper }; return c;
+  fogStep(); if (dun.fogBusy && !dun.fogRaf && !dunAnimTimer) { const d = dun; d.fogRaf = requestAnimationFrame(() => { d.fogRaf = 0; if (dun === d && !$('#dun').hidden) dunDraw(); }); }
+  const ink = INK.ink + INK.paper; if (dun.fogImg && dun.fogImg.ver === dun.fogStamp && dun.fogImg.ink === ink) return dun.fogImg.c;
+  const D = dun.D, img = dun.img, P = img.P, off = img.pad / P, S = 4, A = dun.fogA, sheet = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  let L = dun.fogImg; if (!L || L.ink !== ink || L.c.width !== img.c.width || L.c.height !== img.c.height) {
+    L = dun.fogImg = { ink, c: sheet(img.c.width, img.c.height), tex: sheet(img.c.width, img.c.height), m: sheet(Math.ceil((D.w + off * 2) * S), Math.ceil((D.h + off * 2) * S)) };
+    const g = L.tex.getContext('2d'), c = L.tex; g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height); g.strokeStyle = INK.ink; g.globalAlpha = .16; g.lineWidth = 1.2; g.beginPath(); for (let k = -c.height; k < c.width; k += 9) { g.moveTo(k, 0); g.lineTo(k + c.height, c.height); } g.stroke();
+  }
+  const m = L.m, q = m.getContext('2d'); q.globalCompositeOperation = 'source-over'; q.globalAlpha = 1; q.fillStyle = '#000'; q.fillRect(0, 0, m.width, m.height);
+  q.globalCompositeOperation = 'destination-out'; for (let y = 0; y < D.h; y++) for (let x = 0; x < D.w; x++) { const v = A[y * D.w + x]; if (v > 0) { q.globalAlpha = v * v * (3 - 2 * v); q.beginPath(); q.arc((x + off + .5) * S, (y + off + .5) * S, S * .78, 0, 7); q.fill(); } }
+  const g = L.c.getContext('2d'); g.globalCompositeOperation = 'copy'; g.drawImage(L.tex, 0, 0); g.globalCompositeOperation = 'destination-in'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(m, 0, 0, m.width, m.height, 0, 0, m.width / S * P, m.height / S * P);
+  L.ver = dun.fogStamp; return L.c;
 }
 // players see nothing under the fog; the storyteller sees through a heavy veil so the map can still be run
 // ---------- the adventurers: kept on the world, so their hit points carry from one encounter to the next ----------
@@ -8241,7 +8288,7 @@ function fogLayer() {
 const initials = n => { const w = n.trim().split(/\s+/).filter(Boolean); return (w.length > 1 ? w[0][0] + w[w.length - 1][0] : (w[0] || '?').slice(0, 2)).toUpperCase(); };
 const visTokens = () => dun && dun.tokens ? dun.tokens.filter(t => t.role === 'hero' || dun.showEnemies && dun.gm || t.role === 'npc' && npcSeen(t)) : [];
 // players see townsfolk wherever there is no fog
-const npcSeen = t => (PLAYER || dun.showEnemies) && (!dun.fog || !!dun.fog[Math.floor(t.y) * dun.D.w + Math.floor(t.x)]);
+const npcSeen = t => (PLAYER || dun.showEnemies) && (!dun.fog || fogClear(t));
 // the floor a flight of stairs leads to. Towers climb as the numbers rise, dungeons go down
 const stairTo = (D, s) => s.dir === 'in' ? null : s.to != null ? s.to : D.level + ((s.dir === 'up') === (D.layout === 'tower') ? 1 : -1);
 function heroTokens(D, taken, from) {
@@ -8439,7 +8486,7 @@ function drawPresenter() {
   drawFog(g, false, true);
   // enemy markers only where the players can see
   // the party is always shown; enemy markers only where the players can see
-  if (dun.tokens) { const seen = dun.tokens.filter(t => t.role === 'hero' || t.role === 'npc' && npcSeen(t) || t.role !== 'npc' && f && dun.showEnemies && f[Math.floor(t.y) * D.w + Math.floor(t.x)]); if (seen.length) drawDungeonTokens(g, D, img, seen, { turn: turnIds() }); }
+  if (dun.tokens) { const seen = dun.tokens.filter(t => t.role === 'hero' || t.role === 'npc' && npcSeen(t) || t.role !== 'npc' && f && dun.showEnemies && fogClear(t)); if (seen.length) drawDungeonTokens(g, D, img, seen, { turn: turnIds() }); }
   drawRulers(g, D, img, k, v.s, v.x, v.y);
   drawInitStrip(g, k);
 }
@@ -8461,7 +8508,7 @@ function newLayout(p, done) {
   <label>${field ? 'Size' : 'Size of each floor'}<select name="size">${opt('', 'Any', was.size)}${Object.keys(SIZES).map(k => opt(k, SIZES[k], was.size)).join('')}</select></label>
   <p class="note">This replaces the current map, monsters and treasure. Undo brings them back.</p>${dlgEnd('Draw new layout')}`, v => {
     const want = { floors: +v.floors || 0, clocks: +v.clocks || 0, size: v.size || '' }, b = planLayout(world.doc, p, want);
-    change(() => { p.reroll = b.reroll; p.plan = b.plan; delete p.extras; if (want.clocks) p.clocks = 0; }, { light: true }); openPlace(p); done();
+    change(() => { p.reroll = b.reroll; p.plan = b.plan; delete p.extras; delete p.fog; if (want.clocks) p.clocks = 0; }, { light: true }); openPlace(p); done();
     if (b.off) toast(`The closest fit for those settings is ${b.clocks} of 5 clocks`);
   });
 }
@@ -8518,6 +8565,7 @@ function wireDungeon() {
   el.addEventListener('change', e => {
     const k = e.target.dataset.d;
     if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); }
+    if (k === 'fogwalk') { fogWalk = e.target.checked; return; }
     if (k === 'fog') { if (e.target.checked) fogStart(); else { dun.fog = null; dun.fogTool = null; dun.fogVer++; fogSave(); } fogRedraw(); return; }
     if (k === 'weather') { const p = dun.poi, v = e.target.value; change(() => { if (v === 'clear') delete p.weather; else p.weather = v; }, { light: true, soft: true }); dunDraw(); return; }
     if (k === 'light') { dun.light = e.target.checked; dunDraw(); }
@@ -8561,7 +8609,7 @@ function wireDungeon() {
     const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy); hold(e.target, e);
     // a fog brush paints over everything except adventurers, who can still be moved
     if (dun.fogTool && dun.fog && dun.gm && !(tok && tok.role === 'hero')) { fogDrag = true; fogBrush(gx, gy, dun.fogTool === 'show'); return; }
-    if (tok) { tokDrag = { tok, x0: e.clientX, y0: e.clientY, far: 0, ox: tok.x - gx, oy: tok.y - gy, multi: e.shiftKey || e.ctrlKey || e.metaKey, tap: lastTap && lastTap.tok === tok && performance.now() - lastTap.t < 600 }; dun.dragTok = tok; showTip(null); dunDraw(); return; }
+    if (tok) { tokDrag = { tok, x0: e.clientX, y0: e.clientY, far: 0, ox: tok.x - gx, oy: tok.y - gy, multi: e.shiftKey || e.ctrlKey || e.metaKey, tap: lastTap && lastTap.tok === tok && performance.now() - lastTap.t < 600 }; dun.dragTok = tok; tokDrag.at = [Math.floor(tok.x), Math.floor(tok.y)]; showTip(null); dunDraw(); return; }
     if (e.shiftKey || e.ctrlKey || e.metaKey) { dun.box = [gx, gy, gx, gy]; return; }
     drag = [e.clientX, e.clientY, 0, e.clientX, e.clientY];
   });
@@ -8574,6 +8622,7 @@ function wireDungeon() {
       if (tokDrag.far < SHAKE) return;
       tokDrag.tok.x = clamp(gx + tokDrag.ox, .4, dun.D.w - .4);
       tokDrag.tok.y = clamp(gy + tokDrag.oy, .4, dun.D.h - .4);
+      if (tokDrag.tok.role === 'hero') { const x = Math.floor(tokDrag.tok.x), y = Math.floor(tokDrag.tok.y), a = tokDrag.at; if (x !== a[0] || y !== a[1]) tokDrag.at = fogFollow(a, x, y); }
       dunDraw(); return;
     }
     if (drag) { dun.x += e.clientX - drag[0]; dun.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY, Math.max(drag[2], dist(e.clientX, e.clientY, drag[3], drag[4])), drag[3], drag[4]]; showTip(null); dunDraw(); return; }
@@ -8604,8 +8653,9 @@ function wireDungeon() {
     } else {
       if (td.tap && t.role !== 'hero' && t.role !== 'npc') t.dead = !t.dead;   // tap, then hold and drag: the tap was only the start of the drag
       dun.held = null; const cx = Math.floor(t.x), cy = Math.floor(t.y); if (dun.grid && G(dun.D, cx, cy) > 0) { t.x = cx + .5; t.y = cy + .5; }
+      if (t.role === 'hero' && e.type !== 'pointercancel') fogFollow(td.at, cx, cy, true);
     }
-    if (t.role !== 'hero') foeSave(); dunDraw();
+    if (t.role !== 'hero') foeSave(); else fogKeep(); dunDraw();
   };
   // the system can take a press away part-way through: finish it tidily
   const lost = e => { if (tokDrag) letGo({ type: 'pointercancel' }); if (fogDrag) { fogDrag = false; fogSave(); } if (dun && dun.box) { dun.box = null; dunDraw(); } drag = null; };
@@ -8616,7 +8666,7 @@ function wireDungeon() {
     if (tokDrag) return letGo(e);
     if (drag && drag[2] < SHAKE) {
       const { gx, gy } = dunGridPos(e), x = Math.floor(gx), y = Math.floor(gy);
-      if (dun.held) { const t = dun.tokens.find(q => q.id === dun.held); dun.held = null; drag = null; if (t && G(dun.D, x, y) > 0) { t.x = x + .5; t.y = y + .5; if (t.role !== 'hero') foeSave(); } dunDraw(); return; }
+      if (dun.held) { const t = dun.tokens.find(q => q.id === dun.held); dun.held = null; drag = null; if (t && G(dun.D, x, y) > 0) { const was = [Math.floor(t.x), Math.floor(t.y)]; t.x = x + .5; t.y = y + .5; if (t.role !== 'hero') foeSave(); else { fogFollow(was, x, y, true); fogKeep(); } } dunDraw(); return; }
       const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in');
       drag = null; if (dun.sel.size) { dun.sel.clear(); dunDraw(); }
       if (st) { redo(stairTo(dun.D, st)); return; }
