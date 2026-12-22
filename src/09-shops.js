@@ -92,18 +92,26 @@ function noteFor(name) {
 }
 // everything on sale in one shop, by shelf
 function shopStock(poi, s) {
+  if (s.merchants) { const own = (s.wares || []).length ? shopStock(poi, { ...s, merchants: null, shelves: '' }) : []; return [...own, ...s.merchants.map(m => ({ title: `${m.name}: ${m.sells}`, items: shopStock(poi, m).flatMap(q => q.items) }))]; }
   const r = makeRng(poi.seed + hashStr(s.id + '|' + s.type)), reach = { capital: 1, city: .85, town: .66, village: .46 }[poi.kind] || .66, seen = new Set(), out = [];
   const near = c => c < 3 ? c : Math.max(1, Math.round(c * r.range(.85, 1.2)));
   const shelf = (title, list, order) => { const l = list.filter(w => { const k = w.name.toLowerCase(); return !seen.has(k) && seen.add(k); }); if (!l.length) return; const at = out.find(q => q.title === title); at ? at.items.push(...l) : out.push({ title, items: l, order }); };
   shelf('Known for', (s.wares || []).map(w => ({ name: w[0], cost: w[1], note: noteFor(w[0]) })), 1);
   const pick = (text, title, share, order) => shelf(title, L(text).map(wareOf).filter(w => r() < share + (w.cost <= 5 ? .16 : w.cost > 200 ? -.18 : 0)).map(w => ({ ...w, cost: near(w.cost), left: order ? 0 : w.cost > 200 ? 1 : w.cost > 40 ? r.int(1, 3) : r.int(2, 14) })), order);
   if (HOUSE_STOCK[s.type]) pick(HOUSE_STOCK[s.type], 'Known for', reach + .12, 1);
+  if (s.goods) shelf('Only at this stall', L(s.goods).map(wareOf).map(w => ({ ...w, cost: near(w.cost), left: w.cost > 5 ? 1 : 0 })), 1); if (s.stall) return s.shelves.split(' ').forEach(k => pick(SHELVES[k][1], SHELVES[k][0], reach - .1, SHELVES[k][2])), out; if (s.shelves === '') return out;
   const kinds = s.harbor || s.yard ? 'sea provisions' : s.quay ? 'fish produce spices cloth' : SHELF_FOR.find(q => q[0].test(s.type || ''))[1];
   kinds.split(' ').forEach((k, i) => pick(SHELVES[k][1], SHELVES[k][0], reach - i * .06, SHELVES[k][2])); return out;
 }
 // the shop someone is standing in, or null. The market hall trades too
+const withStalls = (poi, s) => ({ ...s, merchants: merchantsOf(world.doc.params.theme, poi, s.id, s.quay) });
 const marketShop = k => ({ id: k.id, name: k.name, type: 'Market', owner: k.keeper.split(', ')[0], folk: k.keeper.split(', ')[1], wares: [] });
-function findShop(poi, ref) { if (!poi || poi.ruined || !isTown(poi.kind)) return null; const C = getCity(world, poi), k = C.marks.find(q => q.id === ref && q.kind === 'market'); return k ? marketShop(k) : C.shops.find(q => q.id === ref) || null; }
+function findShop(poi, ref) { if (!poi || poi.ruined || !isTown(poi.kind)) return null; const C = getCity(world, poi), k = C.marks.find(q => q.id === ref && q.kind === 'market'); const s = k ? marketShop(k) : C.shops.find(q => q.id === ref) || null; return isMarket(s) ? withStalls(poi, s) : s; }
+// everyone in town with something to sell, and where to find them. Nobody mentions who trades under the market
+function sellersIn(poi) { const C = getCity(world, poi); return [...C.marks.filter(k => k.kind === 'market').map(marketShop), ...C.shops].flatMap(s => isMarket(s) ? withStalls(poi, s).merchants.map(m => [m, `at ${m.name}, in ${s.name}`]) : [[s, `at ${s.name}, ${s.type.toLowerCase()}`]]); }
+// whoever this marker sells for: the shopkeeper, or a merchant at a stall
+function sellerOf(t) { if (!dun || !dun.shop || !t || t.dead) return null; if (t.keeper) return dun.shop.s; if (!t.stall) return null; const { town, s } = dun.shop; return [...(s.merchants || []), ...merchantsOf(world.doc.params.theme, town, s.id, s.quay, true)].find(m => m.id === t.stall) || null; }
+const stallList = (poi, s) => `<ul class="hooks">${withStalls(poi, s).merchants.map(m => `<li><b>${esc(m.name)}</b>: ${esc(m.sells)}</li>`).join('')}</ul>`;
 function shopInside(site) { if (!site.inside || site.of.ruined) return null; const town = world.byId.get(site.of.id), s = findShop(town, site.ref); return s && { town, s }; }
 // in the town's list: no goods, only who to ask. Where buildings cannot be entered, the talk happens right there
 const shopInvite = s => `<p class="note">${canEnter() ? `Go in and talk to ${esc(s.owner)} to see what is for sale.` : `Ask ${esc(s.owner)} what is for sale.`}</p>`;
@@ -111,10 +119,10 @@ const talkBtn = s => canEnter() ? '' : `<button class="btn small solid" data-tal
 const plainWord = t => t.toLowerCase().replace(/[’']/g, '').replace(/armour/g, 'armor').replace(/jewell/g, 'jewel').replace(/colour/g, 'color').replace(/grey/g, 'gray');
 function wareFinder(text) { const words = plainWord(text).split(/\s+/).filter(Boolean).map(w => w.length > 3 ? w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1') : w); return (w, title) => { const t = plainWord(`${w.name} ${w.note} ${title}`); return words.every(q => t.includes(q)); }; }
 function openShop(poi, s) {
-  const stock = shopStock(poi, s), coin = THEMES[world.doc.params.theme].coin, total = stock.reduce((n, q) => n + q.items.length, 0), d = $('#dlg'), say = SHOP_TALK[hashStr(s.id + poi.seed) % SHOP_TALK.length], first = s.owner.split(' ')[0], live = !PLAYER && pres && !pres.closed && dun && !$('#dun').hidden;
+  const stock = shopStock(poi, s), coin = THEMES[world.doc.params.theme].coin, total = stock.reduce((n, q) => n + q.items.length, 0), d = $('#dlg'), lines = s.merchants ? MARKET_TALK : SHOP_TALK, say = s.say || lines[hashStr(s.id + poi.seed) % lines.length], first = s.owner.split(' ')[0], live = !PLAYER && pres && !pres.closed && dun && !$('#dun').hidden;
   const price = c => c ? `${c.toLocaleString('en')} ${coin}` : 'free', row = (w, where) => `<tr><td>${esc(w.name)}${w.note ? `<small>${esc(w.note)}</small>` : ''}${where ? `<small>${esc(where)}</small>` : ''}</td><td>${price(w.cost)}${w.left && w.left < 4 ? `<small>${w.left === 1 ? 'only one' : w.left + ' left'}</small>` : ''}</td></tr>`;
   const head = `<h2>${esc(s.name)}</h2><p class="say"><b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}: “${esc(say)}”</p>`;
-  d.innerHTML = `<form method="dialog" class="wares">${head}<div class="row"><input type="search" name="q" placeholder="Search ${total} things" aria-label="Search what they sell" autocomplete="off"><select name="shelf" aria-label="Shelf"><option value="">Everything</option>${stock.map(q => `<option>${esc(q.title)}</option>`).join('')}</select></div><p class="found" role="status"></p><div class="warelist" tabindex="0" role="region" aria-label="For sale"></div><div class="end">${live ? '<label class="check"><input type="checkbox" name="show" checked> Show on the players\' screen</label><span class="gap"></span>' : ''}<button class="btn solid">Close</button></div></form>`;
+  d.innerHTML = `<form method="dialog" class="wares">${head}<div class="row"><input type="search" name="q" placeholder="Search ${total} things" aria-label="Search what they sell" autocomplete="off"><select name="shelf" aria-label="${s.merchants ? 'Stall' : 'Shelf'}"><option value="">${s.merchants ? 'Every stall' : 'Everything'}</option>${stock.map(q => `<option>${esc(q.title)}</option>`).join('')}</select></div><p class="found" role="status"></p><div class="warelist" tabindex="0" role="region" aria-label="For sale"></div><div class="end">${live ? '<label class="check"><input type="checkbox" name="show" checked> Show on the players\' screen</label><span class="gap"></span>' : ''}<button class="btn solid">Close</button></div></form>`;
   const f = $('form', d), list = $('.warelist', d), note = $('.found', d);
   // the same list, laid over the players' screen and scrolled along with this one
   const board = () => { const sc = pres && !pres.closed && pres.document.getElementById('screen'); if (!sc) return null; let b = sc.querySelector('.wareboard'); if (!live || !d.open || !f.isConnected || !f.elements.show.checked) { if (b) b.remove(); return null; } if (!b) { b = pres.document.createElement('div'); b.className = 'wareboard'; sc.append(b); } return b; };
@@ -122,8 +130,8 @@ function openShop(poi, s) {
   const draw = () => {
     const text = f.elements.q.value.trim(), only = f.elements.shelf.value, ok = wareFinder(text), l = stock.filter(q => !only || q.title === only).map(q => ({ ...q, items: q.items.filter(w => ok(w, q.title)) })).filter(q => q.items.length), n = l.reduce((a, q) => a + q.items.length, 0); let html = l.map(q => `<h3>${esc(q.title)}</h3><table>${q.items.map(w => row(w)).join('')}</table>`).join(''), said = text && n ? `${n} found` : '';
     if (!n) {   // the shopkeeper knows who else in town has it, but never mentions a hidden guild
-      const others = []; for (const o of [...getCity(world, poi).marks.filter(k => k.kind === 'market').map(marketShop), ...getCity(world, poi).shops]) { if (o.id === s.id) continue; const g = o.guild && guildById(o.guild); if (g && g.secret) continue; for (const q of shopStock(poi, o)) for (const w of q.items) if (ok(w, '')) others.push([w, `at ${o.name}, ${o.type.toLowerCase()}`]); }
-      const here = only && stock.some(q => q.items.some(w => ok(w, q.title))); said = here ? `Nothing like that on this shelf. Try “Everything”.` : others.length ? `${first} does not sell that, but knows who does.` : `${first} does not sell that, and neither does anyone else in ${poi.name}.`;
+      const others = []; for (const [o, where] of sellersIn(poi)) { if (o.id === s.id || s.merchants && o.id.startsWith(s.id + '~')) continue; const g = o.guild && guildById(o.guild); if (g && g.secret) continue; for (const q of shopStock(poi, o)) for (const w of q.items) if (ok(w, '')) others.push([w, where]); }
+      const here = only && stock.some(q => q.items.some(w => ok(w, q.title))); said = here ? s.merchants ? 'Not at this stall. Try “Every stall”.' : 'Nothing like that on this shelf. Try “Everything”.' : others.length ? s.merchants ? `Nobody here sells that, but ${first} knows who does.` : `${first} does not sell that, but knows who does.` : `${s.merchants ? 'Nobody here sells' : first + ' does not sell'} that, and neither does anyone else in ${poi.name}.`;
       if (!here && others.length) html = `<table>${others.slice(0, 12).map(o => row(o[0], o[1])).join('')}</table>`;
     }
     note.textContent = said; note.hidden = !said; list.innerHTML = html; list.scrollTop = 0; const b = board(); if (b) { b.innerHTML = `${head}${said ? `<p class="found">${esc(said)}</p>` : ''}<div class="warelist">${html}</div>`; follow(); }
@@ -131,8 +139,11 @@ function openShop(poi, s) {
   f.elements.q.oninput = draw; f.elements.shelf.onchange = draw; if (f.elements.show) f.elements.show.onchange = draw; list.onscroll = follow; f.elements.q.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
   d.addEventListener('close', board, { once: true }); d.showModal(); if (matchMedia('(hover: none)').matches) list.focus(); draw();   // no keyboard popping up on a phone
 }
-// a gold bubble by the shopkeeper: somebody to talk to
+// a gold bubble by the shopkeeper and each merchant: somebody to talk to
 function drawKeeperMark(g, img, seen) {
-  const t = dun.shop && seen.find(q => q.keeper && !q.dead); if (!t) return; const P = img.P, X = t.x * P + img.pad + P * .42, Y = t.y * P + img.pad - P * .5, r = P * .26;
+  if (dun.shop) for (const t of seen) if ((t.keeper || t.stall) && !t.dead) keeperMark(g, img, t);
+}
+function keeperMark(g, img, t) {
+  const P = img.P, X = t.x * P + img.pad + P * .42, Y = t.y * P + img.pad - P * .5, r = P * .26;
   g.save(); g.fillStyle = '#f2b632'; g.strokeStyle = '#1d1a16'; g.lineWidth = P * .055; g.lineJoin = 'round'; g.beginPath(); g.arc(X, Y, r, Math.PI * .86, Math.PI * 2.62); g.lineTo(X - r * 1.05, Y + r * 1.15); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#1d1a16'; for (const k of [-1, 0, 1]) { g.beginPath(); g.arc(X + k * r * .48, Y, r * .15, 0, 7); g.fill(); } g.restore();
 }

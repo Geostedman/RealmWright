@@ -11,6 +11,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Scroll to zoom** from the whole world down to single shops. Click any marker for details
 - **Double-click** a town or place to go straight to it
 - **Grand avenues**: in every walled city a wide, tree-lined avenue runs from the front gate through the square to the castle's gate, with a larger bridge wherever it crosses a river.
+- **Marketplaces**: every market hall and port market has its own merchants, each with a stall and goods nobody else there sells. Go in and tap one to see their wares, or ask the warden to search the whole market.
 - **3D**: the 3D button tilts the map. Drag with the middle button, or hold Shift and drag, up and down to tilt and sideways to turn. Two fingers twist it on a touch screen. The compass button faces north again. Every building stands up, from cottages to castles, and so do the towers, ruins, camps and caves in the wild
 - **Time and season**, at the bottom of the map: drag the sun from midnight to midnight to change the light, and pick fall, winter, spring or summer to change the colors, trees and snowline. The players' screen follows along
 - **Lighthouses** stand on the coasts. Click one to ask its keeper about work nearby
@@ -53,6 +54,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `04-names.js` | name, shop and description writers |
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
 | `06-city.js`, `07-dungeon.js`, `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
+| `07-merchants.js` | the merchants of each marketplace and what they sell |
 | `04-races.js`, `09-factions.js` | peoples, and faction land and relations |
 | `06-harbor.js` | harbor offices, trading ports, shipyards, sea routes and boats for hire or sale |
 | `09-guilds.js`, `09-jobs.js` | guilds with halls in several towns, and their job boards |
