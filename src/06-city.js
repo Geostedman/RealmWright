@@ -220,7 +220,7 @@ function genCity(world, poi) {
     const l = dist(b[0], b[1], b[2], b[3]); if (l < .004) continue; const u = [(b[2] - b[0]) / l, (b[3] - b[1]) / l], m = b[4] ? 0 : .014, q = [b[0] - u[0] * m, b[1] - u[1] * m, b[2] + u[0] * m, b[3] + u[1] * m, .027];
     if (!spans.some(o => Math.min(dist(o[0], o[1], q[0], q[1]) + dist(o[2], o[3], q[2], q[3]), dist(o[0], o[1], q[2], q[3]) + dist(o[2], o[3], q[0], q[1])) < .05)) spans.push(q);
   }
-  C.bridges = spans; return C;
+  C.bridges = spans; squareBridges(C, wet, river); return C;
 }
 // turns each dock to face straight out from the shore where it stands, and drops those in a river mouth, across a wall,
 // in water too narrow for a boat, or too close to the next one. Tight: a cramped port makes do with a short dock
@@ -272,6 +272,52 @@ function joinBanks(C, poi, wet, river, streets) {
   // bigger towns have a few more, well apart and not much longer than the shortest
   const want = { capital: 4, city: 3, town: 2, village: 1 }[poi.kind], best = ways.length ? ways[0][8] : 0;
   for (const w of ways) { if (done.length >= want || w[8] > best * 2 + .03) break; const x = (w[0] + w[2]) / 2, y = (w[1] + w[3]) / 2; if (done.every(b => dist(x, y, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2) > R * .38)) lay(w); }
+}
+// turns each bridge to go straight over the water, the shortest way at that spot, and bends the streets to meet it.
+// It never touches a shop or landmark: where one is in the way, the bridge takes the next best line or stays as it was
+function squareBridges(C, wet, river) {
+  // the middle of the river near a point, so that the shortest way over goes to the far bank and not back to the same one
+  const midstream = (x, y) => { let v = river(x, y); for (let n = 0, h = .012; n < 60 && h > .001; n++) { let to = null; for (let k = 0; k < 12; k++) { const px = x + Math.cos(k * .5236) * h, py = y + Math.sin(k * .5236) * h, u = river(px, py); if (u < v - h * .25 && !wet(px, py)) { v = u; to = [px, py]; } } if (to) [x, y] = to; else h /= 2; } return [x, y]; };
+  const old = C.bridges, out = [], fixed = C.buildings.filter(b => b.shop || b.home).map(b => b.p).concat(C.marks.filter(k => k.p).map(k => k.p), C.temple ? [C.temple.p] : [], C.castle ? [C.castle.wall] : []);
+  const touches = (p, w, pad) => segHits(p, [w[0], w[1]], [w[2], w[3]]) || inPoly(p, w[0], w[1]) || inPoly(p, w[2], w[3]) || p.some(v => segDist(v[0], v[1], w[0], w[1], w[2], w[3]) < pad);
+  for (const b of old) {
+    const [x0, y0] = midstream((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), l0 = dist(b[0], b[1], b[2], b[3]), a0 = Math.atan2(b[3] - b[1], b[2] - b[0]); let best = b, bc = 1e9, bk = 0, free = 1e9, fk = 0;
+    const look = (x, y, slid) => {
+      if (river(x, y) >= .003) return;
+      for (let k = -17; k <= 18; k++) {
+        const a = a0 + k * Math.PI / 36, ux = Math.cos(a), uy = Math.sin(a), bank = s => { for (let d = 0; d < Math.max(.3, l0 * .75); d += .003) { const px = x + ux * s * d, py = y + uy * s * d; if (wet(px, py)) return -1; if (river(px, py) >= .003) return d + .014; } return -1; }, f = bank(-1), e = f < 0 ? -1 : bank(1); if (e < 0) continue;
+        const w = [x - ux * f, y - uy * f, x + ux * e, y + uy * e, .027], c = f + e + Math.abs(k) * .0002 + slid; if (!slid && c < free) { free = c; fk = k; }
+        if (c >= bc || [[w[0], w[1]], [w[2], w[3]]].some(q => wet(q[0], q[1]) || C.fountain && dist(q[0], q[1], C.fountain[0], C.fountain[1]) < .045)) continue;
+        if (fixed.some(p => touches(p, w, .015)) || C.wall.some(q => segDist(q[0], q[1], w[0], w[1], w[2], w[3]) < .02 || segDist(q[2], q[3], w[0], w[1], w[2], w[3]) < .02)) continue; best = w; bc = c; bk = k;
+      }
+    };
+    look(x0, y0, 0);
+    // something in the way of the straight line: try a little up or down the bank
+    if (free < 1e9 && (bc > 1e8 || Math.min(Math.abs(bk - fk), 36 - Math.abs(bk - fk)) > 1)) { const a = a0 + fk * Math.PI / 36; for (const d of [.03, -.03, .06, -.06, .09, -.09, .12, -.12]) look(x0 - Math.sin(a) * d, y0 + Math.cos(a) * d, Math.abs(d) * .06); }
+    const mx = (best[0] + best[2]) / 2, my = (best[1] + best[3]) / 2, twin = out.find(o => dist(mx, my, (o[0] + o[2]) / 2, (o[1] + o[3]) / 2) < .15 || segHits([[o[0], o[1]], [o[2], o[3]], [o[2], o[3]]], [best[0], best[1]], [best[2], best[3]])); if (!twin) out.push(best);
+  }
+  C.bridges = out; C.buildings = C.buildings.filter(q => q.shop || q.home || !out.some(w => dist(q.m[0], q.m[1], (w[0] + w[2]) / 2, (w[1] + w[3]) / 2) < .5 && touches(q.p, w, .012)));
+  // how much of the way from a to b is water, and that way bent aside to stay on the bank
+  const soak = (a, b) => { let n = 0; for (let k = 1; k < 24; k++) if (river(lerp(a[0], b[0], k / 24), lerp(a[1], b[1], k / 24)) < .004) n++; return n; };
+  const ashore = l => l.flatMap((b, i) => {
+    if (!i || !soak(l[i - 1], b)) return [b]; const a = l[i - 1], n = Math.max(2, Math.ceil(dist(a[0], a[1], b[0], b[1]) / .03)), way = [];
+    for (let k = 1; k < n; k++) { let x = lerp(a[0], b[0], k / n), y = lerp(a[1], b[1], k / n); for (let j = 0; j < 40 && river(x, y) < .02; j++) { const gx = river(x + .004, y) - river(x - .004, y), gy = river(x, y + .004) - river(x, y - .004), g = Math.hypot(gx, gy); if (g < 1e-6) break; x += gx / g * .008; y += gy / g * .008; } way.push([x, y]); }
+    return [...way, b];
+  });
+  // streets stop at the near end and go on from the other
+  const split = (pts, street) => {                // a street whose end is in the river stops at the bridge instead
+    if (street && river(...pts[0]) < 0) pts = pts.slice().reverse();
+    const dry = pts.filter((q, k) => !k || k === pts.length - 1 || river(q[0], q[1]) > 0), l = [[dry[0]]];
+    for (let k = 1; k < dry.length; k++) {
+      const c = dry[k]; for (let n = 0; n < 3; n++) {      // over the bridge that keeps it driest, if one is near
+        const a = l[l.length - 1].at(-1), wetness = soak(a, c), far = dist(a[0], a[1], c[0], c[1]); if (!wetness) break; let pick = null, pc = wetness * far;
+        for (const w of out) for (const e of [[[w[0], w[1]], [w[2], w[3]]], [[w[2], w[3]], [w[0], w[1]]]]) { const d0 = dist(a[0], a[1], e[0][0], e[0][1]), d1 = dist(e[1][0], e[1][1], c[0], c[1]), v = soak(a, e[0]) * d0 + soak(e[1], c) * d1 + Math.max(0, d0 + d1 - far) * 2; if (v < pc) { pc = v; pick = e; } }
+        if (!pick) break; l[l.length - 1].push(pick[0]); l.push([pick[1]]);
+      } if (!street || k < dry.length - 1 || river(...c) > 0) l[l.length - 1].push(c);
+    }
+    return l.filter(q => q.length > 1).map(ashore);
+  };
+  C.mains = C.mains.flatMap(m => split(m, true)); C.approach = C.approach.flatMap(a => split(a.pts).map(pts => ({ ...a, pts })));
 }
 const longSide = p => { let b = 0, a = 0; p.forEach((v, k) => { const w = p[(k + 1) % p.length], l = dist(v[0], v[1], w[0], w[1]); if (l > b) { b = l; a = Math.atan2(w[1] - v[1], w[0] - v[0]); } }); return a; };
 
