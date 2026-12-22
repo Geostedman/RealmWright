@@ -273,12 +273,13 @@ function weatherFor(poi) {
   const sandy = b === B.DESERT || desert && b === B.SAVANNA;
   return ['clear', 'wind', 'rain', 'storm', ...(hot ? [] : ['snow']), ...(cold ? ['blizzard'] : []), ...(sandy ? ['sand'] : [])];
 }
-function openDungeon(poi, level = 0) {
-  stopDunAnim();
+// from: the floor the party was on, so they arrive by the stairs between the two, or stay put when it is the same floor
+function openDungeon(poi, level = 0, from = null) {
+  stopDunAnim(); const stood = dun && dun.tokens && from === level ? new Map(dun.tokens.filter(t => t.role === 'hero').map(t => [t.hero, t])) : null;
   const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false);
   const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = !(dun && dun.anim === false), light = !(dun && dun.light === false), weather = D.field && WEATHERS[poi.weather] ? poi.weather : 'clear', skies = D.field ? weatherFor(poi) : [];
   const party = world.doc.party || { level: 3, size: 4 }; level = D.level;
-  const tokens = spawnEnemyTokens(D, party); tokens.push(...spawnPeople(D, tokens)); tokens.push(...heroTokens(D, tokens));
+  const tokens = spawnEnemyTokens(D, party); tokens.push(...spawnPeople(D, tokens)); tokens.push(...heroTokens(D, tokens, from).map(t => { const o = stood && stood.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; }));
   dun = { poi, D, gm, grid, showEnemies, anim, light, fogTool: null, fogVer: 0, sel: new Set(), box: null, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
   fogLoad(); if (!dun.fog && gm && !PLAYER && pres && !pres.closed) fogStart();
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
@@ -364,10 +365,12 @@ const initials = n => { const w = n.trim().split(/\s+/).filter(Boolean); return 
 const visTokens = () => dun && dun.tokens ? dun.tokens.filter(t => t.role === 'hero' || dun.showEnemies && dun.gm || t.role === 'npc' && npcSeen(t)) : [];
 // players see townsfolk wherever there is no fog
 const npcSeen = t => (PLAYER || dun.showEnemies) && (!dun.fog || !!dun.fog[Math.floor(t.y) * dun.D.w + Math.floor(t.x)]);
-function heroTokens(D, taken) {
+// the floor a flight of stairs leads to. Towers climb as the numbers rise, dungeons go down
+const stairTo = (D, s) => s.dir === 'in' ? null : s.to != null ? s.to : D.level + ((s.dir === 'up') === (D.layout === 'tower') ? 1 : -1);
+function heroTokens(D, taken, from) {
   const hs = root.heroes || []; if (!hs.length) return [];
   // they start by the way in, or at the start of the road, filling the nearest free squares
-  const s = D.stairs.find(q => q.dir === 'in'), o = D.rooms[0], up = D.house && D.stairs[0], start = s ? [s.x, s.y] : D.entry ? D.entry : up ? [up.x, up.y] : D.road != null ? [1, Math.floor(roadY(D, 1))] : [Math.floor(o.cx), Math.floor(o.cy)];
+  const by = from != null && from !== D.level && (D.stairs.find(q => stairTo(D, q) === from) || D.stairs.find(q => q.dir !== 'in' && stairTo(D, q) > D.level === from > D.level)), s = by || D.stairs.find(q => q.dir === 'in'), o = D.rooms[0], up = D.stairs[0], start = s ? [s.x, s.y] : D.entry ? D.entry : up ? [up.x, up.y] : D.road != null ? [1, Math.floor(roadY(D, 1))] : [Math.floor(o.cx), Math.floor(o.cy)];
   const room = D.house && new Set(D.rooms.flatMap(o => o.free || o.cells).map(c => c.join())), used = new Set(taken.map(t => Math.floor(t.x) + ',' + Math.floor(t.y))), seen = new Set([start.join()]), q = [start], spots = [];
   while (q.length && spots.length < hs.length) { const [x, y] = q.shift(); if (G(D, x, y) === 1 && (!room || room.has(x + ',' + y)) && !used.has(x + ',' + y) && !(s && x === s.x && y === s.y) && !D.items.some(i => i.x === x && i.y === y && i.t !== 'rug')) spots.push([x, y]); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (x + dx) + ',' + (y + dy); if (!seen.has(k) && G(D, x + dx, y + dy)) { seen.add(k); q.push([x + dx, y + dy]); } } }
   return hs.map((h, i) => { const c = spots[i] || start; return { id: 'hero_' + h.id, hero: h.id, role: 'hero', name: h.name, short: initials(h.name), num: 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp: h.hp, maxHp: h.max, ac: h.ac, dead: h.hp <= 0 }; });
@@ -604,7 +607,7 @@ function wireDungeon() {
   const el = $('#dun'); let drag = null, tokDrag = null, fogDrag = false, lastTap = null, told = false;
   const SHAKE = 7;                                // a press that moves less than this is a tap: touchpads wobble
   const hold = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch {} };
-  const redo = l => { const k = dun; openDungeon(k.poi, l); };
+  const redo = l => { const k = dun; openDungeon(k.poi, l, k.level); };
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
   const focusRoom = idx => { if (idx < 0 || idx >= dun.D.rooms.length) return; dun.hot = idx; mark(); const li = $('li[data-r="' + idx + '"]', el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
   const showTip = (text, sx, sy) => {
@@ -620,7 +623,7 @@ function wireDungeon() {
     if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d;
     if (k === 'close') closeDungeon();
     if (k === 'trouble') newInside(dun.poi, s => openDungeon(s), true);
-    if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => redo(0));
+    if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => openDungeon(dun.poi));
     if (k === 'png') exportDungeonPng();
     if (k === 'present') openPresenter();
     if (k === 'fogshow' || k === 'foghide') { const t = k === 'fogshow' ? 'show' : 'hide'; dun.fogTool = dun.fogTool === t ? null : t; fogRedraw(); }
@@ -738,8 +741,7 @@ function wireDungeon() {
       if (dun.held) { const t = dun.tokens.find(q => q.id === dun.held); dun.held = null; drag = null; if (t && G(dun.D, x, y) > 0) { t.x = x + .5; t.y = y + .5; } dunDraw(); return; }
       const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in');
       drag = null; if (dun.sel.size) { dun.sel.clear(); dunDraw(); }
-      if (st && st.to != null) { redo(st.to); return; }
-      if (st) { const up = (st.dir === 'up') === (dun.D.layout === 'tower'); redo(dun.level + (up ? 1 : -1)); return; }
+      if (st) { redo(stairTo(dun.D, st)); return; }
       const ch = hitDunProp(dun.img.anim && dun.img.anim.chests, gx, gy);
       if (ch) { ch.opened = !ch.opened; const rm = ch.room != null ? dun.D.rooms[ch.room] : null; if (ch.room != null) focusRoom(ch.room); toast(ch.opened ? (rm && rm.loot ? 'Opened chest: ' + rm.loot : 'Chest opened') : 'Chest closed'); dunDraw(); return; }
       const tr = dun.gm ? hitDunProp(dun.img.anim && dun.img.anim.traps, gx, gy) : null;
