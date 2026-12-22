@@ -52,6 +52,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
 | `06-city.js`, `07-dungeon.js`, `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
 | `04-races.js`, `09-factions.js` | peoples, and faction land and relations |
+| `09-guilds.js` | guilds with halls in several towns |
 | `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |
 | `08-solid.js` | the 3D buildings |

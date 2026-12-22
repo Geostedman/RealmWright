@@ -26,7 +26,7 @@ function makeMirror(base, o) {
 }
 // make a mirror afresh, keeping what the storyteller added to it
 function remakeMirror(base, old, more) {
-  const d = makeMirror(base, { ...old, theme: old.params.theme, ...more }); d.pois.push(...old.pois.filter(p => p.user)); if (old.memos) d.memos = old.memos; d.nextId = Math.max(d.nextId, old.nextId); return d;
+  const d = makeMirror(base, { ...old, theme: old.params.theme, ...more }); d.pois.push(...old.pois.filter(p => p.user)); if (old.memos) d.memos = old.memos; if (old.guilds) d.guilds = old.guilds; d.nextId = Math.max(d.nextId, old.nextId); return d;
 }
 // after the main world is rebuilt: new mirrors, and doorways that still lead to each other. `ids` maps old place ids to new
 function carryRealms(prev, next, ids) {

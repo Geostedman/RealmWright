@@ -71,14 +71,14 @@ function busy(fn, msg) {
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
 
 // ---------- changes, undo, autosave ----------
-const edited = () => { const d = world.doc; return !!(d.touched || root.land || d.claims || d.ties || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.folk || p.insides || p.extras || p.extraShops)); };
+const edited = () => { const d = world.doc; return !!(d.touched || d.guilds && d.guilds.length || root.land || d.claims || d.ties || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.folk || p.insides || p.extras || p.extraShops)); };
 function snap() { undoStack.push({ s: JSON.stringify(root), at: hereId() }); if (undoStack.length > 25) undoStack.shift(); $('#b-undo').disabled = false; }
 function change(fn, opt = {}) {
   snap();
   fn(world.doc); if (!opt.soft) world.doc.touched = true; refreshWorld(world); if (!opt.light) map.invalidate(); map.dirty = true; stash();
 }
 function undo() {
-  const u = undoStack.pop(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), land = JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel, dug = land && JSON.stringify(next.land || 0) !== JSON.stringify(root.land || 0); root = next;
+  const u = undoStack.pop(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), land = JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel, dug = land && JSON.stringify(next.land || 0) !== JSON.stringify(root.land || 0); if (root.fights) next.fights = root.fights; root = next;
   if (dug) { world.T = finishTerrain(world.T.base, next.land); world.landStamp = world.homeStamp = null; }
   if (same) { world.doc = doc; if (!$('#forge').hidden) drawForge(); drawRealms(); world.cities.clear(); world.roadEdges = null; refreshWorld(world); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = dun.poi.inside ? world.byId.get(dun.poi.of.id) && siteOf(world, world.byId.get(dun.poi.of.id), dun.poi.ref) : world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } stash(); toast('Undone'); }
   else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc, next.land); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
@@ -97,7 +97,7 @@ function drawForge() {
   <h3>Land</h3><div class="sl"><label for="s-shape">Shape of the land</label><select id="s-shape">${SHAPES.map(s => `<option value="${s[0]}" ${s[0] === p.landmass ? 'selected' : ''}>${s[1]}</option>`).join('')}</select></div>${SLIDERS.map(s => sl(...s)).join('')}${terrainHtml()}<p class="note">Draw land, water, rivers, mountains and forests on the map by hand.</p>
   <h3>People and peril</h3>${PEOPLE.map(s => sl(...s)).join('')}
   <h3>Town names</h3><label for="s-names" class="note">One per line, biggest places first. Any left over are made up for you.</label><textarea id="s-names" rows="5" placeholder="Greywater&#10;Saint Orla&#10;Low Harrow">${esc((p.names || []).join('\n'))}</textarea>
-  <h3>Seed</h3><div class="row"><input id="s-seed" value="${esc(p.seed)}" aria-label="World seed" maxlength="60" spellcheck="false"><button class="btn icon" id="b-dice" title="Roll a new seed" aria-label="Roll a new seed">${svg('dice')}</button></div><p class="note">The same seed and sliders always make the same world.</p>${factionsHtml()}${realmListHtml()}</div>
+  <h3>Seed</h3><div class="row"><input id="s-seed" value="${esc(p.seed)}" aria-label="World seed" maxlength="60" spellcheck="false"><button class="btn icon" id="b-dice" title="Roll a new seed" aria-label="Roll a new seed">${svg('dice')}</button></div><p class="note">The same seed and sliders always make the same world.</p>${factionsHtml()}${guildsHtml()}${realmListHtml()}</div>
   <div class="foot"><p class="note warn" id="stale" hidden>You have edited this world. Rebuilding keeps the places you added and redoes everything else, including borders you drew. Painted terrain stays unless you change the seed or the shape of the land. Undo brings it back.</p><button class="btn solid wide" id="b-build">New random world</button></div>`;
   $$('[data-art]').forEach(moodArt);
   forgeState();
@@ -125,7 +125,7 @@ function rebuild() {
   const focus = document.activeElement && document.activeElement.id, top = $('#forge .scroll').scrollTop;
   busy(() => {
     pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })), was = keep.map(p => p.id); snap();
-    const sameSpot = params.seed === prev.params.seed && params.landmass === prev.params.landmass; world = newDoc(params, keep, sameSpot ? prev.land : undefined); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id])));
+    const sameSpot = params.seed === prev.params.seed && params.landmass === prev.params.landmass; world = newDoc(params, keep, sameSpot ? prev.land : undefined); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.guilds) { world.doc.guilds = prev.guilds; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id])));
     show(!moved); if (moved) map.home(); stash(); $('#forge .scroll').scrollTop = top; const f = focus && document.getElementById(focus); if (f && $('#forge').contains(f)) f.focus();
   }, moved ? 'Raising mountains' : 'Founding towns');
 }
@@ -147,15 +147,15 @@ function openTown(poi, shopId, still, markId) {
   <dl><div><dt>People</dt><dd>${poi.ruined ? 'Few, if any' : f.pop.toLocaleString('en')}</dd></div><div><dt>Ruled by</dt><dd>${esc(cap1(f.ruler))}</dd></div><div><dt>Speaks for the town</dt><dd>${esc(f.speaker)}, ${esc(f.speakerFolk)}</dd></div></dl>
   <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button>${PLAYER ? '' : `<button class="btn" data-do="convert">${svg('person', 18)}People and faction</button>`}</div>${crossHtml(poi)}${notesHtml(poi)}
   ${PLAYER ? '' : `<h3>What is going on</h3><ul class="hooks">${f.hooks.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`}
-  ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}<div class="acts">${enterBtn(k.id)}<button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
+  ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}${guildLinks(k.guild, poi)}<div class="acts">${enterBtn(k.id)}<button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
   ${homesHtml(homes, markId)}
-  ${poi.ruined ? '' : `<div class="h3row"><h3>Shops and services</h3>${PLAYER ? '' : `<button class="btn small" data-do="addshop">${svg('plus', 16)}Add shop</button>`}</div><div class="shops">${shops.map(s => `<details data-shop="${s.id}" ${s.id === shopId ? 'open' : ''}><summary><b>${esc(s.name)}</b><span>${esc(s.type)}</span></summary><p>${esc(s.purpose)}.</p><p>Run by <b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}${s.trait ? `, who ${esc(s.trait)}` : ''}.</p>${s.wares && s.wares.length ? `<table>${s.wares.map(w => `<tr><td>${esc(w[0])}</td><td>${w[1] ? `${w[1]} ${coin}` : 'free'}</td></tr>`).join('')}</table>` : ''}${PLAYER || !s.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(s.secret)}</p>`}<div class="acts">${enterBtn(s.id)}<button class="btn small" data-go="${s.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-edit="${s.id}">Edit</button>`}</div></details>`).join('')}</div>`}
+  ${poi.ruined ? '' : `<div class="h3row"><h3>Shops and services</h3>${PLAYER ? '' : `<button class="btn small" data-do="addshop">${svg('plus', 16)}Add shop</button><button class="btn small" data-do="addhall">${svg('plus', 16)}Guild hall</button>`}</div><div class="shops">${shops.map(s => `<details data-shop="${s.id}" ${s.id === shopId ? 'open' : ''}><summary><b>${esc(s.name)}</b><span>${esc(s.type)}</span></summary><p>${esc(s.purpose)}.</p><p>Run by <b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}${s.trait ? `, who ${esc(s.trait)}` : ''}.</p>${s.wares && s.wares.length ? `<table>${s.wares.map(w => `<tr><td>${esc(w[0])}</td><td>${w[1] ? `${w[1]} ${coin}` : 'free'}</td></tr>`).join('')}</table>` : ''}${PLAYER || !s.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(s.secret)}</p>`}${guildLinks(s.guild, poi)}<div class="acts">${enterBtn(s.id)}<button class="btn small" data-go="${s.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-edit="${s.id}">Edit</button>`}</div></details>`).join('')}</div>`}
   ${editBar(poi)}</div>`);
   if (markId) { map.selShop = poi.id + markId; const d = $(`[data-mark="${markId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
   if (shopId) { map.selShop = poi.id + shopId; const d = $(`[data-shop="${shopId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
   e.onclick = ev => {
     const b = ev.target.closest('button'); if (!b) return; if (common(b, poi)) return;
-    if (b.dataset.in) return enterSite(poi, b.dataset.in); if (b.dataset.do === 'visit') visit(poi); if (b.dataset.do === 'convert') convertTown(poi); if (b.dataset.do === 'addshop') editShop(poi, null); if (b.dataset.edit) editShop(poi, shops.find(s => s.id === b.dataset.edit));
+    if (b.dataset.in) return enterSite(poi, b.dataset.in); if (b.dataset.do === 'visit') visit(poi); if (b.dataset.do === 'convert') convertTown(poi); if (b.dataset.do === 'addshop') editShop(poi, null); if (b.dataset.do === 'addhall') addHall(poi); if (b.dataset.edit) editShop(poi, shops.find(s => s.id === b.dataset.edit));
     if (b.dataset.mgo) { const k = marks.find(q => q.id === b.dataset.mgo); map.selShop = poi.id + k.id; map.flyTo(poi.x + k.m[0], poi.y + k.m[1], 1100); }
     if (b.dataset.mname) renameMark(poi, marks.find(q => q.id === b.dataset.mname)); if (homeClicks(b, poi, homes)) return;
     if (b.dataset.go) { const s = shops.find(q => q.id === b.dataset.go); map.selShop = poi.id + s.id; map.flyTo(poi.x + s.at[0], poi.y + s.at[1], 1500); }
@@ -173,7 +173,7 @@ function openPlace(poi) {
     if (b.dataset.ask) askKeeper(poi, b.dataset.ask, $('.keeper', e)); if (b.dataset.job) { const q = world.byId.get(b.dataset.job); if (q) { map.flyTo(q.x, q.y, 1100); openPoi(q); } } };
 }
 function common(b, poi) {
-  if (b.hasAttribute('data-x')) { closeInfo(); return true; } if (b.dataset.cross != null) { goRealm(b.dataset.cross, b.dataset.at); return true; } const k = b.dataset.do;
+  if (b.hasAttribute('data-x')) { closeInfo(); return true; } if (guildClick(b)) return true; if (b.dataset.cross != null) { goRealm(b.dataset.cross, b.dataset.at); return true; } const k = b.dataset.do;
   if (k === 'edit') { editPlace(poi); return true; }
   if (k === 'secret') { toggleSecret(poi); return true; }
   if (k === 'del') { dropPoi(poi); closeInfo(); toast(`${poi.name} removed. Undo brings it back.`); return true; }
@@ -279,7 +279,7 @@ function openDungeon(poi, level = 0, from = null) {
   const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false);
   const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = !(dun && dun.anim === false), light = !(dun && dun.light === false), weather = D.field && WEATHERS[poi.weather] ? poi.weather : 'clear', skies = D.field ? weatherFor(poi) : [];
   const party = world.doc.party || { level: 3, size: 4 }; level = D.level;
-  const tokens = spawnEnemyTokens(D, party); tokens.push(...spawnPeople(D, tokens)); tokens.push(...heroTokens(D, tokens, from).map(t => { const o = stood && stood.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; }));
+  const tokens = spawnEnemyTokens(D, party); tokens.push(...spawnPeople(D, tokens)); foeLoad(poi, level, tokens); tokens.push(...heroTokens(D, tokens, from).map(t => { const o = stood && stood.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; }));
   dun = { poi, D, gm, grid, showEnemies, anim, light, fogTool: null, fogVer: 0, sel: new Set(), box: null, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
   fogLoad(); if (!dun.fog && gm && !PLAYER && pres && !pres.closed) fogStart();
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
@@ -291,6 +291,20 @@ function openDungeon(poi, level = 0, from = null) {
   // the bar above can change height by itself, and the map must keep the size that clicks are measured by
   new ResizeObserver(() => { const c = $('#dun .stage canvas'); if (c && !el.hidden && dun && dun.img && (Math.abs(c.height - c.clientHeight * dun.d) > 2 || Math.abs(c.width - c.clientWidth * dun.d) > 2)) fitDungeon(); }).observe($('.stage', el));
   $('[data-d=close]', el).focus({ preventScroll: true });
+}
+// ---------- what has become of the enemies and townsfolk on each floor ----------
+// Kept with the world, by place and floor: only those hurt, beaten or moved, as [name, damage, beaten, x, y].
+// A new layout starts afresh. It is not part of undo, or every nudge of a marker would use up a step
+const fightKey = p => hereId() + '|' + p.id, fightPlan = p => `${p.reroll || 0}|${JSON.stringify(p.plan || 0)}`;
+function foeLoad(poi, level, tokens) {
+  const f = !PLAYER && root.fights && root.fights[fightKey(poi)], l = f && f.k === fightPlan(poi) && f.l[level]; if (!l) return;
+  for (const t of tokens) { const q = l[t.id]; if (!q || q[0] !== t.name) continue; t.hp = clamp(t.maxHp - q[1], 0, t.maxHp); t.dead = !!q[2]; t.x = q[3]; t.y = q[4]; }
+}
+function foeSave() {
+  if (PLAYER || !dun) return; const p = dun.poi, k = fightKey(p), l = {}, all = root.fights || {}, was = all[k];
+  for (const t of dun.tokens) if (t.role !== 'hero' && (t.dead || t.hp < t.maxHp || t.x !== t.spawnX || t.y !== t.spawnY)) l[t.id] = [t.name, t.maxHp - t.hp, t.dead ? 1 : 0, +t.x.toFixed(2), +t.y.toFixed(2)];
+  const f = was && was.k === fightPlan(p) ? was : { k: fightPlan(p), l: {} }; if (Object.keys(l).length) f.l[dun.level] = l; else delete f.l[dun.level];
+  if (Object.keys(f.l).length) all[k] = f; else { if (!was) return; delete all[k]; } root.fights = all; stash();
 }
 const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
 function paintDungeon() { dun.pimg = null; dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi), liveAnim: true, hideMarks: dun.showEnemies, keys: dun.gm }); }   // room numbers are for the storyteller's notes
@@ -409,7 +423,7 @@ function hpDialog(list) {
       if (which === 'heal') { t.hp = Math.min(t.maxHp, t.hp + n); if (t.hp > 0) t.dead = false; }
       else { t.hp = Math.max(0, t.hp - half); if (t.hp === 0) t.dead = true; }
     }
-    heroSave(list); dunDraw();
+    heroSave(list); foeSave(); dunDraw();
     toast(`${which === 'heal' ? 'Healed' : 'Dealt'} ${which === 'heal' ? n : half} ${list.length > 1 ? `to ${list.length} markers` : ''}`.trim());
   });
 }
@@ -636,7 +650,7 @@ function wireDungeon() {
     if (b.dataset.iroll != null && dun.init) { const e = dun.init.list[+b.dataset.iroll]; dialog(`<h2>Initiative for ${esc(e.name)}</h2><label>Roll<input name="n" type="number" min="-10" max="60" value="${e.roll}" required autofocus></label>${dlgEnd('Save')}`, v => { const cur = dun.init.list[dun.init.turn]; e.roll = parseInt(v.n) || 0; initSort(cur); initPanel(true); dunDraw(); }); }
     if (k === 'hrest') { change(() => { for (const h of root.heroes || []) h.hp = h.max; }, { light: true, soft: true }); heroRefresh(); toast('The party is rested and back to full health'); }
     if (b.dataset.hedit) heroEdit(b.dataset.hedit);
-    if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { if (t.role === 'hero') continue; t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; } dunDraw(); toast('Everyone but the adventurers is back where they started'); }
+    if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { if (t.role === 'hero') continue; t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; } foeSave(); dunDraw(); toast('Everyone but the adventurers is back where they started'); }
   });
   el.addEventListener('change', e => {
     const k = e.target.dataset.d;
@@ -668,7 +682,7 @@ function wireDungeon() {
         if (a === 'edit') return heroEdit(tok.hero);
         if (a === 'dead') { const up = list.every(t => t.dead); for (const t of list) { t.dead = !up; if (up && t.hp === 0) t.hp = t.role === 'hero' ? 1 : t.maxHp; } heroSave(list); }
         if (a === 'reset') for (const t of list) if (t.role !== 'hero') { t.x = t.spawnX; t.y = t.spawnY; t.hp = t.maxHp; t.dead = false; }
-        dunDraw();
+        foeSave(); dunDraw();
       });
       return;
     }
@@ -727,7 +741,7 @@ function wireDungeon() {
       if (td.tap && t.role !== 'hero' && t.role !== 'npc') t.dead = !t.dead;   // tap, then hold and drag: the tap was only the start of the drag
       dun.held = null; const cx = Math.floor(t.x), cy = Math.floor(t.y); if (dun.grid && G(dun.D, cx, cy) > 0) { t.x = cx + .5; t.y = cy + .5; }
     }
-    dunDraw();
+    if (t.role !== 'hero') foeSave(); dunDraw();
   };
   // the system can take a press away part-way through: finish it tidily
   const lost = e => { if (tokDrag) letGo({ type: 'pointercancel' }); if (fogDrag) { fogDrag = false; fogSave(); } if (dun && dun.box) { dun.box = null; dunDraw(); } drag = null; };
@@ -738,7 +752,7 @@ function wireDungeon() {
     if (tokDrag) return letGo(e);
     if (drag && drag[2] < SHAKE) {
       const { gx, gy } = dunGridPos(e), x = Math.floor(gx), y = Math.floor(gy);
-      if (dun.held) { const t = dun.tokens.find(q => q.id === dun.held); dun.held = null; drag = null; if (t && G(dun.D, x, y) > 0) { t.x = x + .5; t.y = y + .5; } dunDraw(); return; }
+      if (dun.held) { const t = dun.tokens.find(q => q.id === dun.held); dun.held = null; drag = null; if (t && G(dun.D, x, y) > 0) { t.x = x + .5; t.y = y + .5; if (t.role !== 'hero') foeSave(); } dunDraw(); return; }
       const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in');
       drag = null; if (dun.sel.size) { dun.sel.clear(); dunDraw(); }
       if (st) { redo(stairTo(dun.D, st)); return; }
@@ -768,7 +782,7 @@ function playerDoc(doc, dungeons, dangers = true) {
   for (const p of d.pois) { delete p.notes; delete p.user; delete p.extras; if (p.insides) for (const q of Object.values(p.insides)) { delete q.extras; if (q.plan) delete q.plan.trouble; } if (p.homes) p.homes.forEach(h => { if (h.who) strip(h.who); }); if (p.extraShops) p.extraShops.forEach(strip); if (p.shopEdits) Object.values(p.shopEdits).forEach(strip); }
   // a road ending in empty wilderness would give a hidden town away
   d.roads = d.roads.filter(r => !bye.some(p => [r.pts[0], r.pts[r.pts.length - 1]].some(q => dist(q[0], q[1], p.x, p.y) < .01)));
-  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; const rs = playerRealms(doc, dungeons, dangers); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
+  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; delete d.fights; hideGuilds(d); const rs = playerRealms(doc, dungeons, dangers); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
 }
 function shareHtml(doc, mode) {
   const css = $('#app-css').textContent, js = APP_JS, data = JSON.stringify({ mode, doc }).replace(/</g, '\\u003c');
@@ -787,9 +801,9 @@ function share() {
 function find(q) {
   const ul = $('#found'); q = q.trim().toLowerCase(); if (!q) { ul.hidden = true; return; }
   const score = n => { n = n.toLowerCase(); const i = n.indexOf(q); return i < 0 ? 99 : i === 0 ? 0 : n[i - 1] === ' ' ? 1 : 2; }; const th = world.doc.params.theme;
-  const res = [...world.doc.pois.map(p => ({ n: p.name, s: score(p.name) + (isTown(p.kind) ? TOWN_KINDS[p.kind].rank * .1 : .5), k: kindLabel(th, p.kind), p })), ...world.doc.labels.map(l => ({ n: l.name, s: score(l.name) + .3, k: { nation: 'Faction', range: 'Mountains', sea: 'Sea', bay: 'Sea', river: 'River', lake: 'Lake', island: 'Island' }[l.kind] || 'Region', l }))].filter(r => r.s < 90).sort((a, b) => a.s - b.s).slice(0, 9);
+  const res = [...world.doc.pois.map(p => ({ n: p.name, s: score(p.name) + (isTown(p.kind) ? TOWN_KINDS[p.kind].rank * .1 : .5), k: kindLabel(th, p.kind), p })), ...world.doc.labels.map(l => ({ n: l.name, s: score(l.name) + .3, k: { nation: 'Faction', range: 'Mountains', sea: 'Sea', bay: 'Sea', river: 'River', lake: 'Lake', island: 'Island' }[l.kind] || 'Region', l })), ...(world.doc.guilds || []).map(g => ({ n: g.name, s: score(g.name), k: 'Guild', g }))].filter(r => r.s < 90).sort((a, b) => a.s - b.s).slice(0, 9);
   ul.innerHTML = res.length ? res.map((r, i) => `<li><button data-i="${i}"><b>${esc(r.n)}</b><span>${esc(r.k)}</span></button></li>`).join('') : '<li class="none">Nothing by that name</li>'; ul.hidden = false;
-  ul.onclick = e => { const b = e.target.closest('button'); if (!b) return; const r = res[+b.dataset.i]; ul.hidden = true; $('#find').value = ''; if (r.p) { openPoi(r.p); isTown(r.p.kind) ? visit(r.p) : map.flyTo(r.p.x, r.p.y, 14); } else map.flyTo(r.l.x, r.l.y, Math.min(map.w, map.h) * .7 / r.l.size); };
+  ul.onclick = e => { const b = e.target.closest('button'); if (!b) return; const r = res[+b.dataset.i]; ul.hidden = true; $('#find').value = ''; if (r.g) return openGuild(r.g.id); if (r.p) { openPoi(r.p); isTown(r.p.kind) ? visit(r.p) : map.flyTo(r.p.x, r.p.y, 14); } else map.flyTo(r.l.x, r.l.y, Math.min(map.w, map.h) * .7 / r.l.size); };
 }
 function wire() {
   wireDay();
@@ -821,7 +835,7 @@ function wire() {
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
   on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));
-  const F = $('#forge'); F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (realmClick(b) || facClick(b) || terClick(b)) return; if (b.hasAttribute('data-x')) toggleForge(false); if (b.id === 'b-suit') suitLand(); if (b.dataset.theme) { setMood(b.dataset.theme); $$('[data-theme]', F).forEach(q => q.setAttribute('aria-checked', q === b)); } const roll = () => { const r = Math.random; return SEEDS[(r() * SEEDS.length) | 0] + ' ' + ((r() * 900 + 100) | 0); }; if (b.id === 'b-dice') { const s = roll(); $('#s-seed').value = s; setParam('seed', s); } if (b.id === 'b-build') { clearTimeout(setParam.t); if (!pend) { if (edited() && !b.dataset.sure) { b.dataset.sure = 1; $('#stale').hidden = false; b.textContent = 'Yes, make a new world'; return; } pend = { ...world.doc.params, seed: roll() }; } rebuild(); } });
+  const F = $('#forge'); F.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (guildClick(b) || realmClick(b) || facClick(b) || terClick(b)) return; if (b.hasAttribute('data-x')) toggleForge(false); if (b.id === 'b-suit') suitLand(); if (b.dataset.theme) { setMood(b.dataset.theme); $$('[data-theme]', F).forEach(q => q.setAttribute('aria-checked', q === b)); } const roll = () => { const r = Math.random; return SEEDS[(r() * SEEDS.length) | 0] + ' ' + ((r() * 900 + 100) | 0); }; if (b.id === 'b-dice') { const s = roll(); $('#s-seed').value = s; setParam('seed', s); } if (b.id === 'b-build') { clearTimeout(setParam.t); if (!pend) { if (edited() && !b.dataset.sure) { b.dataset.sure = 1; $('#stale').hidden = false; b.textContent = 'Yes, make a new world'; return; } pend = { ...world.doc.params, seed: roll() }; } rebuild(); } });
   F.addEventListener('input', e => { if (terr && e.target.dataset.tsize != null) { terr.size = +e.target.value; map.dirty = true; } if (e.target.dataset.facs === 'size') facChange(e.target); });
   F.addEventListener('change', e => { const t = e.target; if (facChange(t) || t.dataset.tsize != null) return; if (t.dataset.p) setParam(t.dataset.p, +t.value); if (t.id === 's-shape') setParam('landmass', t.value); if (t.id === 's-seed') setParam('seed', t.value.trim() || 'Aldermoor'); if (t.id === 's-names') setParam('names', t.value.split('\n').map(s => s.trim()).filter(Boolean)); });
   if (MODE === 'gm') addEventListener('beforeunload', e => { if (dirtyDoc) e.preventDefault(); });

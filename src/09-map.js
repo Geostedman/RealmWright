@@ -763,7 +763,6 @@ class Tilt3D {
     const sx = tw / uSpan, sy = th / vSpan;
     const g = this.texG, s = A.s;
     if (paint) { g.setTransform(sx, 0, 0, sy, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, uSpan, vSpan); }
-    g.imageSmoothingQuality = 'high';
     // no finer tiles than this picture has room for, but never crossing the line where houses change from flat shapes to models
     const zs = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), room = Math.min(1, Math.max(sx, sy) / v.dpr); let z = clamp(Math.ceil(Math.log2(s * room / S0) - .38), 0, zs);
     for (const line of [SOLID_TOWN, SOLID_SITE]) if (S0 * 2 ** zs > line) while (S0 * 2 ** z <= line) z++;
@@ -773,6 +772,8 @@ class Tilt3D {
     const maxTX = Math.floor(WW * ts / TILE), maxTY = Math.floor(WH * ts / TILE);
     const x0 = clamp(Math.floor(lx0 * ts / TILE), 0, maxTX), y0 = clamp(Math.floor(ly0 * ts / TILE), 0, maxTY);
     const x1 = clamp(Math.floor(lx1 * ts / TILE), 0, maxTX), y1 = clamp(Math.floor(ly1 * ts / TILE), 0, maxTY);
+    // near its own size a tile looks the same with quick smoothing, at a tenth of the cost. Shrunk further it needs the careful kind
+    g.imageSmoothingQuality = k * Math.min(sx, sy) / v.dpr > .55 ? 'low' : 'high';
     const need = []; v.tick = (v.tick || 0) + 1;
     const toTex = (wx, wy) => [(wx - A.x) * s - b.uMin, (wy - A.y) * s - b.vMin];
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -785,7 +786,10 @@ class Tilt3D {
       for (let j = 0; j < 4; j++) { const p = v.tiles.get('3d/' + (z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = v.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
     }
     need.sort((a, b) => a[0] - b[0]); const t0 = performance.now();
-    for (const q of need) { v.tiles.set(q[3], { c: renderTile(v.world, z, q[1], q[2], v.dpr, true, v.face), ver: v.ver, face: v.face, used: v.tick, z }); if (performance.now() - t0 > 24) break; }
+    // while the view is moving, leave a few frames free between tiles so it keeps gliding
+    const go = this.moving(v), rest = go && t0 < (this.tileAt || 0);
+    if (!rest) for (const q of need) { v.tiles.set(q[3], { c: renderTile(v.world, z, q[1], q[2], v.dpr, true, v.face), ver: v.ver, face: v.face, used: v.tick, z }); if (go || performance.now() - t0 > 24) break; }
+    if (!rest) this.tileAt = performance.now() * 2 - t0;
     this.left = need.filter(q => { const t = v.tiles.get(q[3]); return !t || t.ver !== v.ver || t.face !== v.face; }).length; this.fresh = need.length > 0; v.pending = this.fresh;
     if (v.tiles.size > 260) { const old = [...v.tiles].filter(t => t[1].z > 1 && t[1].used < v.tick).sort((a, b) => a[1].used - b[1].used).slice(0, v.tiles.size - 210); old.forEach(t => v.tiles.delete(t[0])); }
     if (!paint) return;
@@ -868,7 +872,8 @@ class Tilt3D {
     const reqB = this.boundsFor(v, v.tilt), now = performance.now(), here = [v.x, v.y, v.s, v.tilt, v.turn].join(); if (here !== this.here) { this.here = here; this.movedAt = now; }
     let m = this.mesh; const r = m ? v.s / m.s : 1, inA = (k, at, from) => (k / v.s + at - from) * m.s;
     const fits = m && (this.gl || m.x === v.x && m.y === v.y && m.s === v.s) && m.world === v.world && m.ver === v.ver && r > .87 && r < 1.15 && !this.soft(v, now)
-      && inA(reqB.uMin, v.x, m.x) >= m.b.uMin && inA(reqB.uMax, v.x, m.x) <= m.b.uMax && inA(reqB.vMin, v.y, m.y) >= m.b.vMin && inA(reqB.vMax, v.y, m.y) <= m.b.vMax;
+      // the ground reaches well past the edges, so a few pixels short is fine. Without that, rounding alone made it again every time
+      && inA(reqB.uMin, v.x, m.x) >= m.b.uMin - 8 && inA(reqB.uMax, v.x, m.x) <= m.b.uMax + 8 && inA(reqB.vMin, v.y, m.y) >= m.b.vMin - 8 && inA(reqB.vMax, v.y, m.y) <= m.b.vMax + 8;
     if (!fits) {
       const go = this.moving(v), needDeg = Math.max(v.tilt, v.tiltTo || 0, v._tilting ? TILT_MAX : 40), b = this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .2 : 0);
       if (go) { const pu = (b.uMax - b.uMin) * .14, pv = (b.vMax - b.vMin) * .14; b.uMin -= pu; b.uMax += pu; b.vMin -= pv; b.vMax += pv; }

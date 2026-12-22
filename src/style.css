@@ -216,3 +216,4 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 @media (max-width: 1299px) { .forge-open.info-open #almanac { display: none; } }
 @media (max-width: 1099px) { .info-open #almanac, .forge-open #almanac { display: none; } }
 @media (max-width: 760px) { #almanac { left: 136px; right: 68px; width: auto; transform: none; flex-direction: column; align-items: stretch; gap: 6px; } #day { flex: none; } #cal label { padding-right: 2px; } }
+.halls { border: 0; margin: 0; padding: 0; min-width: 0; } .halls legend { font-weight: 600; padding: 0; } .hall-list { max-height: 210px; overflow-y: auto; border: 2px solid var(--ink); border-radius: 9px; padding: 8px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px 12px; margin-top: 8px; } .hall-list b { grid-column: 1 / -1; }
