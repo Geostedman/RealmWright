@@ -1669,7 +1669,7 @@ function inPoly(p, x, y) {
 }
 
 function getCity(world, poi) {
-  const key = poi.id; let c = world.cities.get(key); const stamp = cityStamp(poi) + harborStamp(world, poi);
+  const key = poi.id; let c = world.cities.get(key); const stamp = cityStamp(poi) + harborStamp(world, poi) + (wantsAdv(world, poi) ? 'adv' : '');
   if (!c || c.stamp !== stamp) { c = genCity(world, poi); c.stamp = stamp; world.cities.set(key, c); }
   return c;
 }
@@ -1849,9 +1849,42 @@ function genCity(world, poi) {
   C.homes = (poi.homes || []).map(h => { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], h.spot[0], h.spot[1]); if (d < bd) { bd = d; b = q; } } const v = { ...h, at: b ? b.m : h.spot }; if (b) b.home = v; return v; });
   // shops the storyteller put in a particular building, last so that nobody else has to move
   for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], s.spot[0], s.spot[1]); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
-  C.shops = all; addHarbor(world, poi, C);
+  C.shops = all; addHarbor(world, poi, C); addAdvHall(world, poi, C);
   for (const b of C.buildings) { b.t = r(); if (!b.shop && b.t < .035 && !village) b.deco = 1; }
+  if (T.riverGap(poi.x, poi.y) < R * 1.4) joinBanks(C, poi, wet, river, [...edges.keys()].map(e => e.split(',').map(Number)).filter(e => e[0] < e[1] && edges.has(e[1] + ',' + e[0])).map(e => [V[e[0]], V[e[1]]]));
   return C;
+}
+// when a river cuts a town in two, bridges join the parts: along streets where they cross the water, or else straight over
+// at the narrowest spot. Runs last and only ever takes away plain houses, so no shop or landmark moves
+function joinBanks(C, poi, wet, river, streets) {
+  const R = C.R, g = R / 26, N = 60, half = N / 2, own = new Int16Array(N * N).fill(-1), water = (x, y) => river(x, y) < .008 || wet(x, y), at = i => [(i % N - half + .5) * g, (Math.floor(i / N) - half + .5) * g];
+  const cellOf = (x, y) => { const a = Math.floor(x / g) + half, b = Math.floor(y / g) + half; return a < 0 || b < 0 || a >= N || b >= N ? -1 : b * N + a; };
+  for (let i = 0; i < N * N; i++) { const [x, y] = at(i); if (inPoly(C.outline, x, y)) own[i] = water(x, y) ? -3 : -2; }
+  // the separate pieces of dry town, and how many houses each has
+  const size = []; for (let i = 0; i < N * N; i++) if (own[i] === -2) { const id = size.length, st = [i]; own[i] = id; while (st.length) { const c = st.pop(), a = c % N; for (const n of [a ? c - 1 : -1, a < N - 1 ? c + 1 : -1, c - N, c + N]) if (n >= 0 && n < N * N && own[n] === -2) { own[n] = id; st.push(n); } } size.push(0); }
+  const part = (x, y) => { let b = -1, bd = g * 2.6; const c = cellOf(x, y); if (c >= 0 && own[c] >= 0) return own[c]; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const k = cellOf(x + dx * g, y + dy * g); if (k >= 0 && own[k] >= 0) { const q = at(k), d = dist(x, y, q[0], q[1]); if (d < bd) { bd = d; b = own[k]; } } } return b; };
+  const near = C.buildings.filter(b => !b.far); for (const b of near) { const k = part(b.m[0], b.m[1]); if (k >= 0) size[k]++; }
+  const big = size.map((n, k) => [n, k]).filter(q => q[0] >= Math.max(4, near.length * .012)).map(q => q[1]); if (big.length < 2) return; const isBig = new Set(big);
+  // every way over: [x, y, x2, y2, length of water, part, part, on a street]
+  const ways = [], cross = (a, b, street) => {
+    const L = dist(a[0], a[1], b[0], b[1]), n = Math.max(4, Math.ceil(L / .008)); let s = -1;
+    for (let q = 0; q <= n; q++) {
+      const x = lerp(a[0], b[0], q / n), y = lerp(a[1], b[1], q / n), over = water(x, y); if (over && s < 0) s = q; if (over || s < 0) continue;
+      const len = (q - s) / n * L; if (s > 0 && len < .55) { const u = .012 / L, e0 = Math.max(0, (s - 1) / n - u), e1 = Math.min(1, q / n + u), p = [lerp(a[0], b[0], e0), lerp(a[1], b[1], e0), lerp(a[0], b[0], e1), lerp(a[1], b[1], e1)], f = part(p[0], p[1]), t = part(p[2], p[3]); if (f !== t && isBig.has(f) && isBig.has(t)) ways.push([...p, len, f, t, street]); } s = -1; if (!street) return;
+    }
+  };
+  for (const e of streets) cross(e[0], e[1], true);
+  for (let i = 0; i < N * N; i++) if (own[i] >= 0 && isBig.has(own[i]) && [i - 1, i + 1, i - N, i + N].some(n => own[n] === -3)) { const p = at(i); for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6 + .13; cross(p, [p[0] + Math.cos(a) * .6, p[1] + Math.sin(a) * .6], false); } }
+  const hits = (w, b, pad) => { const m = b.m, d = segDist(m[0], m[1], w[0], w[1], w[2], w[3]); return d < (b.far2 || .06) && (d < pad || segHits(b.p, [w[0], w[1]], [w[2], w[3]]) || b.p.some(v => segDist(v[0], v[1], w[0], w[1], w[2], w[3]) < pad)); };
+  const kept = C.buildings.filter(b => b.shop || b.home).concat(C.marks.filter(k => k.p).map(k => ({ p: k.p, m: k.m, far2: 1 }))), cost = w => w[4] * (w[7] ? 1 : 1.5) + (w[7] ? 0 : .02) + dist((w[0] + w[2]) / 2, (w[1] + w[3]) / 2, 0, 0) / R * .09, done = C.bridges.slice().map(b => [...b, 0, part(b[0], b[1]), part(b[2], b[3])]).filter(b => b[5] !== b[6]);
+  ways.forEach(w => w.push(cost(w))); ways.sort((a, b) => a[8] - b[8]);
+  const root = size.map((_, k) => k), top = k => { while (root[k] !== k) k = root[k]; return k; }; for (const b of done) if (b[5] >= 0 && b[6] >= 0) root[top(b[5])] = top(b[6]);
+  const lay = w => { if (kept.some(b => hits(w, b, .013))) return false; C.bridges.push([w[0], w[1], w[2], w[3], .027]); done.push(w); C.buildings = C.buildings.filter(b => b.shop || b.home || !hits(w, b, .015)); return true; };
+  for (const w of ways) if (top(w[5]) !== top(w[6]) && lay(w)) root[top(w[5])] = top(w[6]);
+  C.cutOff = new Set(big.map(top)).size - 1;   // parts no bridge could reach
+  // bigger towns have a few more, well apart and not much longer than the shortest
+  const want = { capital: 4, city: 3, town: 2, village: 1 }[poi.kind], best = ways.length ? ways[0][8] : 0;
+  for (const w of ways) { if (done.length >= want || w[8] > best * 2 + .03) break; const x = (w[0] + w[2]) / 2, y = (w[1] + w[3]) / 2; if (done.every(b => dist(x, y, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2) > R * .38)) lay(w); }
 }
 const longSide = p => { let b = 0, a = 0; p.forEach((v, k) => { const w = p[(k + 1) % p.length], l = dist(v[0], v[1], w[0], w[1]); if (l > b) { b = l; a = Math.atan2(w[1] - v[1], w[0] - v[0]); } }); return a; };
 
@@ -4730,10 +4763,31 @@ function loneGuild(id) {
   const p = world.byId.get(id.slice(LONE.length)), k = p && isTown(p.kind) && getCity(world, p).marks.find(q => q.kind === 'guild'); if (!k) return undefined;
   const kind = (LONE_KIND.find(q => q[0].test(k.name)) || [0, 'adventurers'])[1]; return { id, lone: p.id, name: k.name, kind, what: GUILDS[kind][2] };
 }
-const guildById = id => id && id.startsWith(LONE) ? loneGuild(id) : (world.doc.guilds || []).find(g => g.id === id);
+// every capital has a hall of the adventurers' guild, unless one of its halls is that already. Worked out, not saved, under the id 'adv:'.
+// Kept as an ordinary guild once the storyteller gives it halls elsewhere
+const ADV = 'adv:', ADV_HALL = 'x-advhall', ADV_GUILD = { id: ADV, lone: 'all', name: GUILDS.adventurers[0], kind: 'adventurers', what: GUILDS.adventurers[2] };
+const guildWares = kind => GUILDS[kind][3].split('|').map(w => { const [n, c] = w.split('='); return [n, +c]; });
+function wantsAdv(world, p) {
+  if (p.kind !== 'capital' || p.ruined || p.noAdv) return false; const own = new Set((world.doc.guilds || []).filter(g => g.kind === 'adventurers').map(g => g.id));
+  return !own.has(p.guildMark) && !(p.extraShops || []).some(s => own.has(s.guild) && !((p.shopEdits || {})[s.id] || {}).gone);
+}
+function addAdvHall(world, p, C) {
+  if (!wantsAdv(world, p) || C.marks.some(k => k.kind === 'guild' && /adventur/i.test(k.name))) return; const e = (p.shopEdits || {})[ADV_HALL] || {}; if (e.gone) return;
+  const r = makeRng(p.seed + hashStr(ADV)), who = person(world.doc.params.theme, r, p), spot = hallSpot(p, C, r), b = C.buildings.find(q => q.m === spot);
+  const s = { id: ADV_HALL, guild: ADV, name: ADV_GUILD.name, type: GUILDS.adventurers[1], purpose: ADV_GUILD.what, owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), wares: guildWares('adventurers'), ...e, at: spot || [0, 0] };
+  if (b) b.shop = s; C.shops.unshift(s);
+}
+// a good-sized building, not too far from the middle of town
+function hallSpot(p, C, r) {
+  const R = TOWN_KINDS[p.kind].r, taken = (p.extraShops || []).filter(s => s.guild && s.spot).map(s => s.spot); let best = -1e9, spot = null;
+  for (const b of C.buildings) { if (b.shop || b.home || b.far || taken.some(t => dist(t[0], t[1], b.m[0], b.m[1]) < R * .12)) continue; let a = 0; b.p.forEach((v, i) => { const w = b.p[(i + 1) % b.p.length]; a += v[0] * w[1] - w[0] * v[1]; }); const s = Math.sqrt(Math.abs(a) / 2) / R * 5 - dist(0, 0, b.m[0], b.m[1]) / R + r() * .35; if (s > best) { best = s; spot = b.m; } }
+  return spot;
+}
+const guildById = id => id === ADV ? ADV_GUILD : id && id.startsWith(LONE) ? loneGuild(id) : (world.doc.guilds || []).find(g => g.id === id);
 const sameName = (a, b) => [a, b].map(s => s.toLowerCase().replace(/^the /, '').replace(/[^a-z0-9]/g, '')).reduce((x, y) => x === y);
 // a guild's hall in a town: the id of the building it is in, or null
 function hallOf(p, gid) {
+  if (gid === ADV) return wantsAdv(world, p) && getCity(world, p).shops.some(s => s.id === ADV_HALL) ? ADV_HALL : null;
   if (gid.startsWith(LONE)) return gid === LONE + p.id && !p.guildMark ? 'm-guild' : null;
   if (p.guildMark === gid) return 'm-guild'; const s = (p.extraShops || []).find(q => q.guild === gid && !((p.shopEdits || {})[q.id] || {}).gone); return s ? s.id : null;
 }
@@ -4748,11 +4802,8 @@ function foundHall(d, p, g, spot) {
   closeHall(p, g.id); const C = getCity(world, p), big = C.marks.find(k => k.kind === 'guild');
   if (!spot && big && !p.guildMark && sameName(big.name, g.name)) { p.guildMark = g.id; p.markNames = { ...(p.markNames || {}), guild: g.name }; if (d.jobs) d.jobs = d.jobs.map(j => j.guild === LONE + p.id ? { ...j, guild: g.id } : j); return; }
   const r = makeRng(p.seed + hashStr(g.id + g.name)), who = person(d.params.theme, r, p);
-  if (!spot) {   // a good-sized building, not too far from the middle of town
-    const R = TOWN_KINDS[p.kind].r, taken = (p.extraShops || []).filter(s => s.guild && s.spot).map(s => s.spot); let best = -1e9;
-    for (const b of C.buildings) { if (b.shop || b.home || b.far || taken.some(t => dist(t[0], t[1], b.m[0], b.m[1]) < R * .12)) continue; let a = 0; b.p.forEach((v, i) => { const w = b.p[(i + 1) % b.p.length]; a += v[0] * w[1] - w[0] * v[1]; }); const s = Math.sqrt(Math.abs(a) / 2) / R * 5 - dist(0, 0, b.m[0], b.m[1]) / R + r() * .35; if (s > best) { best = s; spot = b.m; } }
-    spot = spot || [0, 0];
-  }
+  if (!spot && g.kind === 'adventurers') { const s = C.shops.find(q => q.id === ADV_HALL); if (s) spot = s.at; }   // takes over the hall that was there
+  spot = spot || hallSpot(p, C, r) || [0, 0];
   (p.extraShops = p.extraShops || []).push({ id: 'x' + d.nextId++, ...guildFacts(g), owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), wares: GUILDS[g.kind][3].split('|').map(w => { const [n, c] = w.split('='); return [n, +c]; }), spot: [spot[0], spot[1]] });
 }
 // after a guild is edited, every hall follows, except where the storyteller changed that hall by hand
@@ -4794,7 +4845,7 @@ function mixGuilds() {
 // at: { poi, spot } when the guild starts from one building
 function editGuild(g, at, lone) {   // lone: a city's own guildhall that is to have more halls
   const isNew = !g, have = new Set((world.doc.guilds || []).map(q => q.kind)), first = Object.keys(GUILDS).find(k => !have.has(k)) || 'other'; g = g || (lone ? { kind: lone.kind, name: lone.name, what: lone.what, notes: '' } : null) || { kind: first, name: GUILDS[first][0], what: GUILDS[first][2], notes: '' };
-  const towns = world.towns.filter(p => !p.ruined), start = isNew && !at && mixTowns(guildLoad(), new Set(lone ? [lone.lone] : [])), ticked = p => isNew ? at ? p === at.poi : start.has(p.id) : !!hallOf(p, g.id);
+  const towns = world.towns.filter(p => !p.ruined), start = isNew && !at && mixTowns(guildLoad(), new Set(lone ? hallsOf(lone.id).map(p => p.id) : [])), ticked = p => isNew ? at ? p === at.poi : start.has(p.id) : !!hallOf(p, g.id);
   const group = k => { const l = towns.filter(p => p.kind === k).sort((a, b) => a.name.localeCompare(b.name)); return l.length ? `<b>${TOWN_KINDS[k].label}</b>${l.map(p => `<label class="check"><input type="checkbox" name="hall" value="${p.id}" data-rank="${TOWN_KINDS[k].rank}" ${ticked(p) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}` : ''; };
   const d = dialog(`<h2>${isNew ? 'Add a guild' : 'Edit guild'}</h2><label>Kind of guild<select name="kind">${Object.entries(GUILDS).map(([k, v]) => `<option value="${k}" ${k === g.kind ? 'selected' : ''}>${k === 'other' ? 'Something else' : v[1]}</option>`).join('')}</select></label>
   <label>Name<input name="name" value="${esc(g.name)}" required maxlength="80"></label><label>What it does<input name="what" value="${esc(g.what)}" maxlength="160"></label><label>Storyteller notes<textarea name="notes" rows="2" placeholder="Never included in player copies">${esc(g.notes)}</textarea></label>
@@ -4803,6 +4854,7 @@ function editGuild(g, at, lone) {   // lone: a city's own guildhall that is to h
     if (!v.name.trim()) return false; const ids = new Set($$('[name=hall]:checked', d).map(e => e.value)), was = { ...g }, next = { ...g, kind: v.kind, name: v.name.trim(), what: v.what.trim().replace(/\.$/, '') || GUILDS[v.kind][2], notes: v.notes.trim(), secret: !!v.secret };
     const go = () => { change(doc => {
       if (isNew) next.id = 'g' + doc.nextId++; doc.guilds = isNew ? [...(doc.guilds || []), next] : doc.guilds.map(q => q.id === next.id ? next : q); if (!isNew) tellHalls(doc, next, was);
+      if (lone && lone.id === ADV && doc.jobs) doc.jobs = doc.jobs.map(j => j.guild === ADV && ids.has(j.town) ? { ...j, guild: next.id } : j);
       for (const p of towns) { const has = hallOf(p, next.id), want = ids.has(p.id); if (want && !has) foundHall(doc, p, next, at && p === at.poi ? at.spot : null); if (!want && has) closeHall(p, next.id); }
     });
     guildsChanged(); jobsChanged(); if (at) { const s = hallOf(at.poi, next.id); if (s) return openHall(at.poi, next.id); } openGuild(next.id); toast(`${next.name} has ${ids.size} hall${ids.size === 1 ? '' : 's'}`); };
@@ -4843,10 +4895,11 @@ function guildClick(b) {
   if (b.dataset.mixguilds != null) { mixGuilds(); return true; }
   if (b.dataset.newguild != null) { editGuild(null); return true; } return false;
 }
-const guildsHtml = () => `<div class="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${(world.doc.guilds || []).length ? `<div class="facs">${world.doc.guilds.map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${(world.doc.guilds || []).length > 1 ? `<button class="btn wide" data-mixguilds>${svg('dice', 18)}Mix guilds between towns</button>` : ''}${jobsBox('log')}</div>`;
+const shownGuilds = () => [...(hallsOf(ADV).length ? [ADV_GUILD] : []), ...(world.doc.guilds || [])];
+const guildsHtml = () => `<div class="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${shownGuilds().length ? `<div class="facs">${shownGuilds().map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${(world.doc.guilds || []).length > 1 ? `<button class="btn wide" data-mixguilds>${svg('dice', 18)}Mix guilds between towns</button>` : ''}${jobsBox('log')}</div>`;
 // for player copies: a hidden guild leaves no trace, and nobody gets the notes
 function hideGuilds(d) {
-  if (!d.guilds) return; for (const g of d.guilds) if (g.secret) for (const p of d.pois) { for (const s of p.extraShops || []) if (s.guild === g.id && p.insides) delete p.insides[s.id]; if (p.guildMark === g.id) p.quietHall = true; closeHall(p, g.id); }
+  if (!d.guilds) return; for (const g of d.guilds) if (g.secret) for (const p of d.pois) { if (g.kind === 'adventurers' && (p.guildMark === g.id || (p.extraShops || []).some(s => s.guild === g.id))) p.noAdv = true; for (const s of p.extraShops || []) if (s.guild === g.id && p.insides) delete p.insides[s.id]; if (p.guildMark === g.id) p.quietHall = true; closeHall(p, g.id); }
   d.guilds = d.guilds.filter(g => !g.secret); d.guilds.forEach(g => { delete g.notes; });
 }
 
@@ -5527,7 +5580,7 @@ function drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   const ways = C.walled ? C.approach : C.approach.concat(C.mains.map(m => ({ pts: m, k: 'trail' })));
   for (const pass of [0, 1]) for (const a of ways) { g.lineCap = pass ? 'round' : 'butt'; const w = Math.max(a.k === 'road' ? 4.6 : 3.2, (a.k === 'road' ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; g.beginPath(); a.pts.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); }
   g.strokeStyle = INK.ink;
-  for (const b of C.bridges) { const w = Math.max(3, .024 * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
+  for (const b of C.bridges) { const w = Math.max(3, (b[4] || .024) * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
   g.strokeStyle = INK.ink; g.lineCap = 'round';
   // piers and moored ships
   if (s > 60) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;

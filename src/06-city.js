@@ -31,7 +31,7 @@ function inPoly(p, x, y) {
 }
 
 function getCity(world, poi) {
-  const key = poi.id; let c = world.cities.get(key); const stamp = cityStamp(poi) + harborStamp(world, poi);
+  const key = poi.id; let c = world.cities.get(key); const stamp = cityStamp(poi) + harborStamp(world, poi) + (wantsAdv(world, poi) ? 'adv' : '');
   if (!c || c.stamp !== stamp) { c = genCity(world, poi); c.stamp = stamp; world.cities.set(key, c); }
   return c;
 }
@@ -211,9 +211,42 @@ function genCity(world, poi) {
   C.homes = (poi.homes || []).map(h => { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], h.spot[0], h.spot[1]); if (d < bd) { bd = d; b = q; } } const v = { ...h, at: b ? b.m : h.spot }; if (b) b.home = v; return v; });
   // shops the storyteller put in a particular building, last so that nobody else has to move
   for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], s.spot[0], s.spot[1]); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
-  C.shops = all; addHarbor(world, poi, C);
+  C.shops = all; addHarbor(world, poi, C); addAdvHall(world, poi, C);
   for (const b of C.buildings) { b.t = r(); if (!b.shop && b.t < .035 && !village) b.deco = 1; }
+  if (T.riverGap(poi.x, poi.y) < R * 1.4) joinBanks(C, poi, wet, river, [...edges.keys()].map(e => e.split(',').map(Number)).filter(e => e[0] < e[1] && edges.has(e[1] + ',' + e[0])).map(e => [V[e[0]], V[e[1]]]));
   return C;
+}
+// when a river cuts a town in two, bridges join the parts: along streets where they cross the water, or else straight over
+// at the narrowest spot. Runs last and only ever takes away plain houses, so no shop or landmark moves
+function joinBanks(C, poi, wet, river, streets) {
+  const R = C.R, g = R / 26, N = 60, half = N / 2, own = new Int16Array(N * N).fill(-1), water = (x, y) => river(x, y) < .008 || wet(x, y), at = i => [(i % N - half + .5) * g, (Math.floor(i / N) - half + .5) * g];
+  const cellOf = (x, y) => { const a = Math.floor(x / g) + half, b = Math.floor(y / g) + half; return a < 0 || b < 0 || a >= N || b >= N ? -1 : b * N + a; };
+  for (let i = 0; i < N * N; i++) { const [x, y] = at(i); if (inPoly(C.outline, x, y)) own[i] = water(x, y) ? -3 : -2; }
+  // the separate pieces of dry town, and how many houses each has
+  const size = []; for (let i = 0; i < N * N; i++) if (own[i] === -2) { const id = size.length, st = [i]; own[i] = id; while (st.length) { const c = st.pop(), a = c % N; for (const n of [a ? c - 1 : -1, a < N - 1 ? c + 1 : -1, c - N, c + N]) if (n >= 0 && n < N * N && own[n] === -2) { own[n] = id; st.push(n); } } size.push(0); }
+  const part = (x, y) => { let b = -1, bd = g * 2.6; const c = cellOf(x, y); if (c >= 0 && own[c] >= 0) return own[c]; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const k = cellOf(x + dx * g, y + dy * g); if (k >= 0 && own[k] >= 0) { const q = at(k), d = dist(x, y, q[0], q[1]); if (d < bd) { bd = d; b = own[k]; } } } return b; };
+  const near = C.buildings.filter(b => !b.far); for (const b of near) { const k = part(b.m[0], b.m[1]); if (k >= 0) size[k]++; }
+  const big = size.map((n, k) => [n, k]).filter(q => q[0] >= Math.max(4, near.length * .012)).map(q => q[1]); if (big.length < 2) return; const isBig = new Set(big);
+  // every way over: [x, y, x2, y2, length of water, part, part, on a street]
+  const ways = [], cross = (a, b, street) => {
+    const L = dist(a[0], a[1], b[0], b[1]), n = Math.max(4, Math.ceil(L / .008)); let s = -1;
+    for (let q = 0; q <= n; q++) {
+      const x = lerp(a[0], b[0], q / n), y = lerp(a[1], b[1], q / n), over = water(x, y); if (over && s < 0) s = q; if (over || s < 0) continue;
+      const len = (q - s) / n * L; if (s > 0 && len < .55) { const u = .012 / L, e0 = Math.max(0, (s - 1) / n - u), e1 = Math.min(1, q / n + u), p = [lerp(a[0], b[0], e0), lerp(a[1], b[1], e0), lerp(a[0], b[0], e1), lerp(a[1], b[1], e1)], f = part(p[0], p[1]), t = part(p[2], p[3]); if (f !== t && isBig.has(f) && isBig.has(t)) ways.push([...p, len, f, t, street]); } s = -1; if (!street) return;
+    }
+  };
+  for (const e of streets) cross(e[0], e[1], true);
+  for (let i = 0; i < N * N; i++) if (own[i] >= 0 && isBig.has(own[i]) && [i - 1, i + 1, i - N, i + N].some(n => own[n] === -3)) { const p = at(i); for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6 + .13; cross(p, [p[0] + Math.cos(a) * .6, p[1] + Math.sin(a) * .6], false); } }
+  const hits = (w, b, pad) => { const m = b.m, d = segDist(m[0], m[1], w[0], w[1], w[2], w[3]); return d < (b.far2 || .06) && (d < pad || segHits(b.p, [w[0], w[1]], [w[2], w[3]]) || b.p.some(v => segDist(v[0], v[1], w[0], w[1], w[2], w[3]) < pad)); };
+  const kept = C.buildings.filter(b => b.shop || b.home).concat(C.marks.filter(k => k.p).map(k => ({ p: k.p, m: k.m, far2: 1 }))), cost = w => w[4] * (w[7] ? 1 : 1.5) + (w[7] ? 0 : .02) + dist((w[0] + w[2]) / 2, (w[1] + w[3]) / 2, 0, 0) / R * .09, done = C.bridges.slice().map(b => [...b, 0, part(b[0], b[1]), part(b[2], b[3])]).filter(b => b[5] !== b[6]);
+  ways.forEach(w => w.push(cost(w))); ways.sort((a, b) => a[8] - b[8]);
+  const root = size.map((_, k) => k), top = k => { while (root[k] !== k) k = root[k]; return k; }; for (const b of done) if (b[5] >= 0 && b[6] >= 0) root[top(b[5])] = top(b[6]);
+  const lay = w => { if (kept.some(b => hits(w, b, .013))) return false; C.bridges.push([w[0], w[1], w[2], w[3], .027]); done.push(w); C.buildings = C.buildings.filter(b => b.shop || b.home || !hits(w, b, .015)); return true; };
+  for (const w of ways) if (top(w[5]) !== top(w[6]) && lay(w)) root[top(w[5])] = top(w[6]);
+  C.cutOff = new Set(big.map(top)).size - 1;   // parts no bridge could reach
+  // bigger towns have a few more, well apart and not much longer than the shortest
+  const want = { capital: 4, city: 3, town: 2, village: 1 }[poi.kind], best = ways.length ? ways[0][8] : 0;
+  for (const w of ways) { if (done.length >= want || w[8] > best * 2 + .03) break; const x = (w[0] + w[2]) / 2, y = (w[1] + w[3]) / 2; if (done.every(b => dist(x, y, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2) > R * .38)) lay(w); }
 }
 const longSide = p => { let b = 0, a = 0; p.forEach((v, k) => { const w = p[(k + 1) % p.length], l = dist(v[0], v[1], w[0], w[1]); if (l > b) { b = l; a = Math.atan2(w[1] - v[1], w[0] - v[0]); } }); return a; };
 
