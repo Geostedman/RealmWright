@@ -171,7 +171,12 @@ function layTower(D, r, level) {
   for (const o of rooms) { const m = o.cells.reduce((a, q) => [a[0] + q[0], a[1] + q[1]], [0, 0]); o.cx = m[0] / o.cells.length + .5; o.cy = m[1] / o.cells.length + .5; }
   D.rooms = rooms;
   const a = rooms[0], b = rooms[rooms.length - 1], far = (o, s) => o.cells.filter(q => dist(q[0] + .5, q[1] + .5, c, c) < R - 1.6 && !near(D, q[0], q[1], 3)).sort((p, q) => s * (p[1] - q[1]))[0] || o.cells[0];
-  const down = far(a, level % 2 ? 1 : -1); D.items.push({ t: 'stairs', dir: level ? 'down' : 'in', x: down[0], y: down[1] }); D.stairs.push({ x: down[0], y: down[1], dir: level ? 'down' : 'in' });
+  if (level) { const down = far(a, level % 2 ? 1 : -1); D.items.push({ t: 'stairs', dir: 'down', x: down[0], y: down[1] }); D.stairs.push({ x: down[0], y: down[1], dir: 'down' }); }
+  else {
+    // the ground floor has a door in the outer wall, on whichever side the first room reaches: south if it can, or else west or north
+    const [dx, dy] = !split || vert && off > 0 ? [0, 1] : vert ? [-1, 0] : [0, -1]; let x = dx ? 0 : c - 1, y = dx ? c - 1 : dy > 0 ? D.h - 1 : 0; while (!G(D, x, y)) { x -= dx; y -= dy; }   // in from outside, to the first floor square
+    D.doors.push({ x, y, v: !!dx, t: 'door', side: dy > 0 ? 1 : 0, room: -1 }); D.stairs.push({ x, y, dir: 'in' }); D.gate = [x, y, dx, dy];
+  }
   if (!top) { const up = far(b, level % 2 ? -1 : 1); D.items.push({ t: 'stairs', dir: 'up', x: up[0], y: up[1] }); D.stairs.push({ x: up[0], y: up[1], dir: 'up' }); }
 }
 

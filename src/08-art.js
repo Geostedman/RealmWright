@@ -179,6 +179,10 @@ function drawDungeon(D, opt) {
   }
   g.restore();
   if (D.inner) { g.fillStyle = INK.ink; for (const q of D.inner) g.fillRect(q[0] * P - .5, q[1] * P - .5, P + 1, P + 1); g.lineWidth = 9; g.strokeStyle = INK.ink; g.beginPath(); g.arc(D.shapes[0].c[0] * P, D.shapes[0].c[1] * P, D.shapes[0].c[2] * P, 0, 7); g.stroke(); }
+  if (D.gate) {                                   // a path up to the door, through the stone around the tower
+    const [x, y, dx, dy] = D.gate; g.save(); g.translate((x + .5 + dx * .5) * P, (y + .5 + dy * .5) * P); g.save(); g.rotate(Math.atan2(dy, dx)); g.fillStyle = INK.street || INK.paper; g.fillRect(P * .08, -P * .62, P * 1.42, P * 1.24); g.strokeStyle = INK.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(P * .1, -P * .62); g.lineTo(P * 1.5, -P * .62); g.moveTo(P * .1, P * .62); g.lineTo(P * 1.5, P * .62); g.stroke(); g.restore();
+    g.font = `italic 700 ${P * .5}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 5; g.lineJoin = 'round'; g.strokeStyle = INK.paper; const X = dx * P * 2.35, Y = dy * P * 1.95; g.strokeText('Way in', X, Y); g.fillStyle = INK.ink; g.fillText('Way in', X, Y); g.restore();
+  }
   if (D.ship) madeOf('wood', () => shipwreck(g, D.ship, P));
   if (D.house) houseWalls(g, D, P);
   for (const d of D.doors) drawDoor(g, d.t === 'secret' && !opt.gm ? { ...d, t: 'wall' } : d, P);
