@@ -48,14 +48,41 @@ function tellHalls(d, g, was) {
     for (const s of p.extraShops || []) if (s.guild === g.id) { Object.assign(s, now); if (g.kind !== was.kind) s.wares = wares; const e = (p.shopEdits || {})[s.id]; if (e) { const q = { ...e }; for (const k of ['name', 'type', 'purpose']) if (q[k] === old[k]) delete q[k]; p.shopEdits = { ...p.shopEdits, [s.id]: q }; } }
   }
 }
+// a natural spread: a share of each size of town, those with the fewest guilds first, so that every town has its own blend.
+// load counts the guilds each town already has, keep holds towns that must stay
+const GUILD_SHARE = [.55, .4, .2, .05];
+function mixTowns(load, keep = new Set()) {
+  const r = makeRng((Math.random() * 1e9) | 0), ids = new Set(keep);
+  GUILD_SHARE.forEach((share, rank) => {
+    const l = world.towns.filter(p => !p.ruined && TOWN_KINDS[p.kind].rank === rank), want = Math.max(rank ? 0 : 1, Math.round(l.length * share * r.range(.75, 1.25))) - l.filter(p => ids.has(p.id)).length;
+    l.filter(p => !ids.has(p.id)).map(p => [(load.get(p.id) || 0) + r() * 1.6, p.id]).sort((a, b) => a[0] - b[0]).slice(0, Math.max(0, want)).forEach(q => ids.add(q[1]));
+  });
+  return ids;
+}
+const guildLoad = but => new Map(world.towns.map(p => [p.id, (world.doc.guilds || []).filter(g => g.id !== but && hallOf(p, g.id)).length]));
+// spread every guild afresh. Halls somebody changed by hand, or where the party has a job, stay where they are
+function mixGuilds() {
+  dialog(`<h2>Mix the guilds</h2><p>This moves guild halls around so that each town has its own blend of guilds. Halls you edited, and halls the party is working for, stay where they are. Undo brings the old halls back.</p>${dlgEnd('Mix them')}`, () => busy(() => {
+    change(d => {
+      const load = new Map(), more = id => load.set(id, (load.get(id) || 0) + 1);
+      const fixed = (p, g) => { const h = hallOf(p, g.id); return h && ((p.shopEdits || {})[h] || (p.insides || {})[h] || (d.jobs || []).some(j => j.guild === g.id && j.town === p.id && (j.state === 'open' || j.state === 'taken'))); };
+      const plan = d.guilds.map(g => [g, new Set(world.towns.filter(p => fixed(p, g)).map(p => p.id))]); plan.forEach(q => q[1].forEach(more));
+      for (const [g, keep] of plan) {
+        const ids = mixTowns(load, keep); ids.forEach(id => { if (!keep.has(id)) more(id); });
+        for (const p of world.towns) { const has = hallOf(p, g.id); if (ids.has(p.id) && !has) foundHall(d, p, g); if (!ids.has(p.id) && has) closeHall(p, g.id); }
+      }
+    });
+    closeInfo(); guildsChanged(); toast('Every town has its own blend of guilds');
+  }, 'Opening guild halls'));
+}
 // at: { poi, spot } when the guild starts from one building
 function editGuild(g, at) {
   const isNew = !g, have = new Set((world.doc.guilds || []).map(q => q.kind)), first = Object.keys(GUILDS).find(k => !have.has(k)) || 'other'; g = g || { kind: first, name: GUILDS[first][0], what: GUILDS[first][2], notes: '' };
-  const towns = world.towns.filter(p => !p.ruined), ticked = p => isNew ? at ? p === at.poi : TOWN_KINDS[p.kind].rank < 2 : !!hallOf(p, g.id);
+  const towns = world.towns.filter(p => !p.ruined), start = isNew && !at && mixTowns(guildLoad()), ticked = p => isNew ? at ? p === at.poi : start.has(p.id) : !!hallOf(p, g.id);
   const group = k => { const l = towns.filter(p => p.kind === k).sort((a, b) => a.name.localeCompare(b.name)); return l.length ? `<b>${TOWN_KINDS[k].label}</b>${l.map(p => `<label class="check"><input type="checkbox" name="hall" value="${p.id}" data-rank="${TOWN_KINDS[k].rank}" ${ticked(p) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}` : ''; };
   const d = dialog(`<h2>${isNew ? 'Add a guild' : 'Edit guild'}</h2><label>Kind of guild<select name="kind">${Object.entries(GUILDS).map(([k, v]) => `<option value="${k}" ${k === g.kind ? 'selected' : ''}>${k === 'other' ? 'Something else' : v[1]}</option>`).join('')}</select></label>
   <label>Name<input name="name" value="${esc(g.name)}" required maxlength="80"></label><label>What it does<input name="what" value="${esc(g.what)}" maxlength="160"></label><label>Storyteller notes<textarea name="notes" rows="2" placeholder="Never included in player copies">${esc(g.notes)}</textarea></label>
-  <fieldset class="halls"><legend>Towns with a hall <span class="note" data-count></span></legend><div class="acts"><button type="button" class="btn small" data-all="1">Capitals and cities</button><button type="button" class="btn small" data-all="9">Everywhere</button><button type="button" class="btn small" data-all="-1">None</button></div><div class="hall-list">${Object.keys(TOWN_KINDS).sort((a, b) => TOWN_KINDS[a].rank - TOWN_KINDS[b].rank).map(group).join('')}</div></fieldset>
+  <fieldset class="halls"><legend>Towns with a hall <span class="note" data-count></span></legend><div class="acts"><button type="button" class="btn small" data-mix>${svg('dice', 16)}Good mix</button><button type="button" class="btn small" data-all="1">Capitals and cities</button><button type="button" class="btn small" data-all="9">Everywhere</button><button type="button" class="btn small" data-all="-1">None</button></div><div class="hall-list">${Object.keys(TOWN_KINDS).sort((a, b) => TOWN_KINDS[a].rank - TOWN_KINDS[b].rank).map(group).join('')}</div></fieldset>
   <label class="check"><input type="checkbox" name="secret" ${g.secret ? 'checked' : ''}> Hide this guild and its halls from players</label>${dlgEnd(isNew ? 'Add guild' : 'Save changes')}`, v => {
     if (!v.name.trim()) return false; const ids = new Set($$('[name=hall]:checked', d).map(e => e.value)), was = { ...g }, next = { ...g, kind: v.kind, name: v.name.trim(), what: v.what.trim().replace(/\.$/, '') || GUILDS[v.kind][2], notes: v.notes.trim(), secret: !!v.secret };
     const go = () => { change(doc => {
@@ -68,6 +95,7 @@ function editGuild(g, at) {
   const count = () => { $('[data-count]', d).textContent = `${$$('[name=hall]:checked', d).length} of ${towns.length}`; }; count(); d.onchange = e => {
     if (e.target.name === 'kind') { const n = $('[name=name]', d), w = $('[name=what]', d), k = GUILDS[e.target.value], stock = i => q => !q || Object.values(GUILDS).some(x => x[i] === q); if (stock(0)(n.value)) n.value = k[0]; if (stock(2)(w.value)) w.value = k[2]; } count();
   };
+  $('[data-mix]', d).onclick = () => { const ids = mixTowns(guildLoad(g.id)); $$('[name=hall]', d).forEach(e => { e.checked = ids.has(e.value); }); count(); };
   $$('[data-all]', d).forEach(b => b.onclick = () => { $$('[name=hall]', d).forEach(e => { e.checked = +e.dataset.rank <= +b.dataset.all; }); count(); });
 }
 // one building, or anywhere in one town: which guild is it?
@@ -96,9 +124,10 @@ function guildClick(b) {
   if (jobClick(b)) return true;
   if (b.dataset.guild) { openGuild(b.dataset.guild); return true; }
   if (b.dataset.hall) { const p = world.byId.get(b.dataset.town), ref = p && hallOf(p, b.dataset.hall); if (ref) { openHall(p, b.dataset.hall); const s = siteOf(world, p, ref); if (s) map.flyTo(s.x, s.y, 900); } return true; }
+  if (b.dataset.mixguilds != null) { mixGuilds(); return true; }
   if (b.dataset.newguild != null) { editGuild(null); return true; } return false;
 }
-const guildsHtml = () => `<div class="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${(world.doc.guilds || []).length ? `<div class="facs">${world.doc.guilds.map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${jobsBox('log')}</div>`;
+const guildsHtml = () => `<div class="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${(world.doc.guilds || []).length ? `<div class="facs">${world.doc.guilds.map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${(world.doc.guilds || []).length > 1 ? `<button class="btn wide" data-mixguilds>${svg('dice', 18)}Mix guilds between towns</button>` : ''}${jobsBox('log')}</div>`;
 // for player copies: a hidden guild leaves no trace, and nobody gets the notes
 function hideGuilds(d) {
   if (!d.guilds) return; for (const g of d.guilds) if (g.secret) for (const p of d.pois) { for (const s of p.extraShops || []) if (s.guild === g.id && p.insides) delete p.insides[s.id]; closeHall(p, g.id); }
