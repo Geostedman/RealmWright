@@ -63,11 +63,13 @@ function addSeaRoutes(world) {
 }
 
 // ----- the trading port: every city and capital on the sea has a wide quay with big docks and a market, and a shipyard beside it -----
-// Both look for the stretch of shore that costs the town least. Only plain houses and small docks make room
+// The port wants the town's own waterfront, close to the market and the square and away from the castle, and only settles for a
+// shore outside the walls when there is no room within. The shipyard wants to be next to the port. Plain houses and small docks make
+// room, and an ordinary shop moves to a house nearby. Homes, houses with something inside and shops put somewhere by hand stay
 const hasPort = (world, p) => !p.ruined && p.port && (p.kind === 'city' || p.kind === 'capital') && onSea(world, p);
 // o: half its width, how far it reaches back and out, where the shore must have turned to land and to water, room either side, extra cost of a spot
 function clearShore(world, poi, C, wet, river, o) {
-  const R = C.R, T = world.T, at = (x, y) => shoreAt(T, poi.x + x, poi.y + y, .02), kept = poi.insides || {}, solid = [C.castle && C.castle.wall, C.castle && C.castle.keep, C.temple && C.temple.p, C.port && C.port.edge, ...C.marks.map(k => k.p), ...C.parks].filter(Boolean); let best = null;
+  const R = C.R, T = world.T, at = (x, y) => shoreAt(T, poi.x + x, poi.y + y, .02), kept = poi.insides || {}, solid = [C.castle && C.castle.wall, C.castle && C.castle.keep, C.temple && C.temple.p, C.port && C.port.edge, ...C.marks.map(k => k.p), ...C.parks].filter(Boolean), stalls = C.marks.find(k => k.kind === 'market'); let best = null;
   const lines = [...C.approach.map(a => a.pts), ...(C.walled ? [] : C.mains), ...C.bridges.map(b => [[b[0], b[1]], [b[2], b[3]]])], h = Math.max(.04, o.w * .8), span = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => lerp(a, b, i / n));
   const cs = span(-o.w * .93, o.w * .93, Math.max(4, Math.round(o.w / .012))), dry = span(-o.back, -o.land, 4), deep = span(o.sea, o.out, Math.max(2, Math.round((o.out - o.sea) / .02))), cw = span(-o.w + o.side, o.w - o.side, Math.max(2, Math.round(o.w / .016)));
   for (let k = 0; k < 140; k++) {
@@ -77,12 +79,18 @@ function clearShore(world, poi, C, wet, river, o) {
     if (!cs.every(q => dry.every(p => { const v = P(p, q); return !wet(...v) && river(...v) > .03; })) || !cw.every(q => deep.every(p => { const v = P(p, q); return wet(...v) && river(...v) > .03; }))) continue;
     if (C.wall.some(w => inside([w[0], w[1]], .008) || inside([w[2], w[3]], .008)) || solid.some(p => p.some(v => inside(v, .006)) || [[-.3, -.9], [-.3, 0], [-.3, .9], [-.95, -.9], [-.95, .9]].some(q => inPoly(p, ...P(q[0] * o.back, q[1] * o.w)))) || C.fountain && inside(C.fountain, .03)) continue;
     if (lines.some(l => l.some((v, i) => { if (!i) return false; const w = l[i - 1], n = Math.ceil(dist(v[0], v[1], w[0], w[1]) / .012) || 1; for (let j = 0; j <= n; j++) if (inside([lerp(w[0], v[0], j / n), lerp(w[1], v[1], j / n)], .012)) return true; return false; }))) continue;
-    const reach = Math.hypot(o.w, Math.max(o.back, o.out)) + .08, houses = C.buildings.filter(b => dist(b.m[0], b.m[1], x, y) < reach && (inside(b.m, .002) || b.p.some(v => inside(v, .002)))); if (houses.some(b => b.shop || b.home || kept[houseRef(b)])) continue;
+    const reach = Math.hypot(o.w, Math.max(o.back, o.out)) + .08, houses = C.buildings.filter(b => dist(b.m[0], b.m[1], x, y) < reach && (inside(b.m, .002) || b.p.some(v => inside(v, .002)))); if (houses.some(b => b.home || kept[houseRef(b)] || b.shop && b.shop.spot)) continue;
     const piers = C.piers.filter(p => [0, .5, 1].some(t => inside([lerp(p.x, p.x2, t), lerp(p.y, p.y2, t)], .02))); if (o.spare && piers.length && C.piers.length - piers.length < o.spare) continue;
-    const cost = houses.length + piers.length * o.pier + (o.near ? dist(x, y, o.near.x, o.near.y) * 160 : 0) + dist(x, y, 0, 0) / R * 4; if (!best || cost < best.cost) best = { cost, houses, piers, x, y, u, P, inside };
+    const door = P(-o.back, 0), away = inPoly(C.outline, ...door) ? 0 : 1 + Math.min(...C.outline.map((v, i, l) => { const w = l[(i + 1) % l.length]; return segDist(door[0], door[1], v[0], v[1], w[0], w[1]); })) * 2;
+    const cost = houses.length * .12 + houses.filter(b => b.shop).length * 1.5 + piers.length * o.pier * .5 + away * (o.near ? 12 : 45) + dist(x, y, 0, 0) / R * 12 + (stalls && !o.near ? dist(x, y, stalls.m[0], stalls.m[1]) / R * 10 : 0) + (C.castle ? Math.max(0, .42 - dist(x, y, C.castle.m[0], C.castle.m[1])) * 50 : 0) + (o.near ? dist(x, y, o.near.x, o.near.y) * 160 : 0); if (!best || cost < best.cost) best = { cost, houses, piers, x, y, u, P, inside };
   }
-  if (best) { C.buildings = C.buildings.filter(b => !best.houses.includes(b)); C.piers = C.piers.filter(p => !best.piers.includes(p)); C.farms = C.farms.filter(f => !best.inside(polyMid(f.p), .02) && !f.p.some(v => best.inside(v, .004))); }
+  if (best) { C.buildings = C.buildings.filter(b => !best.houses.includes(b)); for (const b of best.houses) if (b.shop) rehouse(C, b.shop, b.m, kept, river); C.piers = C.piers.filter(p => !best.piers.includes(p)); C.farms = C.farms.filter(f => !best.inside(polyMid(f.p), .02) && !f.p.some(v => best.inside(v, .004))); }
   return best;
+}
+// a shop moves into the nearest plain house on the same bank
+function rehouse(C, s, at, kept, river) {
+  let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home && !q.far && !kept[houseRef(q)]) { const d = dist(q.m[0], q.m[1], at[0], at[1]) + (river((q.m[0] + at[0]) / 2, (q.m[1] + at[1]) / 2) < .02 ? .5 : 0); if (d < bd) { bd = d; b = q; } }
+  if (b) { b.shop = s; s.at = b.m; }
 }
 const portShop = (id, s, theme, r, who) => ({ id, owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), ...s });
 // docks and fish: how far along the quay each long dock and the fishing jetty stand
@@ -95,6 +103,12 @@ function addPort(world, poi, C, wet, river) {
   C.port = { x: b.x, y: b.y, u: b.u, ...plan, edge, ground: [[-.106, -plan.w], [0, -plan.w], [0, plan.w], [-.106, plan.w]].map(q => P(q[0], q[1])) };
   const theme = world.doc.params.theme, r = makeRng(poi.seed + hashStr('port market')), who = person(theme, r, poi);
   C.shops.unshift({ ...portShop('x-market', { quay: 1, type: 'Port market', purpose: 'Cargo straight off the ships, and the morning\'s catch', name: fillName(r.pick(L('{S}\'s Wharf|The {A} Quay|{S} & {N} Wharf|The Long Quay Market')), theme, r, who), wares: PORT_WARES }, theme, r, who), ...e, at: P(-.071, 0) });
+  const kept = poi.insides || {}, office = C.shops.find(s => s.harbor); if (office) { const was = C.buildings.find(q => q.shop === office); if (was) delete was.shop; rehouse(C, office, P(-.12, plan.w * .5), kept, river); if (was && !C.buildings.some(q => q.shop === office)) was.shop = office; }
+  // a street through the houses, from the back of the quay to the nearest main street
+  const from = P(-.1, 0); if (!inPoly(C.outline, ...from)) return; const ways = [], stay = C.buildings.filter(q => q.home || q.shop && q.shop.spot || kept[houseRef(q)]), big = [C.castle && C.castle.wall, C.temple && C.temple.p, ...C.marks.map(q => q.p)].filter(Boolean);
+  for (const l of C.mains) for (let i = 1; i < l.length; i++) for (let k = 0; k <= 6; k++) { const v = [lerp(l[i - 1][0], l[i][0], k / 6), lerp(l[i - 1][1], l[i][1], k / 6)], d = dist(v[0], v[1], from[0], from[1]); if (d < .6 && (v[0] - b.x) * b.u[0] + (v[1] - b.y) * b.u[1] < -.1) ways.push([d, v]); }
+  const way = ways.sort((p, q) => p[0] - q[0]).find(([d, v]) => { const n = Math.ceil(d / .015); for (let j = 0; j <= n; j++) { const x = lerp(from[0], v[0], j / n), y = lerp(from[1], v[1], j / n); if (wet(x, y) || river(x, y) < .02 || big.some(q => inPoly(q, x, y)) || stay.some(q => dist(q.m[0], q.m[1], x, y) < .025)) return false; } return true; }), to = way && way[1];
+  if (!to) return; const gone = C.buildings.filter(q => [q.m, ...q.p].some(v => segDist(v[0], v[1], from[0], from[1], to[0], to[1]) < .0085)); C.buildings = C.buildings.filter(q => !gone.includes(q)); for (const q of gone) if (q.shop) rehouse(C, q.shop, q.m, kept, river);
 }
 // a road from a port outside the town to the nearest gate or country road, or through a new harbor gate in the wall
 function portRoad(poi, C, wet, river) {
