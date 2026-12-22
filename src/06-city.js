@@ -192,6 +192,7 @@ function genCity(world, poi) {
       if (d >= R * 1.15 || !wet(cx * (d + .1), sy * (d + .1)) || (k - last) * d * .07 < .07) continue;
       last = k; const l = r.range(.05, .09); C.piers.push({ x: cx * (d - .012), y: sy * (d - .012), x2: cx * (d + l), y2: sy * (d + l), ship: r.chance(.55) ? r.pick([-1, 1]) : 0 });
     }
+    { const d = setDocks(C, poi, T, wet, river); C.piers = d.length ? d : setDocks(C, poi, T, wet, river, true).slice(0, 2); }
   }
   if (!C.marks.length && !C.temple) {   // a cramped village turns its biggest house into the meeting house
     const b = C.buildings.filter(q => !q.far && q.p.length === 4).sort((a, c) => Math.abs(polyArea(c.p)) - Math.abs(polyArea(a.p)))[0];
@@ -214,7 +215,31 @@ function genCity(world, poi) {
   C.shops = all; addHarbor(world, poi, C); addAdvHall(world, poi, C);
   for (const b of C.buildings) { b.t = r(); if (!b.shop && b.t < .035 && !village) b.deco = 1; }
   if (T.riverGap(poi.x, poi.y) < R * 1.4) joinBanks(C, poi, wet, river, [...edges.keys()].map(e => e.split(',').map(Number)).filter(e => e[0] < e[1] && edges.has(e[1] + ',' + e[0])).map(e => [V[e[0]], V[e[1]]]));
-  return C;
+  // both ends reach a little way onto the bank, and a crossing found twice is one bridge
+  const spans = []; for (const b of C.bridges) {
+    const l = dist(b[0], b[1], b[2], b[3]); if (l < .004) continue; const u = [(b[2] - b[0]) / l, (b[3] - b[1]) / l], m = b[4] ? 0 : .014, q = [b[0] - u[0] * m, b[1] - u[1] * m, b[2] + u[0] * m, b[3] + u[1] * m, .027];
+    if (!spans.some(o => Math.min(dist(o[0], o[1], q[0], q[1]) + dist(o[2], o[3], q[2], q[3]), dist(o[0], o[1], q[2], q[3]) + dist(o[2], o[3], q[0], q[1])) < .05)) spans.push(q);
+  }
+  C.bridges = spans; return C;
+}
+// turns each dock to face straight out from the shore where it stands, and drops those in a river mouth, across a wall,
+// in water too narrow for a boat, or too close to the next one. Tight: a cramped port makes do with a short dock
+function setDocks(C, poi, T, wet, river, tight) {
+  const out = [], at = (x, y) => shoreAt(T, poi.x + x, poi.y + y, .02), good = (x, y, gap) => wet(x, y) && river(x, y) > gap;
+  for (const p of C.piers) {
+    const len = (dist(p.x, p.y, p.x2, p.y2) - .012) * (tight ? .5 : 1), h = tight ? .02 : .035; let x = p.x, y = p.y, u = null;
+    // walk to the water's edge along the slope of the shore, twice, so that the direction settles
+    for (let k = 0; k < 2; k++) {
+      let gx = 0, gy = 0; for (let a = 0; a < 16; a++) { const c = Math.cos(a * Math.PI / 8), s = Math.sin(a * Math.PI / 8), v = at(x + c * h, y + s * h) < 0 ? 1 : -1; gx += c * v; gy += s * v; } const l = Math.hypot(gx, gy); if (l < 2) { u = null; break; } u = [gx / l, gy / l];
+      let d = -.04; while (d < .06 && !wet(x + u[0] * d, y + u[1] * d)) d += .003; if (d >= .06 || d <= -.04) { u = null; break; } x += u[0] * d; y += u[1] * d;
+    }
+    if (!u) continue; const q = { x: x - u[0] * .012, y: y - u[1] * .012, x2: x + u[0] * len, y2: y + u[1] * len, ship: p.ship }, side = [-u[1], u[0]];
+    if (wet(q.x - u[0] * .01, q.y - u[1] * .01) || river(q.x, q.y) < (tight ? .025 : .045)) continue; if (tight) q.ship = 0;
+    let ok = true; for (let d = .012; d <= len + (tight ? .01 : .03) && ok; d += .012) for (const w of tight ? [0] : [-.026, 0, .026]) if (d > .025 || !w) ok = ok && good(x + u[0] * d + side[0] * w, y + u[1] * d + side[1] * w, .03);
+    if (!ok || C.wall.some(w => segDist(w[0], w[1], q.x, q.y, q.x2, q.y2) < .014 || segDist(w[2], w[3], q.x, q.y, q.x2, q.y2) < .014)) continue;
+    if (out.some(o => dist(o.x, o.y, q.x, q.y) < .062 || dist(o.x2, o.y2, q.x2, q.y2) < .062 || segDist(q.x2, q.y2, o.x, o.y, o.x2, o.y2) < .05 || segDist(o.x2, o.y2, q.x, q.y, q.x2, q.y2) < .05)) continue; out.push(q);
+  }
+  return out;
 }
 // when a river cuts a town in two, bridges join the parts: along streets where they cross the water, or else straight over
 // at the narrowest spot. Runs last and only ever takes away plain houses, so no shop or landmark moves

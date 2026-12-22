@@ -23,13 +23,15 @@ const SOLID_LEAN = .62;                          // how far up the page a mile o
 const SOLID_TOWN = 150, SOLID_SITE = 60;         // tile scale at which models take over from flat shapes
 
 const solidOf = (x, y) => ({ x, y, sort: y, faces: [], base: null, h: 0 });
+let TINY = false;                                // while set, new faces are details too small to draw from far off
+const tiny = f => { const was = TINY; TINY = true; f(); TINY = was; };
 function solidFace(S, pts, c, n, win) {
   if (!n) {
     const [a, b, d] = pts, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
     n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (n[2] < 0) n = n.map(q => -q);
   }
   const l = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(q => q / l);
-  S.faces.push({ p: pts, c, n, win });
+  S.faces.push({ p: pts, c, n, win, tiny: TINY });
   for (const q of pts) S.h = Math.max(S.h, q[2]);
 }
 const wound = p => polyArea(p) < 0 ? p.slice().reverse() : p;
@@ -86,14 +88,14 @@ function drawSolids(g, list, at, eye, s, poi) {
   g.save(); g.lineJoin = g.lineCap = 'round'; g.setLineDash([]);
   const path = (p, S) => { g.beginPath(); for (let i = 0; i < p.length; i++) { const q = at(p[i][0], p[i][1], p[i][2] || 0, S); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } g.closePath(); };
   // shadows: every face the sun can see, pressed flat on the ground away from it. All in one path, so none is darker where two meet
-  const L = SUN.light; g.beginPath();
+  const L = SUN.light, fine = s > 600; g.beginPath();
   if (SUN.dark > .02) for (const S of list) for (const f of S.faces) {
-    if (f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2] <= .001) continue; const p = f.p.map(q => at(q[0] + q[2] * SUN.dx, q[1] + q[2] * SUN.dy, 0, S)); let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; }
+    if (f.tiny && !fine || f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2] <= .001) continue; const p = f.p.map(q => at(q[0] + q[2] * SUN.dx, q[1] + q[2] * SUN.dy, 0, S)); let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; }
     if (a < 0) p.reverse(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath();
   }
   g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = shadowInk() * SUN.dark; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
   for (const S of list) for (const f of S.faces) {
-    if (f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] <= .001) continue;
+    if (f.tiny && !fine || f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] <= .001) continue;
     path(f.p, S); if (f.ink !== INK || f.sun !== SUN || f.folk !== (poi && poi.folk)) { f.ink = INK; f.sun = SUN; f.folk = poi && poi.folk; f.col = solidColor(f.c, litBy(f.n, L), poi); } g.fillStyle = f.col; g.fill(); g.lineWidth = lw; g.stroke();
     if (f.win && s > 700 && f.n[1] > .25) {       // windows, and a door in the longest wall
       const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l;
@@ -106,25 +108,26 @@ function drawSolids(g, list, at, eye, s, poi) {
 // ----- towns -----
 const MARK_H = { castle: .05, civic: .03, market: .02, barracks: .026, prison: .034, guild: .028, academy: .03, arena: .034, chapel: .022, temple: .034 };
 function citySolids(C, poi, theme) {
-  if (C.solids) return C.solids; const out = C.solids = [], add = (x, y, r) => { const S = solidOf(x, y); S.r = r || .05; out.push(S); return S; }, hue = (m, k = 22) => hash01(k, Math.round(m[0] * 9999), Math.round(m[1] * 9999)), ruined = poi.ruined;
-  const tower = (q, r, h, cone) => { const S = add(q[0], q[1], r + h), p = ngon(q[0], q[1], r); solidBlock(S, p, 0, ruined ? h * (.4 + hue(q) * .5) : h, 'stone'); if (!ruined) { if (cone) solidSpire(S, ngon(q[0], q[1], r * 1.2), h, h + r * 2.1, 'R0'); else solidBlock(S, ngon(q[0], q[1], r * 1.2), h, h + r * .5, 'stone'); } };
-  const wall = (a, b, th, h) => { const l = dist(a[0], a[1], b[0], b[1]); if (l < 1e-5) return; const n = Math.max(1, Math.round(l / .035)), ang = Math.atan2(b[1] - a[1], b[0] - a[0]); for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), k = hue([x, y]); if (ruined && k < .35) continue; solidBlock(add(x, y, .05), slab(x, y, l / n + .001, th, ang), 0, ruined ? h * k : h, 'stone'); } };
+  if (C.solids) return C.solids; const out = C.solids = [], add = (x, y, r) => { const S = solidOf(x, y); S.r = r || .05; out.push(S); return S; }, hue = (m, k = 22) => hash01(k, Math.round(m[0] * 9999), Math.round(m[1] * 9999)), ruined = poi.ruined, st = ruined ? null : folkStyle(poi.folk);
+  const tower = (q, r, h, cone) => { const S = add(q[0], q[1], r + h), p = ngon(q[0], q[1], r); if (st) return cone ? folkTower(S, q[0], q[1], r, 0, h, 'R0', st) : void (solidBlock(S, p, 0, h, FOLK_WALL[st]), folkTop(S, q[0], q[1], r * .8, h, 'R0', st)); solidBlock(S, p, 0, ruined ? h * (.4 + hue(q) * .5) : h, 'stone'); if (!ruined) { if (cone) solidSpire(S, ngon(q[0], q[1], r * 1.2), h, h + r * 2.1, 'R0'); else solidBlock(S, ngon(q[0], q[1], r * 1.2), h, h + r * .5, 'stone'); } };
+  const wall = (a, b, th, h) => { const l = dist(a[0], a[1], b[0], b[1]); if (l < 1e-5) return; const n = Math.max(1, Math.round(l / .035)), ang = Math.atan2(b[1] - a[1], b[0] - a[0]); for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), k = hue([x, y]); if (ruined && k < .35) continue; if (st === 'orc' || st === 'goblin') { const f = d => [lerp(a[0], b[0], d), lerp(a[1], b[1], d)]; folkStakes(add(x, y, .05), f(i / n), f((i + 1) / n), h * 1.15, st === 'goblin'); continue; } solidBlock(add(x, y, .05), slab(x, y, l / n + .001, th, ang), 0, ruined ? h * k : h, st === 'elf' ? 'white' : 'stone'); } };
   for (const b of C.buildings) {
     if (ruined && b.t < .4) continue; const S = add(b.m[0], b.m[1], .04), k = hue(b.m), size = Math.sqrt(Math.abs(polyArea(b.p))), h = clamp(size * .34, .0045, .011) * (.8 + k * .5), roof = b.shop ? 'shop' : 'R' + Math.floor(k * 64);
-    solidBlock(S, b.p, 0, ruined ? h * .7 : h, 'wall', ruined ? 'gone' : null, !ruined); if (ruined) continue;
-    solidRoof(S, b.p, h, h + clamp(size * .3, .004, .01), roof, 'wall', b.t > .5 ? .22 : 0);
+    if (!st) solidBlock(S, b.p, 0, ruined ? h * .7 : h, 'wall', ruined ? 'gone' : null, !ruined); if (ruined) continue;
+    if (st) folkHouse(S, b, h, size, k, roof, st); else solidRoof(S, b.p, h, h + clamp(size * .3, .004, .01), roof, 'wall', b.t > .5 ? .22 : 0);
     if (b.deco && theme === 'steam') { const x = b.m[0] + size * .15, y = b.m[1]; solidBlock(S, slab(x, y, .004, .004), h, h + .022, 'stone', 'dark'); }
     if (b.deco && theme === 'magi') solidSpire(S, ngon(b.m[0], b.m[1], .004, 5), h + .004, h + .026, 'rift');
   }
   const H = k => (MARK_H[k] || .026) * (ruined ? .55 : 1);
   for (const k of C.marks) if (!k.own) {
-    const S = add(k.m[0], k.m[1], .16), h = H(k.kind), i = Math.floor(hue(k.m) * 64); solidBlock(S, k.p, 0, h, k.kind === 'barracks' || k.kind === 'prison' || k.kind === 'arena' ? 'stone' : 'wall', 'stone', !ruined); if (ruined) continue;
+    const S = add(k.m[0], k.m[1], .16), h = H(k.kind), i = Math.floor(hue(k.m) * 64); solidBlock(S, k.p, 0, h, k.kind === 'barracks' || k.kind === 'prison' || k.kind === 'arena' ? 'stone' : st ? FOLK_WALL[st] : 'wall', 'stone', !ruined); if (ruined) continue;
     if (k.court) { solidFace(S, k.court.map(q => [q[0], q[1], h + .0008]), 'cloth', [0, 0, 1]); continue; }
+    if (st && k.kind !== 'prison') { folkRoof(S, k.p, h, .014, 'R' + i, st, hue(k.m), true); if (k.kind === 'academy' || k.kind === 'chapel' || k.kind === 'civic') { const r = k.kind === 'chapel' ? .006 : .009; folkTower(S, k.m[0], k.m[1], r, h, h + (k.kind === 'chapel' ? .026 : .036), 'R' + i, st); } continue; }
     if (k.kind === 'academy') { let r = Math.sqrt(Math.abs(polyArea(k.p))) * .36; solidBlock(S, ngon(k.m[0], k.m[1], r, 12), h, h + .008, 'wall'); for (let j = 0; j < 4; j++) { const a = j / 4 * 1.571, b = (j + 1) / 4 * 1.571; solidRise(S, ngon(k.m[0], k.m[1], r * Math.cos(a), 12), h + .008 + r * .8 * Math.sin(a), ngon(k.m[0], k.m[1], Math.max(.0005, r * Math.cos(b)), 12), h + .008 + r * .8 * Math.sin(b), 'R' + i, null); } }
     else if (k.kind === 'chapel') { solidRoof(S, k.p, h, h + .012, 'R' + i, 'wall'); const p = slab(k.m[0], k.m[1], .008, .008); solidBlock(S, p, h, h + .022, 'wall'); solidSpire(S, p, h + .022, h + .042, 'R' + i); }
     else if (k.kind !== 'prison') { k.p.length === 4 ? solidRoof(S, k.p, h, h + .014, 'R' + i, 'wall', .25) : solidRise(S, k.p, h, shrink(k.p, .55, k.m), h + .012, 'R' + i, 'R' + i); if (k.kind === 'civic') { const p = slab(k.m[0], k.m[1], .013, .013); solidBlock(S, p, h, h + .034, 'wall'); solidSpire(S, p, h + .034, h + .052, 'R' + i); } }
   }
-  if (C.temple) { const S = add(C.temple.m[0], C.temple.m[1], .2), h = H('temple'), m = polyMid(C.temple.p); solidBlock(S, C.temple.p, 0, h, 'wall', ruined ? 'gone' : 'R1', !ruined); if (!ruined) { solidRise(S, C.temple.p, h, shrink(C.temple.p, .5, m), h + .012, 'R1', 'R1'); const p = ngon(m[0], m[1], .014); solidBlock(S, p, h, h + .036, 'wall'); solidSpire(S, ngon(m[0], m[1], .016), h + .036, h + .08, 'R1'); } }
+  if (C.temple) { const S = add(C.temple.m[0], C.temple.m[1], .2), h = H('temple'), m = polyMid(C.temple.p); solidBlock(S, C.temple.p, 0, h, st ? FOLK_WALL[st] : 'wall', ruined ? 'gone' : 'R1', !ruined); if (st) { folkRoof(S, C.temple.p, h, .016, 'R1', st, .6, true); folkTower(S, m[0], m[1], .014, h, h + .044, 'R1', st); } else if (!ruined) { solidRise(S, C.temple.p, h, shrink(C.temple.p, .5, m), h + .012, 'R1', 'R1'); const p = ngon(m[0], m[1], .014); solidBlock(S, p, h, h + .036, 'wall'); solidSpire(S, ngon(m[0], m[1], .016), h + .036, h + .08, 'R1'); } }
   if (C.castle) {
     const K = { wall: C.castle.wall, keep: shrink(C.castle.keep, .7) }; K.wall.forEach((q, i) => wall(q, K.wall[(i + 1) % K.wall.length], .008, .032)); for (const q of K.wall) tower(q, .012, .046, true);
     const m = polyMid(K.keep), S = add(m[0], m[1], .2); solidBlock(S, K.keep, 0, ruined ? .03 : .062, 'stone', ruined ? 'gone' : 'stone', !ruined); if (!ruined) { const p = shrink(K.keep, .55); solidBlock(S, p, .062, .078, 'wall', null); solidRise(S, p, .078, shrink(p, .3), .1, 'R0', 'R0'); }
@@ -134,7 +137,69 @@ function citySolids(C, poi, theme) {
     for (const q of C.wall) wall([q[0], q[1]], [q[2], q[3]], .009, .022); for (const q of C.towers) tower(q, .011, .032, true);
     for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1; for (const d of [-.015, .015]) tower([q[0] - q[1] / l * d, q[1] + q[0] / l * d], .009, .038, false); }
   }
+  for (const b of C.bridges) bridgeSolids(add, b, poi);
   return out;
+}
+// a bridge: in towns a humped stone one on arches, with pointed piers to part the water, low walls and lamps. Villages make do with timber
+function bridgeSolids(add, b, poi) {
+  const L = dist(b[0], b[1], b[2], b[3]), W = b[4] || .027, u = [(b[2] - b[0]) / L, (b[3] - b[1]) / L], v = [-u[1], u[0]], P = (a, c) => [b[0] + u[0] * a + v[0] * c, b[1] + u[1] * a + v[1] * c], P3 = (a, c, z) => [...P(a, c), z], quad = (a0, a1, c0, c1) => [P(a0, c0), P(a1, c0), P(a1, c1), P(a0, c1)], S = (a, c, r = .05) => { const p = P(a, c), Q = add(p[0], p[1], r); Q.g = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; return Q; };
+  const bank = Math.min(.014, L * .2), broken = (a, k) => poi.ruined && Math.abs(a / L - .5) < k;
+  if (poi.kind === 'village' || /orc|goblin/.test(!poi.ruined && folkStyle(poi.folk) || '')) {
+    const n = Math.max(3, Math.round(L / .0062)), z = .007, w = W * .4, posts = Math.max(2, Math.round((L - bank * 2) / .024) + 1);
+    for (let i = 0; i < n; i++) { const a0 = i / n * L, a1 = (i + .9) / n * L; if (broken(a0, .16)) continue; const Q = S((a0 + a1) / 2, 0); solidBlock(Q, quad(a0, a1, -w, w), z - .0016, z, 'wood'); }
+    for (const c of [-w, w]) for (let i = 0; i < posts; i++) {
+      const a = bank + i / (posts - 1) * (L - bank * 2), next = bank + (i + 1) / (posts - 1) * (L - bank * 2), o = c * 1.12; if (broken(a, .12)) continue; const Q = S(a, o * 1.05); solidBlock(Q, quad(a - .0012, a + .0012, o - .0012, o + .0012), 0, z + .0075, 'wood');
+      if (i < posts - 1 && !broken(next, .12)) solidBlock(S((a + next) / 2, o * 1.05), quad(a, next, o - .0007, o + .0007), z + .0052, z + .0065, 'wood');
+    } return;
+  }
+  const over = L - bank * 2, n = clamp(Math.round(over / .042), 1, 12), one = over / n, top = clamp(.008 + L * .055, .01, .019), Z = a => .003 + (top - .003) * Math.sin(clamp(a / L, 0, 1) * Math.PI) ** .8, w = W / 2, th = .0028, rail = .0042, grand = poi.kind === 'capital';
+  const cuts = [0, bank]; for (let i = 0; i < n; i++) for (let k = 1; k <= 3; k++) cuts.push(bank + (i + k / 3) * one); cuts.push(L);
+  for (let i = 1; i < cuts.length; i++) {
+    const a0 = cuts[i - 1], a1 = cuts[i], mid = (a0 + a1) / 2; if (a1 - a0 < 1e-6 || broken(mid, .13)) continue; const z0 = Z(a0), z1 = Z(a1);
+    solidFace(S(mid, 0), [P3(a0, -w, z0), P3(a1, -w, z1), P3(a1, w, z1), P3(a0, w, z0)], 'wall', [0, 0, 1]);
+  }
+  // each side, one arch at a time, with its wall along the top
+  for (const side of [-1, 1]) {
+    const o = w * side, i0 = (w - th) * side, out = [v[0] * side, v[1] * side, 0], back = out.map(c => -c), part = (a0, a1, arch) => {
+      const mid = (a0 + a1) / 2; if (broken(mid, .2)) return; const Q = S(mid, o * 1.02), m = arch ? 6 : 1, xs = Array.from({ length: m + 1 }, (_, k) => lerp(a0, a1, k / m)); Q.base = quad(a0, a1, i0, o);
+      solidFace(Q, [...xs.map(a => P3(a, i0, Z(a))), ...xs.slice().reverse().map(a => P3(a, i0, Z(a) + rail))], 'stone', back);
+      solidFace(Q, [P3(a0, o, 0), P3(a1, o, 0), ...xs.slice().reverse().map(a => P3(a, o, Z(a) + rail))], 'stone', out);
+      if (arch) { const r = (a1 - a0) * .39, h = Math.max(.003, Math.min(Z(a0), Z(a1), Z(mid)) * .9 + (Z(mid) - Math.min(Z(a0), Z(a1))) * .5), p = []; for (let k = 0; k <= 10; k++) { const t = k / 10 * Math.PI; p.push(P3(mid + Math.cos(t) * r, o + side * .0003, Math.sin(t) * h)); } solidFace(Q, p, 'dark', out); }
+      for (let k = 0; k < m; k++) solidFace(Q, [P3(xs[k], i0, Z(xs[k]) + rail), P3(xs[k + 1], i0, Z(xs[k + 1]) + rail), P3(xs[k + 1], o, Z(xs[k + 1]) + rail), P3(xs[k], o, Z(xs[k]) + rail)], 'stone', [0, 0, 1]);
+    };
+    part(0, bank, false); for (let i = 0; i < n; i++) part(bank + i * one, bank + (i + 1) * one, true); part(L - bank, L, false);
+    for (let i = 1; i < n; i++) { const a = bank + i * one, h = Z(a) * .72, p = [P(a - .0045, o), P(a, o + side * .009), P(a + .0045, o)], Q = S(a, o * 1.3); solidRise(Q, p, 0, p, h, 'stone', null); solidRise(Q, p, h, p.map(() => P(a, o)), h + .0035, 'stone', null); }
+    for (const a of [.0025, L - .0025, ...(grand && n > 2 ? [L / 2] : [])]) { if (broken(a, .2)) continue; const Q = S(a, o * 1.25), z = Z(a) + rail + .004, p = quad(a - .003, a + .003, o - .003, o + .003); solidBlock(Q, p, 0, z, 'stone'); if (poi.ruined) continue; if (grand) { solidBlock(Q, quad(a - .0015, a + .0015, o - .0015, o + .0015), z, z + .004, 'glow', null); solidSpire(Q, quad(a - .0024, a + .0024, o - .0024, o + .0024), z + .004, z + .0075, 'dark'); } else solidSpire(Q, p, z, z + .003, 'stone'); }
+  }
+}
+
+// ----- where roads meet rivers out in the country. Each: its middle, and b, the bank-to-bank line around it -----
+const roadSpans = new WeakMap();
+function roadBridges(world) {
+  const T = world.T; let M = roadSpans.get(world.roads); if (M && M.T === T) return M.list; const list = []; M = { T, list }; roadSpans.set(world.roads, M);
+  for (const R of world.roads) if (R.k !== 'sea') {
+    const n = R.x.length - 1; let start = null, last = null, wetAt = null;
+    for (let k = 1; k <= n; k++) {                 // along the same rounded curve that is drawn
+      const e = k === n, ax = k === 1 ? R.x[0] : (R.x[k - 1] + R.x[k]) / 2, ay = k === 1 ? R.y[0] : (R.y[k - 1] + R.y[k]) / 2, ex = e ? R.x[k] : (R.x[k] + R.x[k + 1]) / 2, ey = e ? R.y[k] : (R.y[k] + R.y[k + 1]) / 2, l = dist(ax, ay, R.x[k], R.y[k]) + dist(R.x[k], R.y[k], ex, ey);
+      const at = t => { const u = 1 - t; return [u * u * ax + 2 * u * t * R.x[k] + t * t * ex, u * u * ay + 2 * u * t * R.y[k] + t * t * ey]; };
+      let t = 0; while (t < 1 && l > 1e-9) {       // long steps while the river is far, short ones at the bank
+        const p = at(t), d = T.riverEdge(p[0], p[1]); if (d < 0 && !wetAt) { start = last || p; wetAt = p; } else if (d >= 0 && wetAt) { spanOver(world, list, R, start, p); wetAt = null; } last = p; t += clamp(Math.abs(d) * .7, .004, 1) / l;
+      }
+    }
+  }
+  return list;
+}
+function spanOver(world, list, R, a, b) {
+  const l = dist(a[0], a[1], b[0], b[1]), x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2; if (l < .003 || l > .7 || shoreAt(world.T, x, y) < 0) return;
+  if (world.towns.some(q => dist(x, y, q.x, q.y) < TOWN_KINDS[q.kind].r * 1.3)) return;       // towns build their own
+  const same = list.find(o => dist(o.x, o.y, x, y) < .05); if (same) { if (R.k === 'road') same.k = 'road'; return; }
+  const u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], h = l / 2 + .014; list.push({ id: 'span:' + x.toFixed(3) + ',' + y.toFixed(3), kind: 'span', k: R.k, x, y, l, u, b: [-u[0] * h, -u[1] * h, u[0] * h, u[1] * h] });
+}
+// a crossing encounter happens on the bridge that is there, so it needs no camp of its own; a washed-out one breaks it
+const atBridge = (world, q) => onRiver(q.kind) && roadBridges(world).some(B => dist(B.x, B.y, q.x, q.y) < .3);
+function roadBridgeSolids(world, B) {
+  const ruined = world.doc.pois.some(q => onRiver(q.kind) === 'broken' && dist(B.x, B.y, q.x, q.y) < .3), key = B.k + ruined; if (B.key === key) return B.solids;
+  const out = []; bridgeSolids((x, y, r) => { const S = solidOf(x, y); S.r = r; out.push(S); return S; }, [...B.b, B.k === 'road' ? .027 : .02], { kind: B.k === 'road' ? 'town' : 'village', ruined }); B.key = key; return B.solids = out;
 }
 
 // ----- lone places. Each fills a circle about a tenth of a mile across the middle -----
@@ -197,9 +262,11 @@ function drawSolidsFlat(g, list, cx, cy, s, poi) {
 }
 function drawSitesFlat(g, world, s, ox, oy, span) {
   if (s <= SOLID_SITE) return; const m = .3, theme = world.doc.params.theme;
-  const here = world.doc.pois.filter(q => hasSite(q) && q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m).sort((a, b) => a.y - b.y);
+  const here = world.doc.pois.filter(q => hasSite(q) && !atBridge(world, q) && q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m).sort((a, b) => a.y - b.y);
   for (const q of here) drawSolidsFlat(g, siteSolids(q, theme).slice(), (q.x - ox) * s, (q.y - oy) * s, s, q);
 }
+function drawBridgesFlat(g, world, s, ox, oy, span) { if (s > SOLID_TOWN) for (const B of bridgesIn(world, ox, oy, span)) drawSolidsFlat(g, roadBridgeSolids(world, B).slice(), (B.x - ox) * s, (B.y - oy) * s, s, {}); }
+const bridgesIn = (world, ox, oy, span) => roadBridges(world).filter(B => { const m = B.l / 2 + .1; return B.x > ox - m && B.y > oy - m && B.x < ox + span + m && B.y < oy + span + m; });
 // ----- the tilted map: the same models, standing up off the hills -----
 const tiltedAt = v => { const s = v.s, rad = v.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = v.tiltFocal(); return (x, y, up) => { const [a, b] = v.spin((x - v.x) * s, (y - v.y) * s), d = Math.max(F * .14, F - b * st - up * ct), c = b * ct - up * st; return [v.w / 2 + a * F / d, v.h / 2 + c * F / d]; }; };
 // the towns and places in sight, far to near, each with a way to get its models
@@ -207,14 +274,15 @@ function tiltedPlaces(v) {
   const s = v.s, ts = S0 * 2 ** clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), W = v.world, T = W.T, es = v.elevScale(), theme = W.doc.params.theme, put = tiltedAt(v), all = []; if (ts <= SOLID_SITE) return all;
   const seen = (q, m) => { if (q.secret && v.viewer || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
   if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2)) all.push([q, () => citySolids(getCity(W, q), q, theme)]);
-  for (const q of W.doc.pois) if (hasSite(q) && seen(q, .3 * s)) all.push([q, () => siteSolids(q, theme)]);
+  for (const q of W.doc.pois) if (hasSite(q) && !atBridge(W, q) && seen(q, .3 * s)) all.push([q, () => siteSolids(q, theme)]);
+  if (ts > SOLID_TOWN) for (const B of roadBridges(W)) if (seen(B, .4 * s)) all.push([B, () => roadBridgeSolids(W, B)]);
   return all.sort((a, b) => a[0].y - b[0].y);
 }
 // without a graphics card: the slower way, on the page
 function drawSolidsTilted(v) {
   SUN = sunAt(v.time); const s = v.s, T = v.world.T, rad = v.tilt * Math.PI / 180, es = v.elevScale(), put = tiltedAt(v); v.g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   for (const [q, f] of tiltedPlaces(v)) {
-    const lift = new Map(), show = f().filter(S => { const e = elevAt(T, q.x + S.x, q.y + S.y) * es, p = put(q.x + S.x, q.y + S.y, e), m = ((S.r || .1) * 1.6 + S.h) * s; lift.set(S, e); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m; });
+    const lift = new Map(), show = f().filter(S => { const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)) * es, p = put(q.x + S.x, q.y + S.y, e), m = ((S.r || .1) * 1.6 + S.h) * s; lift.set(S, e); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m; });
     drawSolids(v.g, show, (x, y, z, S) => put(q.x + x, q.y + y, lift.get(S) + z * s), [0, Math.sin(rad), Math.cos(rad)], s, q);
   }
 }
@@ -251,7 +319,7 @@ function solidBuffers(t3, list, q, T) {
   if (P.kept.size > 40) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
   const face = [], line = [], win = [], none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
   for (const S of list) {
-    const e = elevAt(T, q.x + S.x, q.y + S.y), put = (A, p, c, n) => A.push(p[0], p[1], p[2], e, c, n);
+    const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), put = (A, p, c, n) => A.push(p[0], p[1], p[2], e, c, n);
     for (const f of S.faces) {
       const c = base(f.c), nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
       for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], ink, none); put(line, f.p[(i + 1) % f.p.length], ink, none); }

@@ -320,8 +320,21 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   // --- rivers: banks first, water after the sea so mouths stay open
   const minFlow = s < .4 ? 3.2 : s < .9 ? 1.9 : s < 2 ? 1.2 : 0, rivers = T.rivers.filter(R => R.size > minFlow);
   const rw = (R, k) => Math.max(R.w[k] * s, clamp((.35 + R.w[k] * 7) * (.75 + Math.log2(1 + s) * .28), .6, 4));
-  const riverPass = inner => { for (const R of rivers) seg(R, 20 + s * 2.5, (a, b) => { const last = R.x.length - 1; a = Math.max(0, a - 1); b = Math.min(last, b + 1); for (let k = a - a % 4; k < b; k += 4) { const e = k + 4, w = rw(R, Math.min(R.x.length - 1, k + 2)); if (inner) { if (w < 3) continue; g.lineWidth = w - 2.4; g.strokeStyle = INK.river; } else { g.lineWidth = w; g.strokeStyle = INK.ink; } bend(R, k - 1, Math.min(last - 1, e - 1), last); g.stroke(); } }); };
+  // near its mouth a river takes on the color of the sea it is about to join
+  const mouthOf = R => { const n = R.x.length - 1; let k = n; while (k > 0 && shoreAt(T, R.x[k], R.y[k]) < 0) k--; if (k === n || !k) return null; let c = INK.sea; if (wash) { const x = clamp(Math.floor(R.x[k + 1] / WW * wash.sea.width), 0, wash.sea.width - 1), y = clamp(Math.floor(R.y[k + 1] / WH * wash.sea.height), 0, wash.sea.height - 1), id = x + ',' + y, kept = wash.mouths || (wash.mouths = new Map()); c = kept.get(id); if (!c) { const d = wash.sea.getContext('2d').getImageData(x, y, 1, 1).data; kept.set(id, c = '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join('')); } } return { d: R.d[k], c, l: clamp(R.w[k] * 14, 60 / s, 9) }; };
+  const riverPass = (inner, sea) => { for (const R of rivers) { let mouth; seg(R, 20 + s * 2.5, (a, b) => { if (mouth === undefined) mouth = inner && !sea ? mouthOf(R) : null; const last = R.x.length - 1; a = Math.max(0, a - 1); b = Math.min(last, b + 1); for (let k = a - a % 4; k < b; k += 4) {
+    const e = k + 4, w = rw(R, Math.min(R.x.length - 1, k + 2)); if (inner && w < 3) continue; g.lineWidth = inner ? w - 2.4 : w; g.strokeStyle = sea || (inner ? INK.river : INK.ink);
+    if (!mouth || R.d[Math.min(last, e)] < mouth.d - mouth.l) { bend(R, k - 1, Math.min(last - 1, e - 1), last); g.stroke(); continue; }
+    // the color runs along the river, one bend at a time
+    for (let i = Math.max(1, k); i < Math.min(last, e); i++) {
+      const col = d => mixCol(INK.river, mouth.c, smooth(mouth.d - mouth.l, mouth.d, d)), o = i === 1 ? 0 : .5, z = i === last - 1 ? 1 : .5, mid = (A, f) => f === 0 ? A[0] : lerp(A[i - 1], A[i], f), end = A => lerp(A[i], A[i + 1], z);
+      const x0 = X(mid(R.x, o)), y0 = Y(mid(R.y, o)), x1 = X(end(R.x)), y1 = Y(end(R.y)), d0 = mid(R.d, o), d1 = end(R.d);
+      if (Math.hypot(x1 - x0, y1 - y0) < 1) g.strokeStyle = col(d1); else { const G = g.createLinearGradient(x0, y0, x1, y1); for (let f = 0; f <= 8; f++) G.addColorStop(f / 8, col(lerp(d0, d1, f / 8))); g.strokeStyle = G; }
+      bend(R, i, i, last); g.stroke();
+    }
+  } }); } };
   if (anyL) riverPass(false);
+  let seaShape = null;
 
   // --- sea, ripples, coast
   if (anyW) {
@@ -332,7 +345,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
       for (let q = n + 1; q < n * n - n - 1; q++) if (D[q] > 0) D[q] = Math.min(D[q], Math.max(0, D[q - 1]) + Q, Math.max(0, D[q - n]) + Q, Math.max(0, D[q - n - 1]) + Q * 1.41, Math.max(0, D[q - n + 1]) + Q * 1.41);
       for (let q = n * n - n - 2; q > n; q--) if (D[q] > 0) D[q] = Math.min(D[q], Math.max(0, D[q + 1]) + Q, Math.max(0, D[q + n]) + Q, Math.max(0, D[q + n + 1]) + Q * 1.41, Math.max(0, D[q + n - 1]) + Q * 1.41);
       g.strokeStyle = INK.ink; [[6, .5, .9], [11.5, .3, .8], [18, .16, .8]].forEach(q => { g.globalAlpha = q[1]; g.lineWidth = q[2]; g.stroke(linesOf(D, q[0])); }); g.globalAlpha = 1;
-      g.lineWidth = s < 1 ? 1.5 : 2; g.stroke(linesOf(F, 0));
+      g.lineWidth = s < 1 ? 1.5 : 2; g.stroke(linesOf(F, 0)); seaShape = sea;
     }
     // a few ships, serpents and wave marks at sea
     const gp = 92, px = gp / s;
@@ -342,8 +355,13 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
       const open = T.water[cellAt(x, y)] === 1, k = open && h < .035 && s < 60 ? 'ship' : open && h < .055 && s < 12 ? 'serpent' : open && h < .065 && s < 12 ? 'whirl' : 'wave'; g.globalAlpha = k === 'wave' ? .45 : .9; stamp(g, glyph(k, i & 3, k === 'wave' ? 15 : 30, dpr), X(x), Y(y)); g.globalAlpha = 1;
     }
   }
-  if (!anyL) { drawRoads(true); if (!mode3d) drawSitesFlat(g, world, s, ox, oy, span); return c; }
+  if (!anyL) { drawRoads(true); if (!mode3d) { drawBridgesFlat(g, world, s, ox, oy, span); drawSitesFlat(g, world, s, ox, oy, span); } return c; }
   riverPass(true);
+  // past the shore it is all sea: the same water as around it, over the ripples and the coast line
+  if (seaShape && rivers.some(R => R.box[0] < ox + span + 1 && R.box[2] > ox - 1 && R.box[1] < oy + span + 1 && R.box[3] > oy - 1)) {
+    let water = INK.sea; if (wash) { water = g.createPattern(wash.sea, 'no-repeat'); water.setTransform(new DOMMatrix([WW * s / wash.sea.width, 0, 0, WH * s / wash.sea.height, X(0), Y(0)])); }
+    g.save(); g.clip(seaShape); riverPass(true, water); g.restore();
+  }
 
   // --- trees, hills, mountains: jittered grid, drawn back to front
   const list = [], fights = world.fights.size > 0, theme = world.doc.params.theme, old = world.doc.params.age > 62, tseed = T.seed ^ (z * 7919);
@@ -415,8 +433,10 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   // --- borders, roads, towns
   hatchFronts(world, g, s, ox, oy, span, X, Y); if (s < 120) drawBorders(world, g, s, X, Y, seg, curve);
   drawRoads(false);
+  // under a modelled bridge there is water, not road
+  if (s > SOLID_TOWN) for (const B of bridgesIn(world, ox, oy, span)) { const h = B.l / 2 + 1 / s, w = .034, c = [[-h, -w], [h, -w], [h, w], [-h, w]].map(q => [X(B.x + B.u[0] * q[0] - B.u[1] * q[1]), Y(B.y + B.u[1] * q[0] + B.u[0] * q[1])]); g.save(); g.beginPath(); c.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.clip(); riverPass(true); g.restore(); }
   for (const q of towns) if (TOWN_KINDS[q.kind].r * s > 16) drawCity(g, world, q, X(q.x), Y(q.y), s, dpr, mode3d);
-  if (!mode3d) drawSitesFlat(g, world, s, ox, oy, span);
+  if (!mode3d) { drawBridgesFlat(g, world, s, ox, oy, span); drawSitesFlat(g, world, s, ox, oy, span); }
   return c;
 
   function drawRoads(seaOnly) {
@@ -456,7 +476,7 @@ function drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   const ways = C.walled ? C.approach : C.approach.concat(C.mains.map(m => ({ pts: m, k: 'trail' })));
   for (const pass of [0, 1]) for (const a of ways) { g.lineCap = pass ? 'round' : 'butt'; const w = Math.max(a.k === 'road' ? 4.6 : 3.2, (a.k === 'road' ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; g.beginPath(); a.pts.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); }
   g.strokeStyle = INK.ink;
-  for (const b of C.bridges) { const w = Math.max(3, (b[4] || .024) * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
+  if (s <= SOLID_TOWN) for (const b of C.bridges) { const w = Math.max(3, (b[4] || .024) * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
   g.strokeStyle = INK.ink; g.lineCap = 'round';
   // piers and moored ships
   if (s > 60) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
