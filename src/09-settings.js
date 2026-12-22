@@ -1,0 +1,104 @@
+// ---------- settings: one window that turns features on and off ----------
+// Turning something off only hides it. Nothing is taken out of the world, so turning it on again brings everything back.
+// The choice is kept in this browser for every world, and goes along in share files and to the players' screen
+const FEATURES = [
+  ['The map', [
+    ['towns', 'Towns and cities', 'Their markers and names'],
+    ['places', 'Dungeons and landmarks', 'Their markers and names'],
+    ['labels', 'Place names', 'Seas, mountains, rivers and lands'],
+    ['clocks', 'Play-length clocks', 'How long a dungeon takes to play'],
+    ['lighthouses', 'Lighthouses', 'And their keepers'],
+    ['roadside', 'Road encounters', 'Ambushes, tolls, caravans and bridges'],
+    ['ferries', 'Boats and crossings', 'Sea lanes, and boats for hire']
+  ]],
+  ['How it looks', [
+    ['view3d', '3D view', 'Tilting and turning the map'],
+    ['models', '3D buildings and trees', 'Off draws flat shapes, which is quicker'],
+    ['shadows', 'Shadows', 'Under buildings and trees'],
+    ['time', 'Time of day', 'Off keeps it at noon'],
+    ['seasons', 'Seasons', 'Off keeps it summer']
+  ]],
+  ['Factions and realms', [
+    ['factions', 'Factions', 'Borders, war fronts and the faction editor'],
+    ['realms', 'Faction names', 'Written across their land', 'factions'],
+    ['tint', 'Faction colors', 'Washed over their land', 'factions'],
+    ['worlds', 'Other realms and doorways', 'Off returns you to the main world']
+  ]],
+  ['In town', [
+    ['signs', 'Names on the streets', 'Shops, big buildings and homes'],
+    ['shopping', 'Shopping', 'What each shop sells, and for how much'],
+    ['markets', 'Market merchants', 'The stalls in market halls and ports', 'shopping'],
+    ['guilds', 'Guilds', 'The guild list, and what links their halls'],
+    ['jobs', 'Job boards', 'Jobs, and their marks on the map', 'guilds']
+  ]],
+  ['Encounters', [
+    ['maps', 'Encounter maps', 'Going into dungeons and buildings'],
+    ['heroes', 'Adventurers', 'The party list and their markers', 'maps'],
+    ['foes', 'Enemy markers', 'Enemies you can move and damage', 'maps'],
+    ['folk', 'Townsfolk markers', 'Shopkeepers, guests and regulars', 'maps'],
+    ['initiative', 'Initiative', 'The turn order', 'maps'],
+    ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],
+    ['stats', 'Stat blocks', 'For monsters and guards', 'maps'],
+    ['traps', 'Traps', 'On the map and in the notes', 'maps'],
+    ['treasure', 'Treasure', 'Chests, and what they hold', 'maps'],
+    ['weather', 'Weather', 'Rain, snow, wind and sand', 'maps'],
+    ['light', 'Lighting', 'Darkness between the torches', 'maps'],
+    ['anim', 'Animation', 'Moving water, grass and flames', 'maps'],
+    ['grid', 'Grid', 'Squares, and names such as G6', 'maps']
+  ]],
+  ['Storyteller tools', [
+    ['menu', 'Right-click menu', 'On the world map'],
+    ['notes', 'Notes on the map', 'The ones only you see'],
+    ['measure', 'Measuring journeys', 'Distance and travel time'],
+    ['hooks', 'Plot hooks and rumors', 'Story ideas in the details panels'],
+    ['adding', 'Adding places', 'The Add place button'],
+    ['paint', 'Painting terrain', 'Under Shape world'],
+    ['search', 'Search', 'The Find a place box'],
+    ['present', 'Players\' screen', 'The second window for players']
+  ]]
+];
+const FEATURE = new Map(FEATURES.flatMap(g => g[1]).map(f => [f[0], f])), LAYERS = ['towns', 'places', 'labels', 'realms', 'tint'], OFF_KEY = 'realmwright.settings';
+let OFF = new Set();
+// is this feature on? One that belongs to another needs that one too
+const feat = id => !OFF.has(id) && (!FEATURE.get(id)[3] || feat(FEATURE.get(id)[3]));
+const knownOff = l => new Set((Array.isArray(l) ? l : []).filter(id => FEATURE.has(id)));
+function readOff() { try { return knownOff(JSON.parse(localStorage.getItem(OFF_KEY))); } catch { return new Set(); } }
+function keepOff() { if (MODE !== 'app') return; try { OFF.size ? localStorage.setItem(OFF_KEY, JSON.stringify([...OFF])) : localStorage.removeItem(OFF_KEY); } catch { /* storage blocked: it still holds until the page closes */ } }
+// kinds of place that can be switched off
+const goneKind = k => k === 'lighthouse' && !feat('lighthouses') || isRoad(k) && !feat('roadside'), gone = q => goneKind(q.kind) || !!q.gate && !feat('worlds');
+
+// the parts that hold still: anything marked data-feat is hidden while its feature is off
+function wearFeatures() {
+  let e = document.getElementById('feat-css'); if (!e) { e = document.createElement('style'); e.id = 'feat-css'; document.head.append(e); }
+  e.textContent = [...FEATURE.keys()].filter(id => !feat(id)).map(id => `[data-feat~="${id}"]{display:none!important}`).join('');
+  [SOLID_TOWN, SOLID_SITE] = feat('models') ? [150, 60] : [Infinity, Infinity];
+  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers input').forEach(i => i.checked = map.show[i.dataset.layer]);
+}
+// switch to another set of features, and bring everything on screen into line
+function setFeatures(next) {
+  const was = new Set([...FEATURE.keys()].filter(feat)); OFF = next; keepOff();
+  const turned = [...FEATURE.keys()].filter(id => feat(id) !== was.has(id)); if (!turned.length) return; const hit = (...l) => l.some(id => turned.includes(id));
+  wearFeatures(); map.dirty = true; if (pres && !pres.closed && pres.realmwright) { pres.realmwright.setFeatures([...OFF]); presView.last = ''; }
+  if (turned.every(id => LAYERS.includes(id))) return;
+  if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
+  if (!feat('measure') && map.trip) endPick(); if (!feat('factions') && facs) closeFactions(); if (!feat('paint') && terr) closeTerrain();
+  if (hit('time')) showTime(root.time); if (hit('seasons')) showSeason(root.season);
+  if (hit('models', 'shadows', 'factions', 'ferries', 'lighthouses', 'roadside', 'worlds')) map.invalidate(true);
+  if (hit('worlds')) { if (!feat('worlds') && hereId()) goRealm(''); drawRealms(); }
+  if (!$('#info').hidden) { const q = world.byId.get(map.sel); if (q ? gone(q) : !feat('guilds')) closeInfo(); else if (q) openPoi(q, true); }
+  for (const k of ['grid', 'anim', 'light']) if (dun && hit(k)) dun[k] = true;
+  if ($('#dun').hidden) return; if (!feat('maps')) return closeDungeon();
+  const o = dun; openDungeon(o.poi, o.level, o.level); Object.assign(dun, { x: o.x, y: o.y, s: o.s, init: o.init, focus: o.focus }); initPanel(true); dunDraw();
+}
+const setFeature = (id, on) => { const n = new Set(OFF); on ? n.delete(id) : n.add(id); setFeatures(n); };
+
+function openSettings() {
+  const d = $('#dlg');
+  d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><p>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
+  <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div></div>
+  <div class="end"><button type="button" class="btn" data-all>Turn everything on</button><button class="btn solid">Done</button></div></form>`;
+  const sync = () => { $$('input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
+  $('form', d).onchange = e => { setFeature(e.target.value, e.target.checked); sync(); };
+  $('[data-all]', d).onclick = () => { setFeatures(new Set()); sync(); $('.end .solid', d).focus(); };
+  sync(); d.showModal();
+}

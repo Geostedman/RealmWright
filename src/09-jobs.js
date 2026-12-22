@@ -59,7 +59,7 @@ function boardOf(p, gid) {
     const [kind, line, found] = JOB_NEW[key], who = person(theme, r2, p), [title, say] = line.replace(/\{n\}/g, who.name).replace(/\{h\}/g, p.name).split(/: (.*)/s);
     out.push({ id: [gid, p.id, round, 'n' + n].join('/'), guild: gid, town: p.id, title, say, pay: `${Math.round((2 + lv) * r2.int(3, 6))  * 5} ${coin}${r2.chance(.35) ? ' ' + r2.pick(JOB_EXTRA) : ''}`, catch: r2.pick(JOB_CATCH), at: null, make: { kind }, ...(found ? { add: jobAdd('who ' + found, who) } : {}), state: 'open' });
   }
-  const had = new Set(mine.map(j => j.id)), busyAt = new Set(mine.filter(j => j.state === 'taken').map(j => j.at + (j.ref || ''))); return [...open, ...out.filter(j => !had.has(j.id) && (!j.at || !busyAt.has(j.at + (j.ref || ''))))];
+  const had = new Set(mine.map(j => j.id)), busyAt = new Set(mine.filter(j => j.state === 'taken').map(j => j.at + (j.ref || ''))); return [...open, ...out.filter(j => !had.has(j.id) && !(j.at ? gone(world.byId.get(j.at)) : j.make && goneKind(j.make.kind)) && (!j.at || !busyAt.has(j.at + (j.ref || ''))))];
 }
 function jobWhere(j, from) {
   const q = jobPlace(j); if (!q) return ''; if (j.ref) return `In ${q.name}`; if (!from || from === q) return q.name; const d = Math.max(1, Math.round(dist(q.x, q.y, from.x, from.y))), n = PLACE_KINDS[q.kind] ? placeClocks(world.doc, q) : 0;
@@ -71,6 +71,7 @@ function jobHtml(j, from, full, plain = PLAYER) {   // plain: as players see it
 }
 // each list redraws itself in place. key: 'hall|guild|town' or 'seen|guild|town' (the same as players see it), 'guild|guild', 'here|place' or 'log'
 function jobsBox(key) {
+  if (!feat('jobs')) return '';
   const [what, a, b] = key.split('|'); let html = '';
   if (what === 'hall' || what === 'seen') {
     const plain = PLAYER || what === 'seen';
@@ -107,8 +108,8 @@ function editJob(j) {
 }
 // an exclamation mark on the map wherever the party has work to do
 function drawJobMarks(v, g) {
-  const seen = new Set(); for (const j of takenJobs()) {
-    const q = jobPlace(j); if (!q || q.secret && v.viewer || seen.has(q.id + (j.ref || ''))) continue; seen.add(q.id + (j.ref || '')); let x = q.x, y = q.y, up = isTown(q.kind) ? 20 : 30;
+  if (!feat('jobs')) return; const seen = new Set(); for (const j of takenJobs()) {
+    const q = jobPlace(j); if (!q || gone(q) || q.secret && v.viewer || seen.has(q.id + (j.ref || ''))) continue; seen.add(q.id + (j.ref || '')); let x = q.x, y = q.y, up = isTown(q.kind) ? 20 : 30;
     if (j.ref && v.s > 200) { const s = siteOf(v.world, q, j.ref); if (s) { x = s.x; y = s.y; } } const p = v.toScreen(x, y), X = p[0] + 15, Y = p[1] - up; if (X < -20 || Y < -20 || X > v.w + 20 || Y > v.h + 20) continue;
     g.save(); g.beginPath(); g.arc(X, Y, 10, 0, 7); g.fillStyle = '#f2b632'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#1d1a16'; g.stroke(); g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(X, Y - 5); g.lineTo(X, Y + 1); g.moveTo(X, Y + 5.2); g.lineTo(X, Y + 5.3); g.stroke(); g.restore();
   }
@@ -124,7 +125,7 @@ function guildInside(site) {
   if (!site.inside || site.of.ruined || PLAYER && !world.byId.get(site.of.id)) return null; const C = getCity(world, site.of), k = C.marks.find(q => q.id === site.ref) || C.shops.find(q => q.id === site.ref); return k && k.guild && guildById(k.guild) ? k.guild : null;
 }
 function hallBoard(site, D) {
-  const guild = D.level ? null : guildInside(site); if (!guild) return null; const it = D.items.find(i => i.t === 'board'), o = D.rooms[0];
+  const guild = D.level || !feat('jobs') ? null : guildInside(site); if (!guild) return null; const it = D.items.find(i => i.t === 'board'), o = D.rooms[0];
   return { guild, town: site.of.id, x: it ? it.x + .5 : o.cx, y: it ? it.y + .5 : o.cy - 1 };
 }
 const onBoard = (gx, gy) => dun.board && dist(gx, gy, dun.board.x, dun.board.y) < .85;

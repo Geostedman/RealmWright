@@ -22,7 +22,7 @@ function drawDaylight(v, g) {
   if (n > .02) {
     const lamp = (x, y, r, rgb, a) => { const p = v.toScreen(x, y); if (p[0] > -r && p[1] > -r && p[0] < v.w + r && p[1] < v.h + r) lamps.push([p[0], p[1], r, rgb, a * n]); };
     for (const t of v.world.doc.pois) {
-      if (t.ruined || t.secret && v.viewer) continue; const T = TOWN_KINDS[t.kind];
+      if (t.ruined || gone(t) || t.secret && v.viewer) continue; const T = TOWN_KINDS[t.kind];
       if (T) {
         const R = T.r * s; lamp(t.x, t.y, Math.max([26, 20, 14, 9][T.rank], R * 1.5), '255,190,104', R > 120 ? .5 : .8);
         if (s > 300 && dist(t.x, t.y, v.x, v.y) * s < Math.max(v.w, v.h) + R * 1.5) { const C = getCity(v.world, t); for (const k of C.shops) lamp(t.x + k.at[0], t.y + k.at[1], .055 * s, '255,196,110', .75); for (const k of C.marks) lamp(t.x + k.m[0], t.y + k.m[1], .1 * s, '255,196,110', .6); }
@@ -44,11 +44,11 @@ function drawDaylight(v, g) {
 }
 
 // ----- the slider: drag the sun along the day -----
-const dayHtml = () => `<div id="day" role="group" aria-label="Time of day"><div class="sky" style="background:linear-gradient(90deg,${SKY.map(k => `${k[2]} ${(k[0] / 24 * 100).toFixed(1)}%`).join(',')})"></div><div class="orb" aria-hidden="true"><svg class="sun" viewBox="0 0 40 40" width="36" height="36" stroke-linecap="round"><g stroke-width="5.500" class="edge"><circle cx="20" cy="20" r="8"/>${rays()}</g><g stroke-width="2.600" class="fill"><circle cx="20" cy="20" r="8"/>${rays()}</g></svg><svg class="moon" viewBox="0 0 40 40" width="36" height="36" stroke-linejoin="round"><path d="M25 8a13 13 0 1 0 7 17A11 11 0 0 1 25 8z"/></svg></div><output></output><input type="range" min="0" max="24" step="0.25" value="12" aria-label="Time of day" title="Drag the sun to change the time of day. Double-click for noon."></div>`;
+const dayHtml = () => `<div id="day" data-feat="time" role="group" aria-label="Time of day"><div class="sky" style="background:linear-gradient(90deg,${SKY.map(k => `${k[2]} ${(k[0] / 24 * 100).toFixed(1)}%`).join(',')})"></div><div class="orb" aria-hidden="true"><svg class="sun" viewBox="0 0 40 40" width="36" height="36" stroke-linecap="round"><g stroke-width="5.500" class="edge"><circle cx="20" cy="20" r="8"/>${rays()}</g><g stroke-width="2.600" class="fill"><circle cx="20" cy="20" r="8"/>${rays()}</g></svg><svg class="moon" viewBox="0 0 40 40" width="36" height="36" stroke-linejoin="round"><path d="M25 8a13 13 0 1 0 7 17A11 11 0 0 1 25 8z"/></svg></div><output></output><input type="range" min="0" max="24" step="0.25" value="12" aria-label="Time of day" title="Drag the sun to change the time of day. Double-click for noon."></div>`;
 function rays() { return Array.from({ length: 8 }, (_, i) => { const a = i * .7854, c = Math.cos(a), s = Math.sin(a); return `<path d="M${(20 + c * 12.5).toFixed(1)} ${(20 + s * 12.5).toFixed(1)}L${(20 + c * 17).toFixed(1)} ${(20 + s * 17).toFixed(1)}"/>`; }).join(''); }
 // show an hour on the map and the slider, without saving it
 function showTime(h) {
-  h = Number.isFinite(h) ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.timeT = performance.now(); map.dirty = true; }
+  h = Number.isFinite(h) && feat('time') ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.timeT = performance.now(); map.dirty = true; }
   const b = $('#day'); if (!b) return; const i = $('input', b), t = `${clockText(h)}, ${partOfDay(h)}`; i.value = h; i.setAttribute('aria-valuetext', t);
   b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h);
 }

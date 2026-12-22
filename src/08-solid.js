@@ -18,9 +18,9 @@ function sunAt(h) {
 }
 let SUN = sunAt(12);                             // the light the flat map is being drawn in
 const litBy = (n, L) => clamp(.58 + .42 * (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]), .3, 1);
-const shadowInk = () => (INK.dark ? .3 : INK.ground ? .27 : .15);
+const shadowInk = () => !feat('shadows') ? 0 : (INK.dark ? .3 : INK.ground ? .27 : .15);
 const SOLID_LEAN = .62;                          // how far up the page a mile of height goes on the flat map
-const SOLID_TOWN = 150, SOLID_SITE = 60;         // tile scale at which models take over from flat shapes
+let SOLID_TOWN = 150, SOLID_SITE = 60;           // tile scale at which models take over from flat shapes
 
 const solidOf = (x, y) => ({ x, y, sort: y, faces: [], base: null, h: 0 });
 let TINY = false;                                // while set, new faces are details too small to draw from far off
@@ -204,13 +204,13 @@ function spanOver(world, list, R, a, b) {
 // a crossing encounter happens on the bridge that is there, so it needs no camp of its own; a washed-out one breaks it
 const atBridge = (world, q) => onRiver(q.kind) && roadBridges(world).some(B => dist(B.x, B.y, q.x, q.y) < .3);
 function roadBridgeSolids(world, B) {
-  const ruined = world.doc.pois.some(q => onRiver(q.kind) === 'broken' && dist(B.x, B.y, q.x, q.y) < .3), key = B.k + ruined; if (B.key === key) return B.solids;
+  const ruined = world.doc.pois.some(q => onRiver(q.kind) === 'broken' && !gone(q) && dist(B.x, B.y, q.x, q.y) < .3), key = B.k + ruined; if (B.key === key) return B.solids;
   const out = []; bridgeSolids((x, y, r) => { const S = solidOf(x, y); S.r = r; out.push(S); return S; }, [...B.b, B.k === 'road' ? .027 : .02], { kind: B.k === 'road' ? 'town' : 'village', ruined }); B.key = key; return B.solids = out;
 }
 
 // ----- lone places. Each fills a circle about a tenth of a mile across the middle -----
 const SITE_R = .11, siteCache = new Map();
-const hasSite = q => !isTown(q.kind);
+const hasSite = q => !isTown(q.kind) && !gone(q);
 function siteSolids(q, theme) {
   const key = [q.kind, q.seed, theme, q.ruined ? 1 : 0].join(); let out = siteCache.get(key); if (out) return out; out = [];
   const r = makeRng('site:' + q.seed), fx = r.chance(.5) ? 1 : -1, add = (x, y) => { const S = solidOf(x, y); out.push(S); return S; };

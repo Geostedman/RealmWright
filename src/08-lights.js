@@ -39,7 +39,7 @@ function keeperOf(world, poi) {
 // up to three jobs at real places nearby, nearest first, with a mix of kinds. They change if the places on the map do
 function keeperQuests(world, poi) {
   const coin = THEMES[world.doc.params.theme].coin, lv = (world.doc.party || { level: 3 }).level;
-  return world.doc.pois.filter(q => q !== poi && !q.secret && !isTown(q.kind) && q.kind !== 'lighthouse').map(q => ({ q, d: dist(q.x, q.y, poi.x, poi.y) })).filter(o => o.d < 220).sort((a, b) => a.d - b.d).map((o, i, l) => ({ ...o, again: l.findIndex(k => k.q.kind === o.q.kind) !== i })).sort((a, b) => a.again - b.again || a.d - b.d).slice(0, 3).map(({ q, d }) => {
+  return world.doc.pois.filter(q => q !== poi && !gone(q) && !q.secret && !isTown(q.kind) && q.kind !== 'lighthouse').map(q => ({ q, d: dist(q.x, q.y, poi.x, poi.y) })).filter(o => o.d < 220).sort((a, b) => a.d - b.d).map((o, i, l) => ({ ...o, again: l.findIndex(k => k.q.kind === o.q.kind) !== i })).sort((a, b) => a.again - b.again || a.d - b.d).slice(0, 3).map(({ q, d }) => {
     const r = makeRng(q.seed + poi.seed), line = QUEST_LINES[isRoad(q.kind) ? 'road' : q.kind] || QUEST_LINES.custom;
     return { id: q.id, name: q.name, say: line.replace('{p}', () => q.name), where: `About ${Math.max(1, Math.round(d))} mile${Math.round(d) > 1 ? 's' : ''} ${compass(q.x - poi.x, q.y - poi.y)}`, pay: r.pick([`${(2 + lv) * r.int(2, 6) * 5} ${coin}`, `${(2 + lv) * r.int(2, 5) * 5} ${coin} and a warm bed`, 'a spyglass that sees through fog', 'a lantern that never blows out', 'a favour from every captain on this coast']) };
   });

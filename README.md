@@ -33,6 +33,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Doorways**: right-click the map to open a matching portal in two realms, then click it to step through
 - **Map colors**, the palette button at the bottom right, switches between line art and full color palettes such as Storybook, Grim moor and Arcane night. Shared copies open in the colors you chose
 - **Add place**: put new towns, dungeons or landmarks on the map at any time
+- **Settings**, the gear at the top right, turns features on or off one by one: 3D, shadows, seasons, factions, guilds, shopping, fog of war, initiative and more. Things are only hidden, never deleted. The settings apply to all your worlds, the players' screen and the files you share
 - **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser
 - **Share**: writes one `.html` file with the world inside
   - *For players*: view only. Notes, secrets and hidden places are removed from the file
@@ -58,6 +59,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `04-races.js`, `09-factions.js` | peoples, and faction land and relations |
 | `06-harbor.js` | harbor offices, trading ports, shipyards, sea routes and boats for hire or sale |
 | `09-guilds.js`, `09-jobs.js` | guilds with halls in several towns, and their job boards |
+| `09-settings.js` | The settings window and its on/off switches |
 | `09-shops.js` | what every kind of shop sells, and talking to the shopkeeper |
 | `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |

@@ -17,7 +17,7 @@ const paintColor = t => { const G = INK.ground; if (t === 'water' || t === 'rive
 
 // ----- the panel. `terr` is null unless it is open -----
 let terr = null;
-const terrainHtml = () => `<button class="btn wide" data-ter="open">${svg('edit', 18)}Paint terrain</button>`;
+const terrainHtml = () => `<button class="btn wide" data-feat="paint" data-ter="open">${svg('edit', 18)}Paint terrain</button>`;
 function openTerrain() { closeFactions(true); terr = { tool: 'move', size: terr ? terr.size : 60 }; clearTimeout(setParam.t); pend = null; closeInfo(); endPick(); drawForge(); toggleForge(true); $('#forge .scroll').scrollTop = 0; setPaint('move'); }
 function closeTerrain(quiet) { if (!terr) return; terr = null; map.brush = null; document.body.classList.remove('drawing'); map.c.style.cursor = ''; map.dirty = true; if (!quiet) drawForge(); }
 function drawTerrain() {

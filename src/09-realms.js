@@ -40,12 +40,13 @@ function goRealm(id, at) {
   busy(() => { world = finishWorld({ doc, T: world.T }); setInk(doc.ink || 'white'); show(true); const p = at && world.byId.get(at); if (p) openPoi(p, true); }, `Crossing into ${doc.title}`);
 }
 function drawRealms() {
-  const e = $('#realms'), l = allDocs(); e.hidden = l.length < 2; document.body.classList.toggle('has-realms', l.length > 1); if (e.hidden) return;
+  const e = $('#realms'), l = allDocs(); e.hidden = l.length < 2 || !feat('worlds'); document.body.classList.toggle('has-realms', !e.hidden); if (e.hidden) return;
   e.innerHTML = l.map(d => `<button aria-pressed="${d === world.doc}" data-realm="${d.realm || ''}">${d.secret && !PLAYER ? svg('hide', 15) : ''}<span>${esc(d.title)}</span></button>`).join('');
   e.onclick = ev => { const b = ev.target.closest('button'); if (b && b.dataset.realm !== hereId()) goRealm(b.dataset.realm); };
 }
 // in the details panel: the way through a doorway, and this place's counterparts
 function crossHtml(poi) {
+  if (!feat('worlds')) return '';
   const g = poi.gate, there = g && otherDocs().find(d => (d.realm || '') === g.to), out = there && there.pois.some(p => p.id === g.id) ? `<button class="btn solid wide" data-cross="${g.to}" data-at="${g.id}">${svg('portal', 18)}Step through to ${esc(there.title)}</button>` : '';
   const twins = poi.gate || poi.user && world.doc.realm ? [] : otherDocs().map(d => [d, d.pois.find(p => p.id === poi.id && !(d.realm && p.user))]).filter(q => q[1]);
   return out + (twins.length ? `<h3>In other realms</h3><div class="acts">${twins.map(([d, p]) => `<button class="btn small" data-cross="${d.realm || ''}" data-at="${p.id}">${svg('portal', 15)}${esc(p.name)}, ${esc(d.title)}</button>`).join('')}</div>` : '');
@@ -64,7 +65,7 @@ function addRealm(then) {
   });
   const pick = () => { const k = $('[name=theme]', d).value; $('[data-what]', d).textContent = kinds.find(q => q[0] === k)[2] + '.'; $('[name=title]', d).value = nameFor(k); }; $('[name=theme]', d).onchange = pick; pick();
 }
-const realmListHtml = () => `<h3>Other realms</h3><p class="note">A Shadowfell, a Feywild or any other mirror of this world, on the same land.</p>${realmsOf(root).map(d => `<button class="btn wide" data-realm="${d.realm}">${svg('portal', 18)}Go to ${esc(d.title)}</button>`).join('')}<button class="btn wide" data-realm-do="add">${svg('plus', 18)}Add a realm</button>`;
+const realmListHtml = () => `<div data-feat="worlds"><h3>Other realms</h3><p class="note">A Shadowfell, a Feywild or any other mirror of this world, on the same land.</p>${realmsOf(root).map(d => `<button class="btn wide" data-realm="${d.realm}">${svg('portal', 18)}Go to ${esc(d.title)}</button>`).join('')}<button class="btn wide" data-realm-do="add">${svg('plus', 18)}Add a realm</button></div>`;
 function drawRealmPanel() {
   const d = world.doc, t = THEMES[d.params.theme];
   $('#forge').innerHTML = `<div class="head"><h2>${esc(d.title)}</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll"><p>${esc((REALM_KINDS[t.id] || {}).what || t.tag)}.</p><p class="note">This is a mirror of ${esc(root.title)}. To change the shape of the land, go back there.</p>

@@ -437,7 +437,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   if (trees && trees.length) { if (mode3d) c.grove = keepGrove(z + '/' + tx + '/' + ty, trees, ox, oy, s); else groveFlat(g, trees, X, Y, dpr); }
 
   // --- borders, roads, towns
-  hatchFronts(world, g, s, ox, oy, span, X, Y); if (s < 120) drawBorders(world, g, s, X, Y, seg, curve);
+  if (feat('factions')) hatchFronts(world, g, s, ox, oy, span, X, Y); if (s < 120 && feat('factions')) drawBorders(world, g, s, X, Y, seg, curve);
   drawRoads(false);
   // under a modelled bridge there is water, not road
   if (s > SOLID_TOWN) for (const B of bridgesIn(world, ox, oy, span)) { const h = B.l / 2 + 1 / s, w = .034, c = [[-h, -w], [h, -w], [h, w], [-h, w]].map(q => [X(B.x + B.u[0] * q[0] - B.u[1] * q[1]), Y(B.y + B.u[1] * q[0] + B.u[0] * q[1])]); g.save(); g.beginPath(); c.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.clip(); riverPass(true); g.restore(); }
@@ -448,7 +448,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   function drawRoads(seaOnly) {
     if (s < .34) return;
     for (const pass of s > 14 ? [0, 1] : [0]) for (const R of roads) {
-      const sea = R.k === 'sea'; if ((seaOnly && !sea) || (R.k === 'trail' && s < .75)) continue; if (sea && pass) continue;
+      const sea = R.k === 'sea'; if (sea && !feat('ferries')) continue; if ((seaOnly && !sea) || (R.k === 'trail' && s < .75)) continue; if (sea && pass) continue;
       seg(R, 30 + (s > 14 ? s * 2 : 0), (a0, b0) => {
         a0 = Math.max(0, a0 - 2); b0 = Math.min(R.x.length - 1, b0 + 2);   // start well outside, so the curve is the same in every tile
         // leave the last stretch into a town to the town itself
@@ -1007,7 +1007,7 @@ class MapView {
   tiltFocal() { return Math.max(this.w, this.h) * 1.15; }
   elevScale() { return clamp(26 * Math.pow(this.s, .35), 18, 96); }
   setTilt(deg, animate) {
-    const t = clamp(deg, 0, TILT_MAX);
+    const t = feat('view3d') ? clamp(deg, 0, TILT_MAX) : 0;
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) { this.tiltTo = t; }
     else { this.tilt = t; this.tiltTo = null; }
     if (!t && this.turn) this.setTurn(0, animate);   // the flat map always has north at the top
@@ -1147,7 +1147,7 @@ class MapView {
   overlay(g, skipSurface) {
     const W = this.world, s = this.s, boxes = [], hits = []; const free = b => { for (const q of boxes) if (b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) return false; return true; };
     const onScreen = (p, m) => p[0] > -m && p[1] > -m && p[0] < this.w + m && p[1] < this.h + m; const jobs = [];
-    const hidden = q => (isTown(q.kind) ? !this.show.towns : !this.show.places);
+    const hidden = q => gone(q) || (isTown(q.kind) ? !this.show.towns : !this.show.places);
     // the edge of the paper
     if (!skipSurface) {
       const a = this.toScreen(0, 0), b = this.toScreen(WW, WH), c = v => clamp(v, -20, 1e4); if (a[0] > 0 || a[1] > 0 || b[0] < this.w || b[1] < this.h) {
@@ -1166,14 +1166,14 @@ class MapView {
       if (T && T.r * s > 42) { // the town itself is drawn: only its name floats above it
         const R = T.r * s, fs = clamp(13 + R * .03, 15, 30), y = p[1] - R * 1.12 - fs * .8, w = this.measure(g, q.name, fs, 700) + 8; if (R > this.h * 1.1) continue; const b = [p[0] - w / 2, y - fs * .7, p[0] + w / 2, y + fs * .7]; boxes.push(b); hits.push({ b, poi: q }); jobs.push(() => { this.text(g, q.name, p[0], y, { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); continue;
       }
-      if (!T && s > 230) {
+      if (!T && s > 230 && feat('models')) {
         const fs = 14, y = p[1] + SITE_R * s * (this.tilt > .01 ? .75 : .9) + fs, w = this.measure(g, q.name, fs, 700) + 8, b = [p[0] - w / 2, y - fs * .7, p[0] + w / 2, y + fs * .7]; boxes.push(b);
         hits.push({ b: [p[0] - SITE_R * s, p[1] - .13 * s, p[0] + SITE_R * s, y - fs * .7], poi: q }, { b, poi: q }); jobs.push(() => { this.text(g, q.name + (q.secret ? ' (secret)' : ''), p[0], y, { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); continue;
       }
       const sz = T ? [30, 25, 21, 16][T.rank] : 21, fs = T ? [17, 15, 13.5, 12.5][T.rank] : 12.5, top = T ? sz * .72 : sz * 1.4, ib = [p[0] - sz / 2 - 1, p[1] - top, p[0] + sz / 2 + 1, p[1] + (T ? sz * .35 : 1)];
       if (!hot && !free(ib)) continue; const ly = T ? p[1] + sz * .3 + fs * .62 : p[1] + fs * .75, w = this.measure(g, q.name, fs, T && T.rank < 2 ? 700 : 600), lb = [p[0] - w / 2 - 3, ly - fs * .6, p[0] + w / 2 + 3, ly + fs * .6], wantName = hot || s > (T ? minS[q.kind] : 2.2); const nm = wantName && (hot || free(lb)); boxes.push(ib); if (nm) boxes.push(lb);
       // how long it takes to play; measuring a new place takes a moment, so spread that over frames
-      let n = 0; if (PLACE_KINDS[q.kind]) { if (hot || lengthKnown(W.doc, q) || performance.now() - clockT < 8) n = placeClocks(W.doc, q); else this.dirty = true; }
+      let n = 0; if (PLACE_KINDS[q.kind] && feat('clocks')) { if (hot || lengthKnown(W.doc, q) || performance.now() - clockT < 8) n = placeClocks(W.doc, q); else this.dirty = true; }
       const cy = nm ? ly + fs * .6 + 7 : p[1] + 9, cb = [p[0] - n * 6.5 - 1, cy - 7, p[0] + n * 6.5 + 1, cy + 7];
       if (n && (hot || free(cb))) { boxes.push(cb); hits.push({ b: cb, poi: q }); jobs.push(() => drawClocks(g, n, p[0], cy)); }
       hits.push({ b: nm ? [Math.min(ib[0], lb[0]), ib[1], Math.max(ib[2], lb[2]), lb[3]] : ib, poi: q });
@@ -1181,19 +1181,19 @@ class MapView {
     }
     const underline = b => { g.strokeStyle = INK.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(b[0], b[3]); g.lineTo(b[2], b[3]); g.stroke(); };
     // names of the big buildings
-    if (s > 210 && this.show.towns) for (const q of W.towns) { if (q.secret && this.viewer || !onScreen(this.toScreen(q.x, q.y), TOWN_KINDS[q.kind].r * s * 1.5)) continue; for (const k of getCity(W, q).marks) {
+    if (s > 210 && this.show.towns && feat('signs')) for (const q of W.towns) { if (q.secret && this.viewer || !onScreen(this.toScreen(q.x, q.y), TOWN_KINDS[q.kind].r * s * 1.5)) continue; for (const k of getCity(W, q).marks) {
       const a = this.toScreen(q.x + k.m[0], q.y + k.m[1]); if (!onScreen(a, 90)) continue; const hot = this.hover === q.id + k.id || this.selShop === q.id + k.id, fs = s > 500 ? 15 : 13, w = this.measure(g, k.name, fs, 700);
       // under the building, or over it if something is in the way; a castle is big enough to write on
       let y0 = 1e9, y1 = -1e9; for (const v of k.p) { y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); } const up = (y0 - k.m[1]) * s - fs * .8, dn = (y1 - k.m[1]) * s + fs * .8, at = d => [a[0] - w / 2 - 4, a[1] + d - fs * .7, a[0] + w / 2 + 4, a[1] + d + fs * .7];
       const b = (k.kind === 'castle' ? [0, dn, up] : [dn, up, 0]).map(at).find(free) || (hot ? at(dn) : null); if (!b) continue; a[1] = (b[1] + b[3]) / 2; boxes.push(b); hits.push({ b, poi: q, mark: k }); jobs.push(() => { this.text(g, k.name, a[0], a[1], { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); } }
     // houses with a name or a resident
-    if (s > 420 && this.show.towns) for (const q of W.towns) { if (!q.homes || !q.homes.length || q.secret && this.viewer) continue; for (const h of getCity(W, q).homes) {
+    if (s > 420 && this.show.towns && feat('signs')) for (const q of W.towns) { if (!q.homes || !q.homes.length || q.secret && this.viewer) continue; for (const h of getCity(W, q).homes) {
       const a = this.toScreen(q.x + h.at[0], q.y + h.at[1]); if (!onScreen(a, 90)) continue; const hot = this.hover === q.id + h.id || this.selShop === q.id + h.id, t = homeTitle(h), w = this.measure(g, t, 13, 600), b = [a[0] - w / 2 - 3, a[1] + .012 * s, a[0] + w / 2 + 3, a[1] + .012 * s + 17]; if (!hot && !free(b)) continue;
       boxes.push(b); hits.push({ b, poi: q, home: h }); jobs.push(() => { this.text(g, t, a[0], b[1] + 8, { size: 13, weight: 600, style: 'italic' }); if (hot) underline(b); }); } }
     // shops
-    if (s > 420) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
+    if (s > 420 && feat('signs')) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
       jobs.push(() => { g.beginPath(); g.arc(a[0], a[1], 11, 0, 7); g.fillStyle = hot ? INK.paper : INK.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(); g.save(); g.translate(a[0] - 7, a[1] - 7); g.scale(14 / 24, 14 / 24); g.lineWidth = 2.6; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(icon2d(sh.harbor ? 'anchor' : 'shop')); g.restore(); if (nm) this.text(g, sh.name, a[0], a[1] + 20, { size: fs, weight: 600 }); }); } }
-    if (this.show.labels && s > .9 && s < 40) for (const F of W.fronts) for (const f of F) {
+    if (this.show.labels && feat('factions') && s > .9 && s < 40) for (const F of W.fronts) for (const f of F) {
       const p = this.toScreen(f.x, f.y), t = 'No man\'s land', fs = clamp(9 + s * 2.2, 12, 24), w = this.measure(g, t, fs, 700); if (!onScreen(p, w)) continue; const bs = []; for (let k = -2; k <= 2; k++) { const x = p[0] + Math.cos(this.lean(f.ang)) * k * w / 5, y = p[1] + Math.sin(this.lean(f.ang)) * k * w / 5; bs.push([x - w / 10, y - fs * .6, x + w / 10, y + fs * .6]); }
       if (!bs.every(free)) continue; boxes.push(...bs); g.save(); g.translate(p[0], p[1]); g.rotate(this.lean(f.ang)); this.text(g, t, 0, 0, { size: fs, weight: 700, style: 'italic', hw: 5 }); g.restore(); break;
     }

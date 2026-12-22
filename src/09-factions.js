@@ -47,7 +47,7 @@ function tintFor(world) {
   g.putImageData(im, 0, 0); return world.tint = c;
 }
 function drawTint(v, g) {
-  const W = v.world, d = W.doc, s = v.s, fade = 1 - smooth(30, 90, s); if (!v.show.tint && !facs || fade <= 0 || !(INK.ground || d.ties || d.claims || facs)) return;
+  const W = v.world, d = W.doc, s = v.s, fade = 1 - smooth(30, 90, s); if (!feat('factions') || !v.show.tint && !facs || fade <= 0 || !(INK.ground || d.ties || d.claims || facs)) return;
   const a = v.toScreen(0, 0); g.save(); g.globalAlpha = fade * (INK.ground ? .85 : .7); g.imageSmoothingEnabled = true; g.drawImage(tintFor(W), a[0], a[1], WW * s, WH * s); g.restore();
 }
 // on the map tiles: dots between neighbors, a faint line between allies, a toothed front line beside no man's land
@@ -156,16 +156,16 @@ function facChange(t) {
   if (f === 'name' && v.trim()) { change(d => { const l = factionLabel(d, k); d.nations[k].name = v.trim(); if (l) { l.name = v.trim(); l.nat = k; } }, { light: true }); drawFactions(); }
   if (f === 'color') { change(d => { d.nations[k].color = v; }, { light: true }); drawFactions(); } return true;
 }
-const factionsHtml = () => `<h3>Factions</h3><p class="note">Draw who owns what, and who is allied or at war.</p><button class="btn wide" data-fac="open">${svg('war', 18)}Edit factions and borders</button>`;
+const factionsHtml = () => `<div data-feat="factions"><h3>Factions</h3><p class="note">Draw who owns what, and who is allied or at war.</p><button class="btn wide" data-fac="open">${svg('war', 18)}Edit factions and borders</button></div>`;
 // for the details panels: a place caught between two enemies
-function frontHtml(poi) { const f = fightAt(world, poi.x, poi.y); return f ? `<p class="front">${svg('war', 18)}<span>${isTown(poi.kind) ? 'On the front line' : 'In no man\'s land'} between ${esc(world.doc.nations[f[0]].name)} and ${esc(world.doc.nations[f[1]].name)}.</span></p>` : ''; }
+function frontHtml(poi) { const f = feat('factions') && fightAt(world, poi.x, poi.y); return f ? `<p class="front">${svg('war', 18)}<span>${isTown(poi.kind) ? 'On the front line' : 'In no man\'s land'} between ${esc(world.doc.nations[f[0]].name)} and ${esc(world.doc.nations[f[1]].name)}.</span></p>` : ''; }
 const crossesFront = lines => world.fights.size > 0 && lines.some(l => l.some((p, i) => { const q = l[Math.max(0, i - 1)], n = Math.ceil(dist(p[0], p[1], q[0], q[1]) / 5) || 1; for (let k = 1; k <= n; k++) if (fightAt(world, lerp(q[0], p[0], k / n), lerp(q[1], p[1], k / n))) return true; return false; }));
 
 // ----- giving a town to another people or faction, with a warning first -----
 function convertTown(poi) {
   const d = world.doc, theme = d.params.theme, now = world.realm[landCell(poi.x, poi.y)], live = d.nations.map((n, k) => [k, n]).filter(q => !q[1].gone), word = TOWN_KINDS[poi.kind].label.toLowerCase();
   dialog(`<h2>Change ${esc(poi.name)}</h2><label>Who lives here?<select name="folk"><option value="">A mix of peoples</option>${racesFor(theme).map(([id, adj]) => `<option value="${esc(id)}" ${poi.folk === id ? 'selected' : ''}>${esc(adj)} ${word}</option>`).join('')}</select></label>
-  <label>Which faction holds it?<select name="nat">${live.map(([k, n]) => `<option value="${k}" ${k === now ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}<option value="255" ${now === 255 ? 'selected' : ''}>Nobody</option></select></label>
+  <label data-feat="factions">Which faction holds it?<select name="nat">${live.map(([k, n]) => `<option value="${k}" ${k === now ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}<option value="255" ${now === 255 ? 'selected' : ''}>Nobody</option></select></label>
   <label class="check"><input type="checkbox" name="rename"> Give it a new name in their style</label><label class="check"><input type="checkbox" name="streets"> Lay out the streets in their style</label>${dlgEnd('Continue')}`, v => {
     const folk = v.folk !== (poi.folk || ''), nat = +v.nat !== now, streets = v.streets && v.folk && RACES[v.folk]; if (!folk && !nat && !v.rename && !streets) { toast('Nothing to change'); return; }
     const r = makeRng((Math.random() * 1e9) | 0), name = v.rename ? raceTownName(theme, v.folk, r, new Set(d.pois.map(p => p.name))) : '';

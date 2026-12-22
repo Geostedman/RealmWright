@@ -106,16 +106,17 @@ function shopStock(poi, s) {
 // the shop someone is standing in, or null. The market hall trades too
 const withStalls = (poi, s) => ({ ...s, merchants: merchantsOf(world.doc.params.theme, poi, s.id, s.quay) });
 const marketShop = k => ({ id: k.id, name: k.name, type: 'Market', owner: k.keeper.split(', ')[0], folk: k.keeper.split(', ')[1], wares: [] });
-function findShop(poi, ref) { if (!poi || poi.ruined || !isTown(poi.kind)) return null; const C = getCity(world, poi), k = C.marks.find(q => q.id === ref && q.kind === 'market'); const s = k ? marketShop(k) : C.shops.find(q => q.id === ref) || null; return isMarket(s) ? withStalls(poi, s) : s; }
+function findShop(poi, ref) { if (!poi || poi.ruined || !isTown(poi.kind)) return null; const C = getCity(world, poi), k = C.marks.find(q => q.id === ref && q.kind === 'market'); const s = k ? marketShop(k) : C.shops.find(q => q.id === ref) || null; return isMarket(s) && feat('markets') ? withStalls(poi, s) : s; }
 // everyone in town with something to sell, and where to find them. Nobody mentions who trades under the market
-function sellersIn(poi) { const C = getCity(world, poi); return [...C.marks.filter(k => k.kind === 'market').map(marketShop), ...C.shops].flatMap(s => isMarket(s) ? withStalls(poi, s).merchants.map(m => [m, `at ${m.name}, in ${s.name}`]) : [[s, `at ${s.name}, ${s.type.toLowerCase()}`]]); }
+function sellersIn(poi) { const C = getCity(world, poi); return [...C.marks.filter(k => k.kind === 'market').map(marketShop), ...C.shops].flatMap(s => isMarket(s) && feat('markets') ? withStalls(poi, s).merchants.map(m => [m, `at ${m.name}, in ${s.name}`]) : [[s, `at ${s.name}, ${s.type.toLowerCase()}`]]); }
 // whoever this marker sells for: the shopkeeper, or a merchant at a stall
 function sellerOf(t) { if (!dun || !dun.shop || !t || t.dead) return null; if (t.keeper) return dun.shop.s; if (!t.stall) return null; const { town, s } = dun.shop; return [...(s.merchants || []), ...merchantsOf(world.doc.params.theme, town, s.id, s.quay, true)].find(m => m.id === t.stall) || null; }
-const stallList = (poi, s) => `<ul class="hooks">${withStalls(poi, s).merchants.map(m => `<li><b>${esc(m.name)}</b>: ${esc(m.sells)}</li>`).join('')}</ul>`;
-function shopInside(site) { if (!site.inside || site.of.ruined) return null; const town = world.byId.get(site.of.id), s = findShop(town, site.ref); return s && { town, s }; }
+const stallList = (poi, s) => !feat('markets') ? '' : `<ul class="hooks">${withStalls(poi, s).merchants.map(m => `<li><b>${esc(m.name)}</b>: ${esc(m.sells)}</li>`).join('')}</ul>`;
+function shopInside(site) { if (!feat('shopping') || !site.inside || site.of.ruined) return null; const town = world.byId.get(site.of.id), s = findShop(town, site.ref); return s && { town, s }; }
 // in the town's list: no goods, only who to ask. Where buildings cannot be entered, the talk happens right there
-const shopInvite = s => `<p class="note">${canEnter() ? `Go in and talk to ${esc(s.owner)} to see what is for sale.` : `Ask ${esc(s.owner)} what is for sale.`}</p>`;
-const talkBtn = s => canEnter() ? '' : `<button class="btn small solid" data-talk="${esc(s.id)}">${svg('person', 15)}Talk to the shopkeeper</button>`;
+const goAsk = () => canEnter() && feat('folk');   // is there somebody inside to talk to?
+const shopInvite = s => !feat('shopping') ? '' : `<p class="note">${goAsk() ? `Go in and talk to ${esc(s.owner)} to see what is for sale.` : `Ask ${esc(s.owner)} what is for sale.`}</p>`;
+const talkBtn = s => goAsk() || !feat('shopping') ? '' : `<button class="btn small solid" data-talk="${esc(s.id)}">${svg('person', 15)}Talk to the shopkeeper</button>`;
 const plainWord = t => t.toLowerCase().replace(/[’']/g, '').replace(/armour/g, 'armor').replace(/jewell/g, 'jewel').replace(/colour/g, 'color').replace(/grey/g, 'gray');
 function wareFinder(text) { const words = plainWord(text).split(/\s+/).filter(Boolean).map(w => w.length > 3 ? w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1') : w); return (w, title) => { const t = plainWord(`${w.name} ${w.note} ${title}`); return words.every(q => t.includes(q)); }; }
 function openShop(poi, s) {

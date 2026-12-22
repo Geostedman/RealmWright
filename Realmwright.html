@@ -234,6 +234,12 @@ dialog:has(.wares) { width: 600px; overflow: hidden; } .wares .row { display: fl
 .warelist { height: min(52vh, 520px); overflow-y: auto; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); padding-right: 8px; } .warelist h3 { margin: 14px 0 4px; } .warelist table { width: 100%; border-collapse: collapse; }
 .warelist td { padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); vertical-align: top; } .warelist td:last-child { text-align: right; white-space: nowrap; padding-left: 14px; } .warelist small { display: block; font-size: 14px; color: var(--mute); }
 .wareboard { position: absolute; inset: 5vh max(5vw, calc(50vw - 480px)); display: flex; flex-direction: column; gap: 10px; padding: 22px 28px; background: var(--paper); color: var(--ink); border: 3px solid var(--ink); border-radius: 14px 18px 13px 19px; font-size: 19px; } .wareboard h2 { margin: 0; } .wareboard .warelist { flex: 1; height: auto; min-height: 0; scrollbar-width: none; }
+/* settings */
+dialog:has(.settings) { width: 800px; overflow: hidden; } .settings { max-height: calc(100vh - 28px); grid-template-rows: auto auto minmax(0, 1fr) auto; } .settings > p { margin: 0; }
+.setlist { overflow-y: auto; min-height: 0; padding-right: 6px; } .setcols { columns: 2; column-gap: 22px; } .setcols fieldset { break-inside: avoid; border: 0; border-top: 1.5px solid var(--ink); margin: 0 0 12px; padding: 6px 0 0; } .setcols legend { font-weight: 700; padding: 0 8px 0 0; }
+.settings label.check { align-items: flex-start; padding: 4px 0; } .settings label.under { margin-left: 24px; } .settings label input { flex: none; margin-top: 3px; } .settings label b { display: block; font-weight: 600; line-height: 1.25; } .settings label small { display: block; line-height: 1.3; font-size: .88em; } .settings label:has(:disabled) { opacity: .5; cursor: default; }
+@media (max-width: 640px) { .setcols { columns: 1; } }
+#menu > hr:first-child, #menu > hr:last-child, #menu > hr + hr, #menu > b + hr { display: none; }
 </style>
 </head>
 <body>
@@ -2262,14 +2268,14 @@ function addShipyard(world, poi, C, wet, river) {
 
 // ----- in the town's details -----
 function harborHtml(s, poi) {
-  if (!s.harbor) return ''; const size = s.harbor - 1, theme = world.doc.params.theme, coin = THEMES[theme].coin, names = L(BOAT_NAMES[theme] || BOAT_NAMES.high), num = n => n.toLocaleString('en');
+  if (!s.harbor || !feat('ferries')) return ''; const size = s.harbor - 1, theme = world.doc.params.theme, coin = THEMES[theme].coin, names = L(BOAT_NAMES[theme] || BOAT_NAMES.high), num = n => n.toLocaleString('en');
   const ways = lanesOf(world, poi).map(l => ({ ...l, q: world.byId.get(l.to) })).filter(l => l.q);
   return `${ways.map(l => { const d = l.mi / PACE.sea, fare = Math.max(1, Math.round(d * 2)); return `<div class="job"><b>Crossing to ${esc(l.q.name)}</b><p class="note">${milesText(l.mi)}, ${timeText(d)} by ship.</p><p>${l.q.ruined ? 'No regular boats, as the town is in ruins. Charter one instead.' : `${num(fare)} ${coin} a head on deck${size > 1 ? `, ${num(fare * 4)} for a cabin` : ''}${size > 0 ? `, ${num(fare * 2)} for a horse` : ''}. ${['A boat goes when enough people turn up.', 'Boats leave every few days.', 'A boat leaves most days.', 'Boats leave every day.', 'Boats leave morning and evening.'][size]}`}</p><div class="acts"><button class="btn small" data-harbor="${l.to}">Show the other side</button></div></div>`; }).join('')}
   <table class="boats"><tr><th>Boat</th><th>Charter, a day</th><th>Buy</th></tr>${BOATS.slice(0, HARBOR_BOATS[size]).map((b, i) => `<tr><td>${esc(names[i])}<span class="note">${esc(b[2])}</span></td><td>${num(b[1])} ${coin}</td><td>${num(b[0])} ${coin}</td></tr>`).join('')}</table>`;
 }
 // at the top of a town: where its boats go
 function seaHtml(poi) {
-  if (!hasHarbor(world, poi) || !getCity(world, poi).shops.some(s => s.harbor)) return ''; const to = lanesOf(world, poi).map(l => world.byId.get(l.to)).filter(Boolean);
+  if (!feat('ferries') || !hasHarbor(world, poi) || !getCity(world, poi).shops.some(s => s.harbor)) return ''; const to = lanesOf(world, poi).map(l => world.byId.get(l.to)).filter(Boolean);
   return `<div class="acts"><button class="btn" data-harbor="${poi.id}">${svg('anchor', 18)}${to.length ? `Boats to ${esc(to.slice(0, 2).map(q => q.name).join(' and '))}${to.length > 2 ? ' and more' : ''}` : 'Boats for hire'}</button></div>`;
 }
 function harborClick(b) {
@@ -3437,7 +3443,7 @@ const ICONS = {
   tower: 'M7 21l1-11H6V4h2.500v2h2V4h3v2h2V4H18v6h-2l1 11z M11 15h2v3h-2z', temple: 'M2 9l10-6 10 6z M4 20h16 M6 9v11 M10 9v11 M14 9v11 M18 9v11', mine: 'M4 20L15 9 M6 6c5-3 11 0 13 7 M13 7l4 4', lair: 'M4 4c1 7 2 12 5 16 M10 3c0 7 1 12 3 17 M17 4c-1 6-1 11 0 16', camp: 'M2 20L12 4l10 16z M12 4v0 M9 20l3-6 3 6 M12 4l-2-2 M12 4l2-2',
   stones: 'M3 21V9l4-1v13z M10 21V5h4v16z M17 21v-11l4-1v12z M8 5h8', wreck: 'M2 14l19-4-3 8-12 3z M10 12L7 3 M8 5l8 3-5 3', battlefield: 'M4 3l14 15 M20 3L6 18 M3 15l6 6 M21 15l-6 6', portal: 'M12 2a7 10 0 1 0 0 20 7 10 0 1 0 0-20z M12 6a4 6 0 1 0 1 12 M12 9a2 3 0 1 0 1 5',
   custom: 'M12 2l3 7 7 .6-5.300 4.700L18.300 22 12 18l-6.300 4 1.600-7.700L2 9.600 9 9z', anchor: 'M12 8v14 M12 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M8 12h8 M4 14c0 5 4 8 8 8s8-3 8-8', shop: 'M3 9l2-6h14l2 6z M5 9v12h14V9 M9 21v-7h6v7 M3 9c0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0',
-  war: 'M4 3l14 15 M20 3L6 18 M3 15l6 6 M21 15l-6 6', outline: 'M5 8l6-5 8 4 1 8-7 6-8-4z', search: 'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14z M15 15l6 6', plus: 'M12 4v16 M4 12h16', minus: 'M4 12h16', save: 'M12 3v12 M7 10l5 5 5-5 M4 20h16', open: 'M3 20V5h6l2 3h10v12z M3 11h18', share: 'M12 15V3 M7 8l5-5 5 5 M5 12v9h14v-9', close: 'M5 5l14 14 M19 5L5 19', dice: 'M4 4h16v16H4z M8 8h.01 M16 8h.01 M12 12h.01 M8 16h.01 M16 16h.01', edit: 'M4 20l1-5L16 4l4 4L9 19z M13 7l4 4', trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 11v6 M14 11v6', move: 'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3', eye: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z', hide: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M4 20L20 4', undo: 'M8 5L3 10l5 5 M3 10h11a6 6 0 0 1 0 12h-3', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M2 12h20 M12 2c-6 6-6 14 0 20 M12 2c6 6 6 14 0 20', layers: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5', image: 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15.500 8h.01', sliders: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4', print: 'M6 9V3h12v6 M4 9h16v8h-3 M7 17H4V9 M7 14h10v7H7z', down: 'M6 9l6 6 6-6'
+  war: 'M4 3l14 15 M20 3L6 18 M3 15l6 6 M21 15l-6 6', outline: 'M5 8l6-5 8 4 1 8-7 6-8-4z', search: 'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14z M15 15l6 6', plus: 'M12 4v16 M4 12h16', gear: 'M10.300 3h3.400l.5 2.600 1.900 1.100 2.500-.9 1.700 2.900-2 1.800v2.200l2 1.800-1.700 2.900-2.500-.9-1.900 1.100-.5 2.600h-3.400l-.5-2.600-1.900-1.100-2.500.9-1.700-2.900 2-1.800v-2.200l-2-1.800 1.700-2.900 2.500.9 1.900-1.100z M12 8.800a2.800 2.800 0 1 0 0 5.600 2.800 2.800 0 1 0 0-5.600z', minus: 'M4 12h16', save: 'M12 3v12 M7 10l5 5 5-5 M4 20h16', open: 'M3 20V5h6l2 3h10v12z M3 11h18', share: 'M12 15V3 M7 8l5-5 5 5 M5 12v9h14v-9', close: 'M5 5l14 14 M19 5L5 19', dice: 'M4 4h16v16H4z M8 8h.01 M16 8h.01 M12 12h.01 M8 16h.01 M16 16h.01', edit: 'M4 20l1-5L16 4l4 4L9 19z M13 7l4 4', trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 11v6 M14 11v6', move: 'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3', eye: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z', hide: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M4 20L20 4', undo: 'M8 5L3 10l5 5 M3 10h11a6 6 0 0 1 0 12h-3', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M2 12h20 M12 2c-6 6-6 14 0 20 M12 2c6 6 6 14 0 20', layers: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5', image: 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15.500 8h.01', sliders: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4', print: 'M6 9V3h12v6 M4 9h16v8h-3 M7 17H4V9 M7 14h10v7H7z', down: 'M6 9l6 6 6-6'
 };
 ICONS.palette = 'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-.8-1.500.2-3 2-3H18a3 3 0 0 0 3-3C21 7 17 3 12 3z M7.500 12h.01 M9.500 8h.01 M14.500 8h.01';
 ICONS.measure = 'M3 17L17 3l4 4L7 21z M7 13l2 2 M10 10l3 3 M13 7l2 2';
@@ -3540,7 +3546,7 @@ function drawDungeon(D, opt) {
   const order = { tree: 2, tent: 1, banner: 1, rug: -1, circle: -1, pit: -2, dais: -2, chalk: -2, tracks: -2 };
   const FIRE_T = new Set(['fire', 'brazier', 'torch', 'hearth', 'forge', 'candles']);
   D.items.slice().sort((a, b) => (order[a.t] || 0) - (order[b.t] || 0) || a.y - b.y).forEach(i => {
-    if (i.gm && !opt.gm) return;
+    if (i.gm && !opt.gm || i.t === 'trap' && !feat('traps') || i.t === 'chest' && !feat('treasure')) return;
     if (FIRE_T.has(i.t)) anim.fires.push({ x: i.x + .5, y: i.y + .5, big: i.t === 'fire' || i.t === 'hearth' || i.t === 'forge', phase: hash01(19, i.x, i.y) * 6.283 });
     const lr = LIGHT_REACH[i.t]; if (lr) { const L = { x: i.x + .5, y: i.y + .5, r: lr, cool: !FIRE_T.has(i.t), kind: i.t, phase: hash01(29, i.x, i.y) * 6.283 }; anim.lights.push(L); if (L.cool) anim.glows.push(L); }
     if (i.t === 'chest') {
@@ -4588,7 +4594,7 @@ function keeperOf(world, poi) {
 // up to three jobs at real places nearby, nearest first, with a mix of kinds. They change if the places on the map do
 function keeperQuests(world, poi) {
   const coin = THEMES[world.doc.params.theme].coin, lv = (world.doc.party || { level: 3 }).level;
-  return world.doc.pois.filter(q => q !== poi && !q.secret && !isTown(q.kind) && q.kind !== 'lighthouse').map(q => ({ q, d: dist(q.x, q.y, poi.x, poi.y) })).filter(o => o.d < 220).sort((a, b) => a.d - b.d).map((o, i, l) => ({ ...o, again: l.findIndex(k => k.q.kind === o.q.kind) !== i })).sort((a, b) => a.again - b.again || a.d - b.d).slice(0, 3).map(({ q, d }) => {
+  return world.doc.pois.filter(q => q !== poi && !gone(q) && !q.secret && !isTown(q.kind) && q.kind !== 'lighthouse').map(q => ({ q, d: dist(q.x, q.y, poi.x, poi.y) })).filter(o => o.d < 220).sort((a, b) => a.d - b.d).map((o, i, l) => ({ ...o, again: l.findIndex(k => k.q.kind === o.q.kind) !== i })).sort((a, b) => a.again - b.again || a.d - b.d).slice(0, 3).map(({ q, d }) => {
     const r = makeRng(q.seed + poi.seed), line = QUEST_LINES[isRoad(q.kind) ? 'road' : q.kind] || QUEST_LINES.custom;
     return { id: q.id, name: q.name, say: line.replace('{p}', () => q.name), where: `About ${Math.max(1, Math.round(d))} mile${Math.round(d) > 1 ? 's' : ''} ${compass(q.x - poi.x, q.y - poi.y)}`, pay: r.pick([`${(2 + lv) * r.int(2, 6) * 5} ${coin}`, `${(2 + lv) * r.int(2, 5) * 5} ${coin} and a warm bed`, 'a spyglass that sees through fog', 'a lantern that never blows out', 'a favour from every captain on this coast']) };
   });
@@ -4772,9 +4778,9 @@ function snowSheet(T) {
 }
 
 // ----- the calendar -----
-const calHtml = () => `<div id="cal" role="radiogroup" aria-label="Season">${Object.entries(SEASONS).map(([k, S]) => `<label title="${S.name}. ${S.text}"><input type="radio" name="season" value="${k}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${S.icon}</svg>${S.name}</label>`).join('')}</div>`;
+const calHtml = () => `<div id="cal" data-feat="seasons" role="radiogroup" aria-label="Season">${Object.entries(SEASONS).map(([k, S]) => `<label title="${S.name}. ${S.text}"><input type="radio" name="season" value="${k}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${S.icon}</svg>${S.name}</label>`).join('')}</div>`;
 function showSeason(k) {
-  if (!SEASONS[k]) k = 'summer'; if (SEASON !== k) { SEASON = k; setInk(inkKey); } $$('#cal input').forEach(i => i.checked = i.value === k);
+  if (!SEASONS[k] || !feat('seasons')) k = 'summer'; if (SEASON !== k) { SEASON = k; setInk(inkKey); } $$('#cal input').forEach(i => i.checked = i.value === k);
 }
 
 // ---------- solid buildings: every house, wall, tower and landmark as a small shaded model ----------
@@ -4797,9 +4803,9 @@ function sunAt(h) {
 }
 let SUN = sunAt(12);                             // the light the flat map is being drawn in
 const litBy = (n, L) => clamp(.58 + .42 * (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]), .3, 1);
-const shadowInk = () => (INK.dark ? .3 : INK.ground ? .27 : .15);
+const shadowInk = () => !feat('shadows') ? 0 : (INK.dark ? .3 : INK.ground ? .27 : .15);
 const SOLID_LEAN = .62;                          // how far up the page a mile of height goes on the flat map
-const SOLID_TOWN = 150, SOLID_SITE = 60;         // tile scale at which models take over from flat shapes
+let SOLID_TOWN = 150, SOLID_SITE = 60;           // tile scale at which models take over from flat shapes
 
 const solidOf = (x, y) => ({ x, y, sort: y, faces: [], base: null, h: 0 });
 let TINY = false;                                // while set, new faces are details too small to draw from far off
@@ -4983,13 +4989,13 @@ function spanOver(world, list, R, a, b) {
 // a crossing encounter happens on the bridge that is there, so it needs no camp of its own; a washed-out one breaks it
 const atBridge = (world, q) => onRiver(q.kind) && roadBridges(world).some(B => dist(B.x, B.y, q.x, q.y) < .3);
 function roadBridgeSolids(world, B) {
-  const ruined = world.doc.pois.some(q => onRiver(q.kind) === 'broken' && dist(B.x, B.y, q.x, q.y) < .3), key = B.k + ruined; if (B.key === key) return B.solids;
+  const ruined = world.doc.pois.some(q => onRiver(q.kind) === 'broken' && !gone(q) && dist(B.x, B.y, q.x, q.y) < .3), key = B.k + ruined; if (B.key === key) return B.solids;
   const out = []; bridgeSolids((x, y, r) => { const S = solidOf(x, y); S.r = r; out.push(S); return S; }, [...B.b, B.k === 'road' ? .027 : .02], { kind: B.k === 'road' ? 'town' : 'village', ruined }); B.key = key; return B.solids = out;
 }
 
 // ----- lone places. Each fills a circle about a tenth of a mile across the middle -----
 const SITE_R = .11, siteCache = new Map();
-const hasSite = q => !isTown(q.kind);
+const hasSite = q => !isTown(q.kind) && !gone(q);
 function siteSolids(q, theme) {
   const key = [q.kind, q.seed, theme, q.ruined ? 1 : 0].join(); let out = siteCache.get(key); if (out) return out; out = [];
   const r = makeRng('site:' + q.seed), fx = r.chance(.5) ? 1 : -1, add = (x, y) => { const S = solidOf(x, y); out.push(S); return S; };
@@ -5164,7 +5170,7 @@ function drawDaylight(v, g) {
   if (n > .02) {
     const lamp = (x, y, r, rgb, a) => { const p = v.toScreen(x, y); if (p[0] > -r && p[1] > -r && p[0] < v.w + r && p[1] < v.h + r) lamps.push([p[0], p[1], r, rgb, a * n]); };
     for (const t of v.world.doc.pois) {
-      if (t.ruined || t.secret && v.viewer) continue; const T = TOWN_KINDS[t.kind];
+      if (t.ruined || gone(t) || t.secret && v.viewer) continue; const T = TOWN_KINDS[t.kind];
       if (T) {
         const R = T.r * s; lamp(t.x, t.y, Math.max([26, 20, 14, 9][T.rank], R * 1.5), '255,190,104', R > 120 ? .5 : .8);
         if (s > 300 && dist(t.x, t.y, v.x, v.y) * s < Math.max(v.w, v.h) + R * 1.5) { const C = getCity(v.world, t); for (const k of C.shops) lamp(t.x + k.at[0], t.y + k.at[1], .055 * s, '255,196,110', .75); for (const k of C.marks) lamp(t.x + k.m[0], t.y + k.m[1], .1 * s, '255,196,110', .6); }
@@ -5186,11 +5192,11 @@ function drawDaylight(v, g) {
 }
 
 // ----- the slider: drag the sun along the day -----
-const dayHtml = () => `<div id="day" role="group" aria-label="Time of day"><div class="sky" style="background:linear-gradient(90deg,${SKY.map(k => `${k[2]} ${(k[0] / 24 * 100).toFixed(1)}%`).join(',')})"></div><div class="orb" aria-hidden="true"><svg class="sun" viewBox="0 0 40 40" width="36" height="36" stroke-linecap="round"><g stroke-width="5.500" class="edge"><circle cx="20" cy="20" r="8"/>${rays()}</g><g stroke-width="2.600" class="fill"><circle cx="20" cy="20" r="8"/>${rays()}</g></svg><svg class="moon" viewBox="0 0 40 40" width="36" height="36" stroke-linejoin="round"><path d="M25 8a13 13 0 1 0 7 17A11 11 0 0 1 25 8z"/></svg></div><output></output><input type="range" min="0" max="24" step="0.25" value="12" aria-label="Time of day" title="Drag the sun to change the time of day. Double-click for noon."></div>`;
+const dayHtml = () => `<div id="day" data-feat="time" role="group" aria-label="Time of day"><div class="sky" style="background:linear-gradient(90deg,${SKY.map(k => `${k[2]} ${(k[0] / 24 * 100).toFixed(1)}%`).join(',')})"></div><div class="orb" aria-hidden="true"><svg class="sun" viewBox="0 0 40 40" width="36" height="36" stroke-linecap="round"><g stroke-width="5.500" class="edge"><circle cx="20" cy="20" r="8"/>${rays()}</g><g stroke-width="2.600" class="fill"><circle cx="20" cy="20" r="8"/>${rays()}</g></svg><svg class="moon" viewBox="0 0 40 40" width="36" height="36" stroke-linejoin="round"><path d="M25 8a13 13 0 1 0 7 17A11 11 0 0 1 25 8z"/></svg></div><output></output><input type="range" min="0" max="24" step="0.25" value="12" aria-label="Time of day" title="Drag the sun to change the time of day. Double-click for noon."></div>`;
 function rays() { return Array.from({ length: 8 }, (_, i) => { const a = i * .7854, c = Math.cos(a), s = Math.sin(a); return `<path d="M${(20 + c * 12.5).toFixed(1)} ${(20 + s * 12.5).toFixed(1)}L${(20 + c * 17).toFixed(1)} ${(20 + s * 17).toFixed(1)}"/>`; }).join(''); }
 // show an hour on the map and the slider, without saving it
 function showTime(h) {
-  h = Number.isFinite(h) ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.timeT = performance.now(); map.dirty = true; }
+  h = Number.isFinite(h) && feat('time') ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.timeT = performance.now(); map.dirty = true; }
   const b = $('#day'); if (!b) return; const i = $('input', b), t = `${clockText(h)}, ${partOfDay(h)}`; i.value = h; i.setAttribute('aria-valuetext', t);
   b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h);
 }
@@ -5249,7 +5255,7 @@ function tintFor(world) {
   g.putImageData(im, 0, 0); return world.tint = c;
 }
 function drawTint(v, g) {
-  const W = v.world, d = W.doc, s = v.s, fade = 1 - smooth(30, 90, s); if (!v.show.tint && !facs || fade <= 0 || !(INK.ground || d.ties || d.claims || facs)) return;
+  const W = v.world, d = W.doc, s = v.s, fade = 1 - smooth(30, 90, s); if (!feat('factions') || !v.show.tint && !facs || fade <= 0 || !(INK.ground || d.ties || d.claims || facs)) return;
   const a = v.toScreen(0, 0); g.save(); g.globalAlpha = fade * (INK.ground ? .85 : .7); g.imageSmoothingEnabled = true; g.drawImage(tintFor(W), a[0], a[1], WW * s, WH * s); g.restore();
 }
 // on the map tiles: dots between neighbors, a faint line between allies, a toothed front line beside no man's land
@@ -5358,16 +5364,16 @@ function facChange(t) {
   if (f === 'name' && v.trim()) { change(d => { const l = factionLabel(d, k); d.nations[k].name = v.trim(); if (l) { l.name = v.trim(); l.nat = k; } }, { light: true }); drawFactions(); }
   if (f === 'color') { change(d => { d.nations[k].color = v; }, { light: true }); drawFactions(); } return true;
 }
-const factionsHtml = () => `<h3>Factions</h3><p class="note">Draw who owns what, and who is allied or at war.</p><button class="btn wide" data-fac="open">${svg('war', 18)}Edit factions and borders</button>`;
+const factionsHtml = () => `<div data-feat="factions"><h3>Factions</h3><p class="note">Draw who owns what, and who is allied or at war.</p><button class="btn wide" data-fac="open">${svg('war', 18)}Edit factions and borders</button></div>`;
 // for the details panels: a place caught between two enemies
-function frontHtml(poi) { const f = fightAt(world, poi.x, poi.y); return f ? `<p class="front">${svg('war', 18)}<span>${isTown(poi.kind) ? 'On the front line' : 'In no man\'s land'} between ${esc(world.doc.nations[f[0]].name)} and ${esc(world.doc.nations[f[1]].name)}.</span></p>` : ''; }
+function frontHtml(poi) { const f = feat('factions') && fightAt(world, poi.x, poi.y); return f ? `<p class="front">${svg('war', 18)}<span>${isTown(poi.kind) ? 'On the front line' : 'In no man\'s land'} between ${esc(world.doc.nations[f[0]].name)} and ${esc(world.doc.nations[f[1]].name)}.</span></p>` : ''; }
 const crossesFront = lines => world.fights.size > 0 && lines.some(l => l.some((p, i) => { const q = l[Math.max(0, i - 1)], n = Math.ceil(dist(p[0], p[1], q[0], q[1]) / 5) || 1; for (let k = 1; k <= n; k++) if (fightAt(world, lerp(q[0], p[0], k / n), lerp(q[1], p[1], k / n))) return true; return false; }));
 
 // ----- giving a town to another people or faction, with a warning first -----
 function convertTown(poi) {
   const d = world.doc, theme = d.params.theme, now = world.realm[landCell(poi.x, poi.y)], live = d.nations.map((n, k) => [k, n]).filter(q => !q[1].gone), word = TOWN_KINDS[poi.kind].label.toLowerCase();
   dialog(`<h2>Change ${esc(poi.name)}</h2><label>Who lives here?<select name="folk"><option value="">A mix of peoples</option>${racesFor(theme).map(([id, adj]) => `<option value="${esc(id)}" ${poi.folk === id ? 'selected' : ''}>${esc(adj)} ${word}</option>`).join('')}</select></label>
-  <label>Which faction holds it?<select name="nat">${live.map(([k, n]) => `<option value="${k}" ${k === now ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}<option value="255" ${now === 255 ? 'selected' : ''}>Nobody</option></select></label>
+  <label data-feat="factions">Which faction holds it?<select name="nat">${live.map(([k, n]) => `<option value="${k}" ${k === now ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}<option value="255" ${now === 255 ? 'selected' : ''}>Nobody</option></select></label>
   <label class="check"><input type="checkbox" name="rename"> Give it a new name in their style</label><label class="check"><input type="checkbox" name="streets"> Lay out the streets in their style</label>${dlgEnd('Continue')}`, v => {
     const folk = v.folk !== (poi.folk || ''), nat = +v.nat !== now, streets = v.streets && v.folk && RACES[v.folk]; if (!folk && !nat && !v.rename && !streets) { toast('Nothing to change'); return; }
     const r = makeRng((Math.random() * 1e9) | 0), name = v.rename ? raceTownName(theme, v.folk, r, new Set(d.pois.map(p => p.name))) : '';
@@ -5532,7 +5538,7 @@ function openGuild(gid) {
 }
 // in a hall's details: the guild it belongs to, and where else it is
 function guildLinks(gid, poi) {
-  const g = gid && guildById(gid); if (!g) return ''; const l = hallsOf(gid).filter(p => p !== poi);
+  const g = feat('guilds') && gid && guildById(gid); if (!g) return ''; const l = hallsOf(gid).filter(p => p !== poi);
   return `<p>${l.length ? `Also has a hall in ${l.slice(0, 4).map(p => `<button class="btn small" data-hall="${gid}" data-town="${p.id}">${esc(p.name)}</button>`).join(' ')}${l.length > 4 ? ` and ${l.length - 4} more` : ''}.` : 'This is its only hall.'}</p><div class="acts"><button class="btn small" data-guild="${gid}">About the guild</button></div>${jobsBox(`hall|${gid}|${poi.id}`)}`;
 }
 function guildClick(b) {
@@ -5543,7 +5549,7 @@ function guildClick(b) {
   if (b.dataset.newguild != null) { editGuild(null); return true; } return false;
 }
 const shownGuilds = () => [...(hallsOf(ADV).length ? [ADV_GUILD] : []), ...(world.doc.guilds || [])];
-const guildsHtml = () => `<div class="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${shownGuilds().length ? `<div class="facs">${shownGuilds().map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${(world.doc.guilds || []).length > 1 ? `<button class="btn wide" data-mixguilds>${svg('dice', 18)}Mix guilds between towns</button>` : ''}${jobsBox('log')}</div>`;
+const guildsHtml = () => `<div class="guilds" data-feat="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${shownGuilds().length ? `<div class="facs">${shownGuilds().map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${(world.doc.guilds || []).length > 1 ? `<button class="btn wide" data-mixguilds>${svg('dice', 18)}Mix guilds between towns</button>` : ''}${jobsBox('log')}</div>`;
 // for player copies: a hidden guild leaves no trace, and nobody gets the notes
 function hideGuilds(d) {
   if (!d.guilds) return; for (const g of d.guilds) if (g.secret) for (const p of d.pois) { if (g.kind === 'adventurers' && (p.guildMark === g.id || (p.extraShops || []).some(s => s.guild === g.id))) p.noAdv = true; for (const s of p.extraShops || []) if (s.guild === g.id && p.insides) delete p.insides[s.id]; if (p.guildMark === g.id) p.quietHall = true; closeHall(p, g.id); }
@@ -5611,7 +5617,7 @@ function boardOf(p, gid) {
     const [kind, line, found] = JOB_NEW[key], who = person(theme, r2, p), [title, say] = line.replace(/\{n\}/g, who.name).replace(/\{h\}/g, p.name).split(/: (.*)/s);
     out.push({ id: [gid, p.id, round, 'n' + n].join('/'), guild: gid, town: p.id, title, say, pay: `${Math.round((2 + lv) * r2.int(3, 6))  * 5} ${coin}${r2.chance(.35) ? ' ' + r2.pick(JOB_EXTRA) : ''}`, catch: r2.pick(JOB_CATCH), at: null, make: { kind }, ...(found ? { add: jobAdd('who ' + found, who) } : {}), state: 'open' });
   }
-  const had = new Set(mine.map(j => j.id)), busyAt = new Set(mine.filter(j => j.state === 'taken').map(j => j.at + (j.ref || ''))); return [...open, ...out.filter(j => !had.has(j.id) && (!j.at || !busyAt.has(j.at + (j.ref || ''))))];
+  const had = new Set(mine.map(j => j.id)), busyAt = new Set(mine.filter(j => j.state === 'taken').map(j => j.at + (j.ref || ''))); return [...open, ...out.filter(j => !had.has(j.id) && !(j.at ? gone(world.byId.get(j.at)) : j.make && goneKind(j.make.kind)) && (!j.at || !busyAt.has(j.at + (j.ref || ''))))];
 }
 function jobWhere(j, from) {
   const q = jobPlace(j); if (!q) return ''; if (j.ref) return `In ${q.name}`; if (!from || from === q) return q.name; const d = Math.max(1, Math.round(dist(q.x, q.y, from.x, from.y))), n = PLACE_KINDS[q.kind] ? placeClocks(world.doc, q) : 0;
@@ -5623,6 +5629,7 @@ function jobHtml(j, from, full, plain = PLAYER) {   // plain: as players see it
 }
 // each list redraws itself in place. key: 'hall|guild|town' or 'seen|guild|town' (the same as players see it), 'guild|guild', 'here|place' or 'log'
 function jobsBox(key) {
+  if (!feat('jobs')) return '';
   const [what, a, b] = key.split('|'); let html = '';
   if (what === 'hall' || what === 'seen') {
     const plain = PLAYER || what === 'seen';
@@ -5659,8 +5666,8 @@ function editJob(j) {
 }
 // an exclamation mark on the map wherever the party has work to do
 function drawJobMarks(v, g) {
-  const seen = new Set(); for (const j of takenJobs()) {
-    const q = jobPlace(j); if (!q || q.secret && v.viewer || seen.has(q.id + (j.ref || ''))) continue; seen.add(q.id + (j.ref || '')); let x = q.x, y = q.y, up = isTown(q.kind) ? 20 : 30;
+  if (!feat('jobs')) return; const seen = new Set(); for (const j of takenJobs()) {
+    const q = jobPlace(j); if (!q || gone(q) || q.secret && v.viewer || seen.has(q.id + (j.ref || ''))) continue; seen.add(q.id + (j.ref || '')); let x = q.x, y = q.y, up = isTown(q.kind) ? 20 : 30;
     if (j.ref && v.s > 200) { const s = siteOf(v.world, q, j.ref); if (s) { x = s.x; y = s.y; } } const p = v.toScreen(x, y), X = p[0] + 15, Y = p[1] - up; if (X < -20 || Y < -20 || X > v.w + 20 || Y > v.h + 20) continue;
     g.save(); g.beginPath(); g.arc(X, Y, 10, 0, 7); g.fillStyle = '#f2b632'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#1d1a16'; g.stroke(); g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(X, Y - 5); g.lineTo(X, Y + 1); g.moveTo(X, Y + 5.2); g.lineTo(X, Y + 5.3); g.stroke(); g.restore();
   }
@@ -5676,7 +5683,7 @@ function guildInside(site) {
   if (!site.inside || site.of.ruined || PLAYER && !world.byId.get(site.of.id)) return null; const C = getCity(world, site.of), k = C.marks.find(q => q.id === site.ref) || C.shops.find(q => q.id === site.ref); return k && k.guild && guildById(k.guild) ? k.guild : null;
 }
 function hallBoard(site, D) {
-  const guild = D.level ? null : guildInside(site); if (!guild) return null; const it = D.items.find(i => i.t === 'board'), o = D.rooms[0];
+  const guild = D.level || !feat('jobs') ? null : guildInside(site); if (!guild) return null; const it = D.items.find(i => i.t === 'board'), o = D.rooms[0];
   return { guild, town: site.of.id, x: it ? it.x + .5 : o.cx, y: it ? it.y + .5 : o.cy - 1 };
 }
 const onBoard = (gx, gy) => dun.board && dist(gx, gy, dun.board.x, dun.board.y) < .85;
@@ -6208,7 +6215,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   if (trees && trees.length) { if (mode3d) c.grove = keepGrove(z + '/' + tx + '/' + ty, trees, ox, oy, s); else groveFlat(g, trees, X, Y, dpr); }
 
   // --- borders, roads, towns
-  hatchFronts(world, g, s, ox, oy, span, X, Y); if (s < 120) drawBorders(world, g, s, X, Y, seg, curve);
+  if (feat('factions')) hatchFronts(world, g, s, ox, oy, span, X, Y); if (s < 120 && feat('factions')) drawBorders(world, g, s, X, Y, seg, curve);
   drawRoads(false);
   // under a modelled bridge there is water, not road
   if (s > SOLID_TOWN) for (const B of bridgesIn(world, ox, oy, span)) { const h = B.l / 2 + 1 / s, w = .034, c = [[-h, -w], [h, -w], [h, w], [-h, w]].map(q => [X(B.x + B.u[0] * q[0] - B.u[1] * q[1]), Y(B.y + B.u[1] * q[0] + B.u[0] * q[1])]); g.save(); g.beginPath(); c.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.clip(); riverPass(true); g.restore(); }
@@ -6219,7 +6226,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   function drawRoads(seaOnly) {
     if (s < .34) return;
     for (const pass of s > 14 ? [0, 1] : [0]) for (const R of roads) {
-      const sea = R.k === 'sea'; if ((seaOnly && !sea) || (R.k === 'trail' && s < .75)) continue; if (sea && pass) continue;
+      const sea = R.k === 'sea'; if (sea && !feat('ferries')) continue; if ((seaOnly && !sea) || (R.k === 'trail' && s < .75)) continue; if (sea && pass) continue;
       seg(R, 30 + (s > 14 ? s * 2 : 0), (a0, b0) => {
         a0 = Math.max(0, a0 - 2); b0 = Math.min(R.x.length - 1, b0 + 2);   // start well outside, so the curve is the same in every tile
         // leave the last stretch into a town to the town itself
@@ -6778,7 +6785,7 @@ class MapView {
   tiltFocal() { return Math.max(this.w, this.h) * 1.15; }
   elevScale() { return clamp(26 * Math.pow(this.s, .35), 18, 96); }
   setTilt(deg, animate) {
-    const t = clamp(deg, 0, TILT_MAX);
+    const t = feat('view3d') ? clamp(deg, 0, TILT_MAX) : 0;
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) { this.tiltTo = t; }
     else { this.tilt = t; this.tiltTo = null; }
     if (!t && this.turn) this.setTurn(0, animate);   // the flat map always has north at the top
@@ -6918,7 +6925,7 @@ class MapView {
   overlay(g, skipSurface) {
     const W = this.world, s = this.s, boxes = [], hits = []; const free = b => { for (const q of boxes) if (b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) return false; return true; };
     const onScreen = (p, m) => p[0] > -m && p[1] > -m && p[0] < this.w + m && p[1] < this.h + m; const jobs = [];
-    const hidden = q => (isTown(q.kind) ? !this.show.towns : !this.show.places);
+    const hidden = q => gone(q) || (isTown(q.kind) ? !this.show.towns : !this.show.places);
     // the edge of the paper
     if (!skipSurface) {
       const a = this.toScreen(0, 0), b = this.toScreen(WW, WH), c = v => clamp(v, -20, 1e4); if (a[0] > 0 || a[1] > 0 || b[0] < this.w || b[1] < this.h) {
@@ -6937,14 +6944,14 @@ class MapView {
       if (T && T.r * s > 42) { // the town itself is drawn: only its name floats above it
         const R = T.r * s, fs = clamp(13 + R * .03, 15, 30), y = p[1] - R * 1.12 - fs * .8, w = this.measure(g, q.name, fs, 700) + 8; if (R > this.h * 1.1) continue; const b = [p[0] - w / 2, y - fs * .7, p[0] + w / 2, y + fs * .7]; boxes.push(b); hits.push({ b, poi: q }); jobs.push(() => { this.text(g, q.name, p[0], y, { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); continue;
       }
-      if (!T && s > 230) {
+      if (!T && s > 230 && feat('models')) {
         const fs = 14, y = p[1] + SITE_R * s * (this.tilt > .01 ? .75 : .9) + fs, w = this.measure(g, q.name, fs, 700) + 8, b = [p[0] - w / 2, y - fs * .7, p[0] + w / 2, y + fs * .7]; boxes.push(b);
         hits.push({ b: [p[0] - SITE_R * s, p[1] - .13 * s, p[0] + SITE_R * s, y - fs * .7], poi: q }, { b, poi: q }); jobs.push(() => { this.text(g, q.name + (q.secret ? ' (secret)' : ''), p[0], y, { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); continue;
       }
       const sz = T ? [30, 25, 21, 16][T.rank] : 21, fs = T ? [17, 15, 13.5, 12.5][T.rank] : 12.5, top = T ? sz * .72 : sz * 1.4, ib = [p[0] - sz / 2 - 1, p[1] - top, p[0] + sz / 2 + 1, p[1] + (T ? sz * .35 : 1)];
       if (!hot && !free(ib)) continue; const ly = T ? p[1] + sz * .3 + fs * .62 : p[1] + fs * .75, w = this.measure(g, q.name, fs, T && T.rank < 2 ? 700 : 600), lb = [p[0] - w / 2 - 3, ly - fs * .6, p[0] + w / 2 + 3, ly + fs * .6], wantName = hot || s > (T ? minS[q.kind] : 2.2); const nm = wantName && (hot || free(lb)); boxes.push(ib); if (nm) boxes.push(lb);
       // how long it takes to play; measuring a new place takes a moment, so spread that over frames
-      let n = 0; if (PLACE_KINDS[q.kind]) { if (hot || lengthKnown(W.doc, q) || performance.now() - clockT < 8) n = placeClocks(W.doc, q); else this.dirty = true; }
+      let n = 0; if (PLACE_KINDS[q.kind] && feat('clocks')) { if (hot || lengthKnown(W.doc, q) || performance.now() - clockT < 8) n = placeClocks(W.doc, q); else this.dirty = true; }
       const cy = nm ? ly + fs * .6 + 7 : p[1] + 9, cb = [p[0] - n * 6.5 - 1, cy - 7, p[0] + n * 6.5 + 1, cy + 7];
       if (n && (hot || free(cb))) { boxes.push(cb); hits.push({ b: cb, poi: q }); jobs.push(() => drawClocks(g, n, p[0], cy)); }
       hits.push({ b: nm ? [Math.min(ib[0], lb[0]), ib[1], Math.max(ib[2], lb[2]), lb[3]] : ib, poi: q });
@@ -6952,19 +6959,19 @@ class MapView {
     }
     const underline = b => { g.strokeStyle = INK.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(b[0], b[3]); g.lineTo(b[2], b[3]); g.stroke(); };
     // names of the big buildings
-    if (s > 210 && this.show.towns) for (const q of W.towns) { if (q.secret && this.viewer || !onScreen(this.toScreen(q.x, q.y), TOWN_KINDS[q.kind].r * s * 1.5)) continue; for (const k of getCity(W, q).marks) {
+    if (s > 210 && this.show.towns && feat('signs')) for (const q of W.towns) { if (q.secret && this.viewer || !onScreen(this.toScreen(q.x, q.y), TOWN_KINDS[q.kind].r * s * 1.5)) continue; for (const k of getCity(W, q).marks) {
       const a = this.toScreen(q.x + k.m[0], q.y + k.m[1]); if (!onScreen(a, 90)) continue; const hot = this.hover === q.id + k.id || this.selShop === q.id + k.id, fs = s > 500 ? 15 : 13, w = this.measure(g, k.name, fs, 700);
       // under the building, or over it if something is in the way; a castle is big enough to write on
       let y0 = 1e9, y1 = -1e9; for (const v of k.p) { y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); } const up = (y0 - k.m[1]) * s - fs * .8, dn = (y1 - k.m[1]) * s + fs * .8, at = d => [a[0] - w / 2 - 4, a[1] + d - fs * .7, a[0] + w / 2 + 4, a[1] + d + fs * .7];
       const b = (k.kind === 'castle' ? [0, dn, up] : [dn, up, 0]).map(at).find(free) || (hot ? at(dn) : null); if (!b) continue; a[1] = (b[1] + b[3]) / 2; boxes.push(b); hits.push({ b, poi: q, mark: k }); jobs.push(() => { this.text(g, k.name, a[0], a[1], { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); } }
     // houses with a name or a resident
-    if (s > 420 && this.show.towns) for (const q of W.towns) { if (!q.homes || !q.homes.length || q.secret && this.viewer) continue; for (const h of getCity(W, q).homes) {
+    if (s > 420 && this.show.towns && feat('signs')) for (const q of W.towns) { if (!q.homes || !q.homes.length || q.secret && this.viewer) continue; for (const h of getCity(W, q).homes) {
       const a = this.toScreen(q.x + h.at[0], q.y + h.at[1]); if (!onScreen(a, 90)) continue; const hot = this.hover === q.id + h.id || this.selShop === q.id + h.id, t = homeTitle(h), w = this.measure(g, t, 13, 600), b = [a[0] - w / 2 - 3, a[1] + .012 * s, a[0] + w / 2 + 3, a[1] + .012 * s + 17]; if (!hot && !free(b)) continue;
       boxes.push(b); hits.push({ b, poi: q, home: h }); jobs.push(() => { this.text(g, t, a[0], b[1] + 8, { size: 13, weight: 600, style: 'italic' }); if (hot) underline(b); }); } }
     // shops
-    if (s > 420) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
+    if (s > 420 && feat('signs')) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
       jobs.push(() => { g.beginPath(); g.arc(a[0], a[1], 11, 0, 7); g.fillStyle = hot ? INK.paper : INK.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(); g.save(); g.translate(a[0] - 7, a[1] - 7); g.scale(14 / 24, 14 / 24); g.lineWidth = 2.6; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(icon2d(sh.harbor ? 'anchor' : 'shop')); g.restore(); if (nm) this.text(g, sh.name, a[0], a[1] + 20, { size: fs, weight: 600 }); }); } }
-    if (this.show.labels && s > .9 && s < 40) for (const F of W.fronts) for (const f of F) {
+    if (this.show.labels && feat('factions') && s > .9 && s < 40) for (const F of W.fronts) for (const f of F) {
       const p = this.toScreen(f.x, f.y), t = 'No man\'s land', fs = clamp(9 + s * 2.2, 12, 24), w = this.measure(g, t, fs, 700); if (!onScreen(p, w)) continue; const bs = []; for (let k = -2; k <= 2; k++) { const x = p[0] + Math.cos(this.lean(f.ang)) * k * w / 5, y = p[1] + Math.sin(this.lean(f.ang)) * k * w / 5; bs.push([x - w / 10, y - fs * .6, x + w / 10, y + fs * .6]); }
       if (!bs.every(free)) continue; boxes.push(...bs); g.save(); g.translate(p[0], p[1]); g.rotate(this.lean(f.ang)); this.text(g, t, 0, 0, { size: fs, weight: 700, style: 'italic', hw: 5 }); g.restore(); break;
     }
@@ -7025,12 +7032,13 @@ function goRealm(id, at) {
   busy(() => { world = finishWorld({ doc, T: world.T }); setInk(doc.ink || 'white'); show(true); const p = at && world.byId.get(at); if (p) openPoi(p, true); }, `Crossing into ${doc.title}`);
 }
 function drawRealms() {
-  const e = $('#realms'), l = allDocs(); e.hidden = l.length < 2; document.body.classList.toggle('has-realms', l.length > 1); if (e.hidden) return;
+  const e = $('#realms'), l = allDocs(); e.hidden = l.length < 2 || !feat('worlds'); document.body.classList.toggle('has-realms', !e.hidden); if (e.hidden) return;
   e.innerHTML = l.map(d => `<button aria-pressed="${d === world.doc}" data-realm="${d.realm || ''}">${d.secret && !PLAYER ? svg('hide', 15) : ''}<span>${esc(d.title)}</span></button>`).join('');
   e.onclick = ev => { const b = ev.target.closest('button'); if (b && b.dataset.realm !== hereId()) goRealm(b.dataset.realm); };
 }
 // in the details panel: the way through a doorway, and this place's counterparts
 function crossHtml(poi) {
+  if (!feat('worlds')) return '';
   const g = poi.gate, there = g && otherDocs().find(d => (d.realm || '') === g.to), out = there && there.pois.some(p => p.id === g.id) ? `<button class="btn solid wide" data-cross="${g.to}" data-at="${g.id}">${svg('portal', 18)}Step through to ${esc(there.title)}</button>` : '';
   const twins = poi.gate || poi.user && world.doc.realm ? [] : otherDocs().map(d => [d, d.pois.find(p => p.id === poi.id && !(d.realm && p.user))]).filter(q => q[1]);
   return out + (twins.length ? `<h3>In other realms</h3><div class="acts">${twins.map(([d, p]) => `<button class="btn small" data-cross="${d.realm || ''}" data-at="${p.id}">${svg('portal', 15)}${esc(p.name)}, ${esc(d.title)}</button>`).join('')}</div>` : '');
@@ -7049,7 +7057,7 @@ function addRealm(then) {
   });
   const pick = () => { const k = $('[name=theme]', d).value; $('[data-what]', d).textContent = kinds.find(q => q[0] === k)[2] + '.'; $('[name=title]', d).value = nameFor(k); }; $('[name=theme]', d).onchange = pick; pick();
 }
-const realmListHtml = () => `<h3>Other realms</h3><p class="note">A Shadowfell, a Feywild or any other mirror of this world, on the same land.</p>${realmsOf(root).map(d => `<button class="btn wide" data-realm="${d.realm}">${svg('portal', 18)}Go to ${esc(d.title)}</button>`).join('')}<button class="btn wide" data-realm-do="add">${svg('plus', 18)}Add a realm</button>`;
+const realmListHtml = () => `<div data-feat="worlds"><h3>Other realms</h3><p class="note">A Shadowfell, a Feywild or any other mirror of this world, on the same land.</p>${realmsOf(root).map(d => `<button class="btn wide" data-realm="${d.realm}">${svg('portal', 18)}Go to ${esc(d.title)}</button>`).join('')}<button class="btn wide" data-realm-do="add">${svg('plus', 18)}Add a realm</button></div>`;
 function drawRealmPanel() {
   const d = world.doc, t = THEMES[d.params.theme];
   $('#forge').innerHTML = `<div class="head"><h2>${esc(d.title)}</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll"><p>${esc((REALM_KINDS[t.id] || {}).what || t.tag)}.</p><p class="note">This is a mirror of ${esc(root.title)}. To change the shape of the land, go back there.</p>
@@ -7086,6 +7094,111 @@ function dropPoi(poi) { change(d => { const t = gateTwin(poi); for (const q of a
 function playerRealms(doc, dungeons, dangers) {
   const bye = new Set(doc.pois.filter(p => p.secret).map(p => p.id));
   return realmsOf(doc).filter(q => !q.secret).map(q => playerDoc({ ...q, pois: q.pois.map(p => !p.user && bye.has(p.id) ? { ...p, secret: true } : p) }, dungeons, dangers));
+}
+
+// ---------- settings: one window that turns features on and off ----------
+// Turning something off only hides it. Nothing is taken out of the world, so turning it on again brings everything back.
+// The choice is kept in this browser for every world, and goes along in share files and to the players' screen
+const FEATURES = [
+  ['The map', [
+    ['towns', 'Towns and cities', 'Their markers and names'],
+    ['places', 'Dungeons and landmarks', 'Their markers and names'],
+    ['labels', 'Place names', 'Seas, mountains, rivers and lands'],
+    ['clocks', 'Play-length clocks', 'How long a dungeon takes to play'],
+    ['lighthouses', 'Lighthouses', 'And their keepers'],
+    ['roadside', 'Road encounters', 'Ambushes, tolls, caravans and bridges'],
+    ['ferries', 'Boats and crossings', 'Sea lanes, and boats for hire']
+  ]],
+  ['How it looks', [
+    ['view3d', '3D view', 'Tilting and turning the map'],
+    ['models', '3D buildings and trees', 'Off draws flat shapes, which is quicker'],
+    ['shadows', 'Shadows', 'Under buildings and trees'],
+    ['time', 'Time of day', 'Off keeps it at noon'],
+    ['seasons', 'Seasons', 'Off keeps it summer']
+  ]],
+  ['Factions and realms', [
+    ['factions', 'Factions', 'Borders, war fronts and the faction editor'],
+    ['realms', 'Faction names', 'Written across their land', 'factions'],
+    ['tint', 'Faction colors', 'Washed over their land', 'factions'],
+    ['worlds', 'Other realms and doorways', 'Off returns you to the main world']
+  ]],
+  ['In town', [
+    ['signs', 'Names on the streets', 'Shops, big buildings and homes'],
+    ['shopping', 'Shopping', 'What each shop sells, and for how much'],
+    ['markets', 'Market merchants', 'The stalls in market halls and ports', 'shopping'],
+    ['guilds', 'Guilds', 'The guild list, and what links their halls'],
+    ['jobs', 'Job boards', 'Jobs, and their marks on the map', 'guilds']
+  ]],
+  ['Encounters', [
+    ['maps', 'Encounter maps', 'Going into dungeons and buildings'],
+    ['heroes', 'Adventurers', 'The party list and their markers', 'maps'],
+    ['foes', 'Enemy markers', 'Enemies you can move and damage', 'maps'],
+    ['folk', 'Townsfolk markers', 'Shopkeepers, guests and regulars', 'maps'],
+    ['initiative', 'Initiative', 'The turn order', 'maps'],
+    ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],
+    ['stats', 'Stat blocks', 'For monsters and guards', 'maps'],
+    ['traps', 'Traps', 'On the map and in the notes', 'maps'],
+    ['treasure', 'Treasure', 'Chests, and what they hold', 'maps'],
+    ['weather', 'Weather', 'Rain, snow, wind and sand', 'maps'],
+    ['light', 'Lighting', 'Darkness between the torches', 'maps'],
+    ['anim', 'Animation', 'Moving water, grass and flames', 'maps'],
+    ['grid', 'Grid', 'Squares, and names such as G6', 'maps']
+  ]],
+  ['Storyteller tools', [
+    ['menu', 'Right-click menu', 'On the world map'],
+    ['notes', 'Notes on the map', 'The ones only you see'],
+    ['measure', 'Measuring journeys', 'Distance and travel time'],
+    ['hooks', 'Plot hooks and rumors', 'Story ideas in the details panels'],
+    ['adding', 'Adding places', 'The Add place button'],
+    ['paint', 'Painting terrain', 'Under Shape world'],
+    ['search', 'Search', 'The Find a place box'],
+    ['present', 'Players\' screen', 'The second window for players']
+  ]]
+];
+const FEATURE = new Map(FEATURES.flatMap(g => g[1]).map(f => [f[0], f])), LAYERS = ['towns', 'places', 'labels', 'realms', 'tint'], OFF_KEY = 'realmwright.settings';
+let OFF = new Set();
+// is this feature on? One that belongs to another needs that one too
+const feat = id => !OFF.has(id) && (!FEATURE.get(id)[3] || feat(FEATURE.get(id)[3]));
+const knownOff = l => new Set((Array.isArray(l) ? l : []).filter(id => FEATURE.has(id)));
+function readOff() { try { return knownOff(JSON.parse(localStorage.getItem(OFF_KEY))); } catch { return new Set(); } }
+function keepOff() { if (MODE !== 'app') return; try { OFF.size ? localStorage.setItem(OFF_KEY, JSON.stringify([...OFF])) : localStorage.removeItem(OFF_KEY); } catch { /* storage blocked: it still holds until the page closes */ } }
+// kinds of place that can be switched off
+const goneKind = k => k === 'lighthouse' && !feat('lighthouses') || isRoad(k) && !feat('roadside'), gone = q => goneKind(q.kind) || !!q.gate && !feat('worlds');
+
+// the parts that hold still: anything marked data-feat is hidden while its feature is off
+function wearFeatures() {
+  let e = document.getElementById('feat-css'); if (!e) { e = document.createElement('style'); e.id = 'feat-css'; document.head.append(e); }
+  e.textContent = [...FEATURE.keys()].filter(id => !feat(id)).map(id => `[data-feat~="${id}"]{display:none!important}`).join('');
+  [SOLID_TOWN, SOLID_SITE] = feat('models') ? [150, 60] : [Infinity, Infinity];
+  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers input').forEach(i => i.checked = map.show[i.dataset.layer]);
+}
+// switch to another set of features, and bring everything on screen into line
+function setFeatures(next) {
+  const was = new Set([...FEATURE.keys()].filter(feat)); OFF = next; keepOff();
+  const turned = [...FEATURE.keys()].filter(id => feat(id) !== was.has(id)); if (!turned.length) return; const hit = (...l) => l.some(id => turned.includes(id));
+  wearFeatures(); map.dirty = true; if (pres && !pres.closed && pres.realmwright) { pres.realmwright.setFeatures([...OFF]); presView.last = ''; }
+  if (turned.every(id => LAYERS.includes(id))) return;
+  if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
+  if (!feat('measure') && map.trip) endPick(); if (!feat('factions') && facs) closeFactions(); if (!feat('paint') && terr) closeTerrain();
+  if (hit('time')) showTime(root.time); if (hit('seasons')) showSeason(root.season);
+  if (hit('models', 'shadows', 'factions', 'ferries', 'lighthouses', 'roadside', 'worlds')) map.invalidate(true);
+  if (hit('worlds')) { if (!feat('worlds') && hereId()) goRealm(''); drawRealms(); }
+  if (!$('#info').hidden) { const q = world.byId.get(map.sel); if (q ? gone(q) : !feat('guilds')) closeInfo(); else if (q) openPoi(q, true); }
+  for (const k of ['grid', 'anim', 'light']) if (dun && hit(k)) dun[k] = true;
+  if ($('#dun').hidden) return; if (!feat('maps')) return closeDungeon();
+  const o = dun; openDungeon(o.poi, o.level, o.level); Object.assign(dun, { x: o.x, y: o.y, s: o.s, init: o.init, focus: o.focus }); initPanel(true); dunDraw();
+}
+const setFeature = (id, on) => { const n = new Set(OFF); on ? n.delete(id) : n.add(id); setFeatures(n); };
+
+function openSettings() {
+  const d = $('#dlg');
+  d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><p>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
+  <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div></div>
+  <div class="end"><button type="button" class="btn" data-all>Turn everything on</button><button class="btn solid">Done</button></div></form>`;
+  const sync = () => { $$('input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
+  $('form', d).onchange = e => { setFeature(e.target.value, e.target.checked); sync(); };
+  $('[data-all]', d).onclick = () => { setFeatures(new Set()); sync(); $('.end .solid', d).focus(); };
+  sync(); d.showModal();
 }
 
 // ---------- what shops sell ----------
@@ -7196,16 +7309,17 @@ function shopStock(poi, s) {
 // the shop someone is standing in, or null. The market hall trades too
 const withStalls = (poi, s) => ({ ...s, merchants: merchantsOf(world.doc.params.theme, poi, s.id, s.quay) });
 const marketShop = k => ({ id: k.id, name: k.name, type: 'Market', owner: k.keeper.split(', ')[0], folk: k.keeper.split(', ')[1], wares: [] });
-function findShop(poi, ref) { if (!poi || poi.ruined || !isTown(poi.kind)) return null; const C = getCity(world, poi), k = C.marks.find(q => q.id === ref && q.kind === 'market'); const s = k ? marketShop(k) : C.shops.find(q => q.id === ref) || null; return isMarket(s) ? withStalls(poi, s) : s; }
+function findShop(poi, ref) { if (!poi || poi.ruined || !isTown(poi.kind)) return null; const C = getCity(world, poi), k = C.marks.find(q => q.id === ref && q.kind === 'market'); const s = k ? marketShop(k) : C.shops.find(q => q.id === ref) || null; return isMarket(s) && feat('markets') ? withStalls(poi, s) : s; }
 // everyone in town with something to sell, and where to find them. Nobody mentions who trades under the market
-function sellersIn(poi) { const C = getCity(world, poi); return [...C.marks.filter(k => k.kind === 'market').map(marketShop), ...C.shops].flatMap(s => isMarket(s) ? withStalls(poi, s).merchants.map(m => [m, `at ${m.name}, in ${s.name}`]) : [[s, `at ${s.name}, ${s.type.toLowerCase()}`]]); }
+function sellersIn(poi) { const C = getCity(world, poi); return [...C.marks.filter(k => k.kind === 'market').map(marketShop), ...C.shops].flatMap(s => isMarket(s) && feat('markets') ? withStalls(poi, s).merchants.map(m => [m, `at ${m.name}, in ${s.name}`]) : [[s, `at ${s.name}, ${s.type.toLowerCase()}`]]); }
 // whoever this marker sells for: the shopkeeper, or a merchant at a stall
 function sellerOf(t) { if (!dun || !dun.shop || !t || t.dead) return null; if (t.keeper) return dun.shop.s; if (!t.stall) return null; const { town, s } = dun.shop; return [...(s.merchants || []), ...merchantsOf(world.doc.params.theme, town, s.id, s.quay, true)].find(m => m.id === t.stall) || null; }
-const stallList = (poi, s) => `<ul class="hooks">${withStalls(poi, s).merchants.map(m => `<li><b>${esc(m.name)}</b>: ${esc(m.sells)}</li>`).join('')}</ul>`;
-function shopInside(site) { if (!site.inside || site.of.ruined) return null; const town = world.byId.get(site.of.id), s = findShop(town, site.ref); return s && { town, s }; }
+const stallList = (poi, s) => !feat('markets') ? '' : `<ul class="hooks">${withStalls(poi, s).merchants.map(m => `<li><b>${esc(m.name)}</b>: ${esc(m.sells)}</li>`).join('')}</ul>`;
+function shopInside(site) { if (!feat('shopping') || !site.inside || site.of.ruined) return null; const town = world.byId.get(site.of.id), s = findShop(town, site.ref); return s && { town, s }; }
 // in the town's list: no goods, only who to ask. Where buildings cannot be entered, the talk happens right there
-const shopInvite = s => `<p class="note">${canEnter() ? `Go in and talk to ${esc(s.owner)} to see what is for sale.` : `Ask ${esc(s.owner)} what is for sale.`}</p>`;
-const talkBtn = s => canEnter() ? '' : `<button class="btn small solid" data-talk="${esc(s.id)}">${svg('person', 15)}Talk to the shopkeeper</button>`;
+const goAsk = () => canEnter() && feat('folk');   // is there somebody inside to talk to?
+const shopInvite = s => !feat('shopping') ? '' : `<p class="note">${goAsk() ? `Go in and talk to ${esc(s.owner)} to see what is for sale.` : `Ask ${esc(s.owner)} what is for sale.`}</p>`;
+const talkBtn = s => goAsk() || !feat('shopping') ? '' : `<button class="btn small solid" data-talk="${esc(s.id)}">${svg('person', 15)}Talk to the shopkeeper</button>`;
 const plainWord = t => t.toLowerCase().replace(/[’']/g, '').replace(/armour/g, 'armor').replace(/jewell/g, 'jewel').replace(/colour/g, 'color').replace(/grey/g, 'gray');
 function wareFinder(text) { const words = plainWord(text).split(/\s+/).filter(Boolean).map(w => w.length > 3 ? w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1') : w); return (w, title) => { const t = plainWord(`${w.name} ${w.note} ${title}`); return words.every(q => t.includes(q)); }; }
 function openShop(poi, s) {
@@ -7257,7 +7371,7 @@ const paintColor = t => { const G = INK.ground; if (t === 'water' || t === 'rive
 
 // ----- the panel. `terr` is null unless it is open -----
 let terr = null;
-const terrainHtml = () => `<button class="btn wide" data-ter="open">${svg('edit', 18)}Paint terrain</button>`;
+const terrainHtml = () => `<button class="btn wide" data-feat="paint" data-ter="open">${svg('edit', 18)}Paint terrain</button>`;
 function openTerrain() { closeFactions(true); terr = { tool: 'move', size: terr ? terr.size : 60 }; clearTimeout(setParam.t); pend = null; closeInfo(); endPick(); drawForge(); toggleForge(true); $('#forge .scroll').scrollTop = 0; setPaint('move'); }
 function closeTerrain(quiet) { if (!terr) return; terr = null; map.brush = null; document.body.classList.remove('drawing'); map.c.style.cursor = ''; map.dirty = true; if (!quiet) drawForge(); }
 function drawTerrain() {
@@ -8052,6 +8166,7 @@ function editMemo(m, x, y) {
 }
 function dropMemo(m) { change(d => { d.memos = d.memos.filter(q => q.id !== m.id); }, { light: true }); toast('Note removed. Undo brings it back.'); }
 function drawMemos(v, g, hits) {
+  if (!feat('notes')) return;
   for (const m of v.world.doc.memos || []) {
     const p = v.toScreen(m.x, m.y); if (p[0] < -150 || p[1] < -40 || p[0] > v.w + 150 || p[1] > v.h + 40) continue; const hot = v.hover === m.id, k = hot ? 24 : 20, x = p[0] - k / 2, y = p[1] - k, f = k * .34;
     g.save(); g.lineJoin = 'round'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + k, y); g.lineTo(x + k, y + k - f); g.lineTo(x + k - f, y + k); g.lineTo(x, y + k); g.closePath(); g.strokeStyle = INK.paper; g.lineWidth = 5; g.stroke(); g.fillStyle = INK.shop || INK.paper; g.fill(); g.strokeStyle = INK.ink; g.lineWidth = 2; g.stroke();
@@ -8108,7 +8223,7 @@ function dropExtra(id) { const l = dun.level; changeRoom(p => { if (id.startsWit
 function roomMenu(x, y, sx, sy) {
   const D = dun.D, i = roomAt(D, x, y); if (i < 0) return; const o = D.rooms[i], field = D.layout === 'field', at = { room: i, x, y }; dun.hot = i; $$('#dun li[data-r]').forEach((l, k) => l.classList.toggle('on', k === i)); dunDraw();
   const fogged = dun.fog && o.cells.some(c => !dun.fog[c[1] * D.w + c[0]]);
-  showMenu(sx, sy, 'Add to this room', `<b>${esc(o.name)}</b>${dun.fog ? `<button role="menuitem" data-a="fog">${svg('eye', 18)}${fogged ? 'Reveal this room' : 'Cover this room'}</button>` : ''}<button role="menuitem" data-a="foe">${svg('battlefield', 18)}Add monster</button><button role="menuitem" data-a="trap">${svg('close', 18)}Add trap</button><button role="menuitem" data-a="loot">${svg('crate', 18)}Add treasure</button>`, b => {
+  showMenu(sx, sy, 'Add to this room', `<b>${esc(o.name)}</b>${dun.fog ? `<button role="menuitem" data-a="fog">${svg('eye', 18)}${fogged ? 'Reveal this room' : 'Cover this room'}</button>` : ''}<button role="menuitem" data-a="foe">${svg('battlefield', 18)}Add monster</button>${feat('traps') ? `<button role="menuitem" data-a="trap">${svg('close', 18)}Add trap</button>` : ''}${feat('treasure') ? `<button role="menuitem" data-a="loot">${svg('crate', 18)}Add treasure</button>` : ''}`, b => {
     const th = THEMES[world.doc.params.theme], party = world.doc.party || { level: 3, size: 4 }, pick = l => l[Math.floor(Math.random() * l.length)];
     if (b.dataset.a === 'fog') { fogRoom(i, fogged); fogSave(); dunDraw(); return; }
     if (b.dataset.a === 'foe') {
@@ -8131,21 +8246,21 @@ function showMenu(sx, sy, label, html, pick) {
   m.onkeydown = e => { const bs = $$('button', m), i = bs.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d) { e.preventDefault(); bs[(i + d + bs.length) % bs.length].focus(); } if (e.key === 'Escape') { e.stopPropagation(); m.hidden = true; if ($('#dun').hidden) map.c.focus({ preventScroll: true }); } };
 }
 function mapMenu(x, y, sx, sy) {
-  if (map.mode || !okSpot(x, y)) return; const th = world.doc.params.theme, item = (k, icon, text) => `<button role="menuitem" data-a="${k}">${svg(icon, 18)}${text}</button>`;
+  if (!feat('menu') || map.mode || !okSpot(x, y)) return; const th = world.doc.params.theme, item = (k, icon, text, need) => need && !feat(need) ? '' : `<button role="menuitem" data-a="${k}">${svg(icon, 18)}${text}</button>`;
   const r = map.c.getBoundingClientRect(), top = map.hitAt([sx - r.left, sy - r.top]), under = (top && !top.label ? top : map.houseAt([x, y])) || {}, p = under.poi;
-  const spot = item('note', 'memo', 'Add note here') + item('measure', 'measure', 'Measure distance from here') + item('gate', 'portal', 'Open a doorway to another realm') + otherDocs().map(d => `<button role="menuitem" data-realm="${d.realm || ''}">${svg('portal', 18)}See this spot in ${esc(d.title)}</button>`).join('');
+  const spot = item('note', 'memo', 'Add note here', 'notes') + item('measure', 'measure', 'Measure distance from here', 'measure') + item('gate', 'portal', 'Open a doorway to another realm', 'worlds') + (feat('worlds') ? otherDocs() : []).map(d => `<button role="menuitem" data-realm="${d.realm || ''}">${svg('portal', 18)}See this spot in ${esc(d.title)}</button>`).join('');
   // show a menu; `acts` holds what each choice does, and notes and measuring work everywhere
   const menu = (label, title, html, acts) => showMenu(sx, sy, label, `<b>${esc(title)}</b>${html}`, b => { const a = b.dataset.a; if (b.dataset.realm != null) goRealm(b.dataset.realm, p && p.id); else if (acts[a]) acts[a](); else if (a === 'gate') addGate(x, y); else if (a === 'note') editMemo(null, x, y); else if (a === 'measure') measureFrom(x, y); else if (acts.other) acts.other(b); });
   const held = top && top.label && top.label.kind === 'nation' ? world.doc.nations.findIndex((n, k) => factionLabel(world.doc, k) === top.label) : world.realm[landCell(x, y)];
-  if (under.memo) return menu('Note', 'Your note', item('edit', 'edit', 'Read or edit note') + item('del', 'trash', 'Remove note') + item('measure', 'measure', 'Measure distance from here'), { edit: () => editMemo(under.memo), del: () => dropMemo(under.memo) });
-  if (under.shop) return menu('Shop', under.shop.name, `${item('open', 'shop', 'Show details')}${item('in', 'dungeon', 'Look inside')}${item('edit', 'edit', under.shop.guild ? 'Edit this hall' : 'Edit shop')}${under.shop.guild ? item('guild', 'person', 'About the guild') : ''}<hr>${spot}`, { guild: () => openGuild(under.shop.guild), in: () => enterSite(p, under.shop.id), open: () => openTown(p, under.shop.id, true), edit: () => editShop(p, under.shop) });
-  if (under.mark) return menu('Building', under.mark.name, `${item('open', 'city', 'Show details')}${item('in', 'dungeon', 'Look inside')}${item('name', 'edit', 'Rename')}${under.mark.guild ? item('guild', 'person', 'About the guild') : ''}<hr>${spot}`, { guild: () => openGuild(under.mark.guild), in: () => enterSite(p, under.mark.id), open: () => openTown(p, null, true, under.mark.id), name: () => renameMark(p, under.mark) });
-  if (under.home) { const h = under.home; return menu('Building', homeTitle(h), `${item('open', 'village', 'Show details')}${item('in', 'dungeon', 'Look inside')}${item('name', 'edit', h.name ? 'Rename' : 'Name this building')}${item('who', 'person', h.who ? 'Someone else lives here' : 'Who lives here?')}${item('del', 'trash', 'Make it an ordinary house')}<hr>${spot}`, { in: () => enterSite(p, h.id), open: () => openTown(p, null, true, h.id), name: () => nameHome(p, h), who: () => moveIn(p, h), del: () => dropHome(p, h) }); }
-  if (p) return menu('Place', p.name, `${item('open', 'search', 'Show details')}${PLACE_KINDS[p.kind] ? item('enter', 'dungeon', 'Open encounter map') : isTown(p.kind) ? item('visit', 'town', 'Zoom to streets') + item('convert', 'person', 'Change its people or faction') : ''}${item('secret', p.secret ? 'eye' : 'hide', p.secret ? 'Reveal to players' : 'Hide from players')}${item('edit', 'edit', 'Edit')}<hr>${spot}`, { open: () => openPoi(p, true), enter: () => { openPlace(p); openDungeon(p); }, visit: () => { openTown(p, null, true); visit(p); }, secret: () => toggleSecret(p), edit: () => editPlace(p), convert: () => convertTown(p), measure: () => measureFrom(p.x, p.y, p.name) });
+  if (under.memo) return menu('Note', 'Your note', item('edit', 'edit', 'Read or edit note') + item('del', 'trash', 'Remove note') + item('measure', 'measure', 'Measure distance from here', 'measure'), { edit: () => editMemo(under.memo), del: () => dropMemo(under.memo) });
+  if (under.shop) return menu('Shop', under.shop.name, `${item('open', 'shop', 'Show details')}${item('in', 'dungeon', 'Look inside', 'maps')}${item('edit', 'edit', under.shop.guild ? 'Edit this hall' : 'Edit shop')}${under.shop.guild ? item('guild', 'person', 'About the guild', 'guilds') : ''}<hr>${spot}`, { guild: () => openGuild(under.shop.guild), in: () => enterSite(p, under.shop.id), open: () => openTown(p, under.shop.id, true), edit: () => editShop(p, under.shop) });
+  if (under.mark) return menu('Building', under.mark.name, `${item('open', 'city', 'Show details')}${item('in', 'dungeon', 'Look inside', 'maps')}${item('name', 'edit', 'Rename')}${under.mark.guild ? item('guild', 'person', 'About the guild', 'guilds') : ''}<hr>${spot}`, { guild: () => openGuild(under.mark.guild), in: () => enterSite(p, under.mark.id), open: () => openTown(p, null, true, under.mark.id), name: () => renameMark(p, under.mark) });
+  if (under.home) { const h = under.home; return menu('Building', homeTitle(h), `${item('open', 'village', 'Show details')}${item('in', 'dungeon', 'Look inside', 'maps')}${item('name', 'edit', h.name ? 'Rename' : 'Name this building')}${item('who', 'person', h.who ? 'Someone else lives here' : 'Who lives here?')}${item('del', 'trash', 'Make it an ordinary house')}<hr>${spot}`, { in: () => enterSite(p, h.id), open: () => openTown(p, null, true, h.id), name: () => nameHome(p, h), who: () => moveIn(p, h), del: () => dropHome(p, h) }); }
+  if (p) return menu('Place', p.name, `${item('open', 'search', 'Show details')}${PLACE_KINDS[p.kind] ? item('enter', 'dungeon', 'Open encounter map', 'maps') : isTown(p.kind) ? item('visit', 'town', 'Zoom to streets') + item('convert', 'person', feat('factions') ? 'Change its people or faction' : 'Change its people') : ''}${item('secret', p.secret ? 'eye' : 'hide', p.secret ? 'Reveal to players' : 'Hide from players')}${item('edit', 'edit', 'Edit')}<hr>${spot}`, { open: () => openPoi(p, true), enter: () => { openPlace(p); openDungeon(p); }, visit: () => { openTown(p, null, true); visit(p); }, secret: () => toggleSecret(p), edit: () => editPlace(p), convert: () => convertTown(p), measure: () => measureFrom(p.x, p.y, p.name) });
   const hit = map.buildingAt([x, y]), town = hit && !hit.poi.ruined ? hit.poi : null;
-  if (town) return menu('Building', 'This building', `${item('in', 'dungeon', 'Look inside')}${item('who', 'person', 'Who lives here?')}${item('name', 'edit', 'Name this building')}${item('guild', 'person', 'Open a guild hall here')}${spot}<hr><b>Create shop</b><button role="menuitem" data-t="">${svg('dice', 18)}Surprise me</button>${THEMES[th].allShops.map(s => s.type).sort((a, b) => a.localeCompare(b)).map(t => `<button role="menuitem" data-t="${esc(t)}">${svg('shop', 18)}${esc(t)}</button>`).join('')}`, { in: () => enterSite(town, houseRef(hit.b)), who: () => moveIn(town, null, hit.b.m), name: () => nameHome(town, null, hit.b.m), guild: () => addHall(town, hit.b.m), other: b => createShop(town, b.dataset.t, hit.b.m) });
+  if (town) return menu('Building', 'This building', `${item('in', 'dungeon', 'Look inside', 'maps')}${item('who', 'person', 'Who lives here?')}${item('name', 'edit', 'Name this building')}${item('guild', 'person', 'Open a guild hall here', 'guilds')}${spot}<hr><b>Create shop</b><button role="menuitem" data-t="">${svg('dice', 18)}Surprise me</button>${THEMES[th].allShops.map(s => s.type).sort((a, b) => a.localeCompare(b)).map(t => `<button role="menuitem" data-t="${esc(t)}">${svg('shop', 18)}${esc(t)}</button>`).join('')}`, { in: () => enterSite(town, houseRef(hit.b)), who: () => moveIn(town, null, hit.b.m), name: () => nameHome(town, null, hit.b.m), guild: () => addHall(town, hit.b.m), other: b => createShop(town, b.dataset.t, hit.b.m) });
   const wet = riverNear(x, y), enc = k => `<button role="menuitem" data-k="${k}">${svg(k, 18)}${esc(kindLabel(th, k))}</button>`, ks = Object.keys(ROAD).filter(k => !onRiver(k));
-  menu('Map', 'This spot', `${spot}${wet ? `<hr><b>At the river</b>${Object.keys(ROAD).filter(onRiver).map(enc).join('')}` : ''}<hr><b>Add encounter</b>${ks.map(enc).join('')}<button role="menuitem" data-k="any">${svg('dice', 18)}Surprise me</button><hr><button role="menuitem" data-k="place">${svg('plus', 18)}Add another kind of place</button>${item('factions', 'war', 'Edit factions and borders')}`, { factions: () => openFactions(held), other: b => { const k = b.dataset.k; if (k === 'place') return placeAtSpot(x, y); const pick = k === 'any' ? ks[Math.floor(Math.random() * ks.length)] : k; onRiver(pick) && wet ? addEncounter(pick, wet[0], wet[1], true) : addEncounter(pick, x, y); } });
+  menu('Map', 'This spot', `${spot}${wet && feat('roadside') ? `<hr><b>At the river</b>${Object.keys(ROAD).filter(onRiver).map(enc).join('')}` : ''}${feat('roadside') ? `<hr><b>Add encounter</b>${ks.map(enc).join('')}<button role="menuitem" data-k="any">${svg('dice', 18)}Surprise me</button>` : ''}<hr>${feat('adding') ? `<button role="menuitem" data-k="place">${svg('plus', 18)}Add another kind of place</button>` : ''}${item('factions', 'war', 'Edit factions and borders', 'factions')}`, { factions: () => openFactions(held), other: b => { const k = b.dataset.k; if (k === 'place') return placeAtSpot(x, y); const pick = k === 'any' ? ks[Math.floor(Math.random() * ks.length)] : k; onRiver(pick) && wet ? addEncounter(pick, wet[0], wet[1], true) : addEncounter(pick, x, y); } });
 }
 // the closest point on a river to a right-click, if there is one within reach at this zoom
 function riverNear(x, y) {
@@ -8155,8 +8270,8 @@ function riverNear(x, y) {
 }
 // ----- inside buildings. Changes are kept on the town, under the building they belong to -----
 function editSite(site, fn) { const town = world.byId.get(site.of.id); change(() => { const all = { ...(town.insides || {}) }, mine = { ...(all[site.key] || {}) }; fn(mine); all[site.key] = mine; town.insides = all; }, { light: true }); return siteOf(world, town, site.ref); }
-const canEnter = () => !(PLAYER && world.doc.noDungeons);
-function enterSite(poi, ref) { const s = siteOf(world, poi, ref); if (s) openDungeon(s); }
+const canEnter = () => feat('maps') && !(PLAYER && world.doc.noDungeons);
+function enterSite(poi, ref) { const s = canEnter() && siteOf(world, poi, ref); if (s) openDungeon(s); }
 const enterBtn = ref => canEnter() ? `<button class="btn small solid" data-in="${ref}">${svg('dungeon', 15)}Look inside</button>` : '';
 function newInside(site, done, add) {
   const was = site.plan || {}, opt = (v, label, sel) => `<option value="${v}" ${String(v) === String(sel == null ? '' : sel) ? 'selected' : ''}>${esc(label)}</option>`;
@@ -8179,7 +8294,7 @@ const $$ = (q, el = document) => [...el.querySelectorAll(q)];
 const KEY = 'realmwright.autosave', APP_JS = $('#app-js').textContent;   // kept before the page is built, for share files
 const EMBED = (() => { const e = document.getElementById('realm-data'); try { return e && e.textContent.trim() ? JSON.parse(e.textContent) : null; } catch { return null; } })();
 const MODE = EMBED ? EMBED.mode : 'app';                  // app | gm (shared, editable) | player (shared, read only)
-const PLAYER = MODE === 'player';
+const PLAYER = MODE === 'player'; OFF = EMBED ? knownOff(EMBED.off) : readOff();   // a shared copy brings its own settings
 let world, map, undoStack = [], dirtyDoc = false, building = false;
 
 const SLIDERS = [
@@ -8196,14 +8311,14 @@ function build() {
   <div id="map"></div>
   <header id="top">
     ${PLAYER ? `<h1 class="title"></h1>` : `<button class="btn" id="b-world" aria-expanded="false" aria-controls="forge">${svg('sliders')}<span>Shape world</span></button><input id="title" class="title" aria-label="World name" spellcheck="false" maxlength="60">`}
-    <div class="find"><label>${svg('search', 18)}<input id="find" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></label><ul id="found" hidden></ul></div>
-    ${PLAYER ? '' : `<button class="btn" id="b-add">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button>
-    <span class="gap"></span><button class="btn" id="b-present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" id="b-open">${svg('open')}<span>Open</span></button><button class="btn" id="b-save">${svg('save')}<span>Save</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button>`}
+    <div class="find" data-feat="search"><label>${svg('search', 18)}<input id="find" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></label><ul id="found" hidden></ul></div>
+    ${PLAYER ? '' : `<button class="btn" id="b-add" data-feat="adding">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button>
+    <span class="gap"></span><button class="btn" id="b-present" data-feat="present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" id="b-open">${svg('open')}<span>Open</span></button><button class="btn" id="b-save">${svg('save')}<span>Save</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button><button class="btn icon" id="b-set" title="Settings" aria-label="Settings" aria-haspopup="dialog">${svg('gear')}</button>`}
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
-  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag or Shift-drag: up and down to tilt, sideways to turn"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-north" hidden aria-label="Face north again" title="Face north again"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l4 10H8z" fill="currentColor"/><path d="M8 12l4 10 4-10"/></svg></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
-    <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
+  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" data-feat="view3d" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag or Shift-drag: up and down to tilt, sideways to turn"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-north" hidden aria-label="Face north again" title="Face north again"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l4 10H8z" fill="currentColor"/><path d="M8 12l4 10 4-10"/></svg></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
+    <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label ${FEATURE.get(l[0])[3] ? `data-feat="${FEATURE.get(l[0])[3]}"` : ''}><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
     <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
     <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
   <div id="almanac">${calHtml()}${dayHtml()}</div><div id="realms" role="group" aria-label="Realm" hidden></div>
@@ -8215,7 +8330,7 @@ function build() {
 // ---------- start ----------
 function start() {
   build();
-  map = new MapView($('#map')); map.viewer = PLAYER;
+  map = new MapView($('#map')); map.viewer = PLAYER; wearFeatures();
   map.pad = () => innerWidth < 760 ? [0, 0] : [$('#forge') && !$('#forge').hidden ? 340 : 0, !$('#info').hidden ? 380 : 0];
   // double-click: into the streets of a town, or right up to a building. Already close enough? Then just zoom in
   map.on.goto = h => {
@@ -8269,7 +8384,7 @@ function drawForge() {
   const p = world.doc.params, sl = (id, label, a, b, lo = 0, hi = 100) => `<div class="sl"><label for="s-${id}">${label}</label><input type="range" id="s-${id}" data-p="${id}" min="${lo}" max="${hi}" value="${p[id]}" aria-describedby="e-${id}"><div class="ends" id="e-${id}"><span>${a}</span><span>${b}</span></div></div>`;
   $('#forge').innerHTML = `<div class="head"><h2>Shape world</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll">
   <h3>Mood</h3><div class="moods" role="radiogroup" aria-label="Mood">${Object.values(THEMES).filter(t => !t.mirror).map(t => `<button role="radio" aria-checked="${t.id === p.theme}" data-theme="${t.id}"><canvas width="112" height="64" data-art="${t.id}"></canvas><b>${t.name}</b></button>`).join('')}</div><p class="note" id="mood-tag">${esc(THEMES[p.theme].tag)}.</p><button class="btn small" id="b-suit" hidden>Match the land to this mood</button>
-  <h3>Land</h3><div class="sl"><label for="s-shape">Shape of the land</label><select id="s-shape">${SHAPES.map(s => `<option value="${s[0]}" ${s[0] === p.landmass ? 'selected' : ''}>${s[1]}</option>`).join('')}</select></div>${SLIDERS.map(s => sl(...s)).join('')}${terrainHtml()}<p class="note">Draw land, water, rivers, mountains and forests on the map by hand.</p>
+  <h3>Land</h3><div class="sl"><label for="s-shape">Shape of the land</label><select id="s-shape">${SHAPES.map(s => `<option value="${s[0]}" ${s[0] === p.landmass ? 'selected' : ''}>${s[1]}</option>`).join('')}</select></div>${SLIDERS.map(s => sl(...s)).join('')}${terrainHtml()}<p class="note" data-feat="paint">Draw land, water, rivers, mountains and forests on the map by hand.</p>
   <h3>People and peril</h3>${PEOPLE.map(s => sl(...s)).join('')}
   <h3>Town names</h3><label for="s-names" class="note">One per line, biggest places first. Any left over are made up for you.</label><textarea id="s-names" rows="5" placeholder="Greywater&#10;Saint Orla&#10;Low Harrow">${esc((p.names || []).join('\n'))}</textarea>
   <h3>Seed</h3><div class="row"><input id="s-seed" value="${esc(p.seed)}" aria-label="World seed" maxlength="60" spellcheck="false"><button class="btn icon" id="b-dice" title="Roll a new seed" aria-label="Roll a new seed">${svg('dice')}</button></div><p class="note">The same seed and sliders always make the same world.</p>${factionsHtml()}${guildsHtml()}${realmListHtml()}</div>
@@ -8318,13 +8433,13 @@ const notesHtml = poi => PLAYER || !poi.notes ? '' : `<h3>Storyteller notes</h3>
 
 function openTown(poi, shopId, still, markId) {
   const f = townFacts(world, poi), nat = nationAt(world, poi.x, poi.y), city = getCity(world, poi), shops = city.shops, marks = city.marks, homes = city.homes; select(poi);
-  const e = panel(`${headHtml(poi, `${esc(townKind(poi))}${nat ? ' in ' + esc(nat.name) : ''}`)}<div class="scroll">${tags(poi)}${frontHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
+  const e = panel(`${headHtml(poi, `${esc(townKind(poi))}${nat && feat('factions') ? ' in ' + esc(nat.name) : ''}`)}<div class="scroll">${tags(poi)}${frontHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
   <dl><div><dt>People</dt><dd>${poi.ruined ? 'Few, if any' : f.pop.toLocaleString('en')}</dd></div><div><dt>Ruled by</dt><dd>${esc(cap1(f.ruler))}</dd></div><div><dt>Speaks for the town</dt><dd>${esc(f.speaker)}, ${esc(f.speakerFolk)}</dd></div></dl>
-  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button>${PLAYER ? '' : `<button class="btn" data-do="convert">${svg('person', 18)}People and faction</button>`}</div>${seaHtml(poi)}${jobsBox('here|' + poi.id)}${crossHtml(poi)}${notesHtml(poi)}
-  ${PLAYER ? '' : `<h3>What is going on</h3><ul class="hooks">${f.hooks.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`}
+  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button>${PLAYER ? '' : `<button class="btn" data-do="convert">${svg('person', 18)}${feat('factions') ? 'People and faction' : 'Its people'}</button>`}</div>${seaHtml(poi)}${jobsBox('here|' + poi.id)}${crossHtml(poi)}${notesHtml(poi)}
+  ${PLAYER || !feat('hooks') ? '' : `<h3>What is going on</h3><ul class="hooks">${f.hooks.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`}
   ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}${guildLinks(k.guild, poi)}${k.kind === 'market' && !poi.ruined ? stallList(poi, marketShop(k)) + shopInvite(marketShop(k)) : ''}<div class="acts">${enterBtn(k.id)}${k.kind === 'market' && !poi.ruined ? talkBtn(marketShop(k)) : ''}<button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
   ${homesHtml(homes, markId)}
-  ${poi.ruined ? '' : `<div class="h3row"><h3>Shops and services</h3>${PLAYER ? '' : `<button class="btn small" data-do="addshop">${svg('plus', 16)}Add shop</button><button class="btn small" data-do="addhall">${svg('plus', 16)}Guild hall</button>`}</div><div class="shops">${shops.map(s => `<details data-shop="${s.id}" ${s.id === shopId ? 'open' : ''}><summary><b>${esc(s.name)}</b><span>${esc(s.type)}</span></summary><p>${esc(s.purpose)}.</p><p>Run by <b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}${s.trait ? `, who ${esc(s.trait)}` : ''}.</p>${harborHtml(s, poi)}${isMarket(s) ? stallList(poi, s) : ''}${shopInvite(s)}${PLAYER || !s.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(s.secret)}</p>`}${guildLinks(s.guild, poi)}<div class="acts">${enterBtn(s.id)}${talkBtn(s)}<button class="btn small" data-go="${s.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-edit="${s.id}">Edit</button>`}</div></details>`).join('')}</div>`}
+  ${poi.ruined ? '' : `<div class="h3row"><h3>Shops and services</h3>${PLAYER ? '' : `<button class="btn small" data-do="addshop">${svg('plus', 16)}Add shop</button><button class="btn small" data-do="addhall" data-feat="guilds">${svg('plus', 16)}Guild hall</button>`}</div><div class="shops">${shops.map(s => `<details data-shop="${s.id}" ${s.id === shopId ? 'open' : ''}><summary><b>${esc(s.name)}</b><span>${esc(s.type)}</span></summary><p>${esc(s.purpose)}.</p><p>Run by <b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}${s.trait ? `, who ${esc(s.trait)}` : ''}.</p>${harborHtml(s, poi)}${isMarket(s) ? stallList(poi, s) : ''}${shopInvite(s)}${PLAYER || !s.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(s.secret)}</p>`}${guildLinks(s.guild, poi)}<div class="acts">${enterBtn(s.id)}${talkBtn(s)}<button class="btn small" data-go="${s.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-edit="${s.id}">Edit</button>`}</div></details>`).join('')}</div>`}
   ${editBar(poi)}</div>`);
   if (markId) { map.selShop = poi.id + markId; const d = $(`[data-mark="${markId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
   if (shopId) { map.selShop = poi.id + shopId; const d = $(`[data-shop="${shopId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
@@ -8338,12 +8453,12 @@ function openTown(poi, shopId, still, markId) {
   };
 }
 const visit = poi => map.flyTo(poi.x, poi.y, Math.min(map.w - map.inset[0] - map.inset[1], map.h - 90) / (TOWN_KINDS[poi.kind].r * 2.75));
-const clocksHtml = poi => { const n = placeClocks(world.doc, poi); return n ? `<p class="clocks" title="${LENGTHS[n]}"><span role="img" aria-label="Length ${n} of 5">${svg('clock', 17).repeat(n)}</span>${LENGTHS[n]}</p>` : ''; };
+const clocksHtml = poi => { const n = feat('clocks') && placeClocks(world.doc, poi); return n ? `<p class="clocks" title="${LENGTHS[n]}"><span role="img" aria-label="Length ${n} of 5">${svg('clock', 17).repeat(n)}</span>${LENGTHS[n]}</p>` : ''; };
 function openPlace(poi) {
-  const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && !(PLAYER && world.doc.noDungeons); select(poi);
+  const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && canEnter(), hooks = !PLAYER && feat('hooks'); select(poi);
   const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${frontHtml(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
   ${poi.kind === 'lighthouse' && !poi.ruined ? keeperHtml(poi) : ''}<div class="acts"><button class="btn small" data-do="look">${svg('search', 16)}Zoom to it</button></div>
-  ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${jobsBox('here|' + poi.id)}${crossHtml(poi)}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
+  ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${jobsBox('here|' + poi.id)}${crossHtml(poi)}${notesHtml(poi)}${f.twist && hooks ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && hooks ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
   if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false, ground: groundOf(poi) }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
   e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); if (b.dataset.do === 'look') map.flyTo(poi.x, poi.y, 1100);
     if (b.dataset.ask) askKeeper(poi, b.dataset.ask, $('.keeper', e)); if (b.dataset.job) { const q = world.byId.get(b.dataset.job); if (q) { map.flyTo(q.x, q.y, 1100); openPoi(q); } } };
@@ -8362,7 +8477,7 @@ let placeAt = null;
 function pickSpot(msg, fn) { endPick(); map.mode = 'place'; map.c.style.cursor = 'crosshair'; const h = $('#hint'); h.innerHTML = `${esc(msg)} <button class="btn small">Cancel</button>`; h.hidden = false; $('button', h).onclick = endPick; placeAt = (x, y) => { if (fn(x, y) !== false) endPick(); }; }
 function endPick() { map.mode = null; map.trip = null; map.dirty = true; placeAt = null; $('#hint').hidden = true; map.c.style.cursor = ''; }
 function okSpot(x, y) { if (x < 0 || y < 0 || x > WW || y > WH) { toast('That is off the edge of the world'); return false; } return true; }
-const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).filter(k => !isRoad(k)).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="On the road">${Object.keys(ROAD).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option><option value="lighthouse" ${sel === 'lighthouse' ? 'selected' : ''}>Lighthouse</option></optgroup>`; };
+const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).filter(k => !isRoad(k) && (k === sel || !goneKind(k))).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup>${feat('roadside') || isRoad(sel) ? `<optgroup label="On the road">${Object.keys(ROAD).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup>` : ''}<optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option>${feat('lighthouses') || sel === 'lighthouse' ? `<option value="lighthouse" ${sel === 'lighthouse' ? 'selected' : ''}>Lighthouse</option>` : ''}</optgroup>`; };
 function dialog(html, onOk) {
   const d = $('#dlg'); d.innerHTML = `<form method="dialog">${html}</form>`; d.showModal(); const f = $('form', d);
   f.onsubmit = e => { e.preventDefault(); if (onOk(Object.fromEntries(new FormData(f)), e.submitter && e.submitter.value) !== false) d.close(); }; $$('[data-cancel]', d).forEach(b => b.onclick = () => d.close()); return d;
@@ -8419,7 +8534,7 @@ function renameLabel(l) {
 
 // ---------- encounter maps ----------
 let dun = null;
-const statHtml = (b, c, id) => `<details class="stat"><summary><b>${esc(cap1(b.name))}${c > 1 ? ` <i>×${c}</i>` : ''}</b><span>AC ${b.ac}, HP ${b.hp}</span></summary>
+const statHtml = (b, c, id) => !feat('stats') ? id ? `<p><button class="btn small" data-rm="${id}">Remove ${esc(b.name)}</button></p>` : '' : `<details class="stat"><summary><b>${esc(cap1(b.name))}${c > 1 ? ` <i>×${c}</i>` : ''}</b><span>AC ${b.ac}, HP ${b.hp}</span></summary>
   <p class="kind">${esc(b.kind)}, challenge ${b.cr} (${b.xp.toLocaleString('en')} XP${c > 1 ? ' each' : ''})</p>
   <p><b>Armor class</b> ${b.ac}</p><p><b>Hit points</b> ${b.hp} (${b.dice})</p><p><b>Speed</b> ${b.speed}</p><p><b>Initiative</b> ${b.init}, <b>passive Perception</b> ${b.see}</p>
   <div class="abil">${b.scores.map(q => `<div><b>${q[0]}</b>${q[1]}<span>${q[2]}</span></div>`).join('')}</div>
@@ -8451,19 +8566,20 @@ function weatherFor(poi) {
 }
 // from: the floor the party was on, so they arrive by the stairs between the two, or stay put when it is the same floor
 function openDungeon(poi, level = 0, from = null) {
-  stopDunAnim(); const stood = dun && dun.tokens && from === level ? new Map(dun.tokens.filter(t => t.role === 'hero').map(t => [t.hero, t])) : null;
-  const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false);
-  const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = !(dun && dun.anim === false), light = !(dun && dun.light === false), weather = D.field && WEATHERS[poi.weather] ? poi.weather : 'clear', skies = D.field ? weatherFor(poi) : [];
+  if (!feat('maps')) return; stopDunAnim(); const stood = dun && dun.tokens && from === level ? new Map(dun.tokens.filter(t => t.role === 'hero').map(t => [t.hero, t])) : null;
+  const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = feat('grid') && !(dun && dun.grid === false);
+  const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = feat('anim') && !(dun && dun.anim === false), light = feat('light') && !(dun && dun.light === false), weather = D.field && WEATHERS[poi.weather] ? poi.weather : 'clear', skies = D.field ? weatherFor(poi) : [];
   const party = world.doc.party || { level: 3, size: 4 }; level = D.level;
-  const tokens = spawnEnemyTokens(D, party); tokens.push(...spawnPeople(D, tokens)); foeLoad(poi, level, tokens); tokens.push(...heroTokens(D, tokens, from).map(t => { const o = stood && stood.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; }));
+  // everyone is placed first and only then left out, so the rest stand where they always do
+  const all = spawnEnemyTokens(D, party); all.push(...spawnPeople(D, all)); const tokens = all.filter(t => t.role === 'npc' ? feat('folk') && (!t.stall || feat('markets')) : feat('foes')); foeLoad(poi, level, tokens); tokens.push(...heroTokens(D, tokens, from).map(t => { const o = stood && stood.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; }));
   dun = { poi, D, gm, grid, showEnemies, anim, light, fogTool: null, fogVer: 0, sel: new Set(), box: null, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
-  dun.shop = shopInside(poi); dun.board = hallBoard(poi, D); fogLoad(); if (!dun.fog && gm && !PLAYER && pres && !pres.closed) fogStart();
+  dun.shop = shopInside(poi); dun.board = hallBoard(poi, D); fogLoad(); if (!dun.fog && feat('fog') && gm && !PLAYER && pres && !pres.closed) fogStart();
   if (dun.fog && fogWalk && !PLAYER && from != null && from !== level && tokens.filter(t => t.role === 'hero' && fogSee(Math.floor(t.x), Math.floor(t.y))).length) fogSave();   // the party looks around as it comes off the stairs
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
   el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
-  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${skies.concat(skies.includes(weather) ? [] : [weather]).map(k => `<option value="${k}" ${k === weather ? 'selected' : ''}>${WEATHERS[k].name}</option>`).join('')}</select></label>` : ''}${darknessOf(D) ? `<label class="check" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" title="${D.house ? 'Show markers for everyone in the building' : 'Automatically place draggable tokens where enemies spawn'}"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> ${D.house ? 'People' : 'Enemy markers'}</label>${gm && tokens.length ? `<button class="btn small" data-d="respawn" title="Put everyone but the adventurers back where they started" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="present" aria-pressed="${!!(pres && !pres.closed)}" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside>${dun.shop ? `<div class="shopbar"><button class="btn small solid" data-d="shop">${svg('person', 16)}${dun.shop.s.merchants ? 'Everything in this market' : `What ${esc(dun.shop.s.owner.split(' ')[0])} sells`}</button></div>` : ''}${fogBar()}${heroesHtml()}<div class="initiative">${initHtml()}</div><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}${dun.board ? `<div class="quests">${jobsBox(`hall|${dun.board.guild}|${dun.board.town}`)}</div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  <label class="check" data-feat="grid"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check" data-feat="anim"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check" data-feat="weather">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${skies.concat(skies.includes(weather) ? [] : [weather]).map(k => `<option value="${k}" ${k === weather ? 'selected' : ''}>${WEATHERS[k].name}</option>`).join('')}</select></label>` : ''}${darknessOf(D) ? `<label class="check" data-feat="light" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" ${feat('foes') || feat('folk') && D.house ? '' : 'hidden'} title="${D.house ? 'Show markers for everyone in the building' : 'Automatically place draggable tokens where enemies spawn'}"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> ${D.house ? 'People' : 'Enemy markers'}</label>${gm && tokens.some(t => t.role !== 'hero') ? `<button class="btn small" data-d="respawn" title="Put everyone but the adventurers back where they started" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="present" data-feat="present" aria-pressed="${!!(pres && !pres.closed)}" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button>${PLAYER ? '' : `<button class="btn icon" data-d="set" title="Settings" aria-label="Settings" aria-haspopup="dialog">${svg('gear')}</button>`}</header>
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside>${dun.shop ? `<div class="shopbar"><button class="btn small solid" data-d="shop">${svg('person', 16)}${dun.shop.s.merchants ? 'Everything in this market' : `What ${esc(dun.shop.s.owner.split(' ')[0])} sells`}</button></div>` : ''}${fogBar()}${heroesHtml()}<div class="initiative" data-feat="initiative">${initHtml()}</div><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}${dun.board ? `<div class="quests">${jobsBox(`hall|${dun.board.guild}|${dun.board.town}`)}</div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.filter(t => t !== 'Trapped' || feat('traps')).map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${(feat('traps') ? [...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])] : []).map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot && feat('treasure') ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(feat('treasure') && o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
   el.hidden = false; paintDungeon(); fitDungeon(); startDunAnim();
   // the bar above can change height by itself, and the map must keep the size that clicks are measured by
   new ResizeObserver(() => { const c = $('#dun .stage canvas'); if (c && !el.hidden && dun && dun.img && (Math.abs(c.height - c.clientHeight * dun.d) > 2 || Math.abs(c.width - c.clientWidth * dun.d) > 2)) fitDungeon(); }).observe($('.stage', el));
@@ -8480,19 +8596,22 @@ function foeLoad(poi, level, tokens) {
 function foeSave() {
   if (PLAYER || !dun) return; const p = dun.poi, k = fightKey(p), l = {}, all = root.fights || {}, was = all[k];
   for (const t of dun.tokens) if (t.role !== 'hero' && (t.dead || t.hp < t.maxHp || t.x !== t.spawnX || t.y !== t.spawnY)) l[t.id] = [t.name, t.maxHp - t.hp, t.dead ? 1 : 0, +t.x.toFixed(2), +t.y.toFixed(2)];
-  const f = was && was.k === fightPlan(p) ? was : { k: fightPlan(p), l: {} }; if (Object.keys(l).length) f.l[dun.level] = l; else delete f.l[dun.level];
+  const f = was && was.k === fightPlan(p) ? was : { k: fightPlan(p), l: {} }, here = new Set(dun.tokens.map(t => t.id));
+  if (!feat('foes') || !feat('folk') || !feat('markets')) for (const [id, q] of Object.entries(f.l[dun.level] || {})) if (!here.has(id)) l[id] = q;   // keep what befell those switched off in the settings
+  if (Object.keys(l).length) f.l[dun.level] = l; else delete f.l[dun.level];
   if (Object.keys(f.l).length) all[k] = f; else { if (!was) return; delete all[k]; } root.fights = all; stash();
 }
 const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
-function paintDungeon() { dun.pimg = null; dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi), liveAnim: true, hideMarks: dun.showEnemies, keys: dun.gm }); }   // room numbers are for the storyteller's notes
+function paintDungeon() { dun.pimg = null; dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi), liveAnim: true, hideMarks: dun.showEnemies || !feat('foes'), keys: dun.gm }); }   // room numbers are for the storyteller's notes
 function fitDungeon() { const st = $('#dun .stage'), c = $('canvas', st), d = devicePixelRatio || 1, r = st.getBoundingClientRect(); c.width = r.width * d; c.height = r.height * d; dun.d = d; dun.s = Math.min(r.width / dun.img.c.width, r.height / dun.img.c.height) * .97; dun.x = (r.width - dun.img.c.width * dun.s) / 2; dun.y = (r.height - dun.img.c.height * dun.s) / 2; dunDraw(); }
+const skyNow = () => dun.D.field && feat('weather') && dun.poi.weather || 'clear';
 function dunDraw() {
   const c = $('#dun canvas'); if (!c || !dun || !dun.img) return;
   const g = c.getContext('2d'), k = dun.d;
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
   g.setTransform(k * dun.s, 0, 0, k * dun.s, k * dun.x, k * dun.y); g.imageSmoothingQuality = 'high';
   g.drawImage(dun.img.c, 0, 0);
-  const wk = dun.D.field ? dun.poi.weather || 'clear' : 'clear'; ANIM_WIND = (WEATHERS[wk] && WEATHERS[wk].wind) || 1;
+  const wk = skyNow(); ANIM_WIND = (WEATHERS[wk] && WEATHERS[wk].wind) || 1;
   drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm, light: dun.light });
   drawWeather(g, dun.D, dun.img, dun.frame, wk);
   if (dun.hot >= 0) { const o = dun.D.rooms[dun.hot], P = dun.img.P; if (o) { g.strokeStyle = INK.ink; g.lineWidth = 5; g.beginPath(); g.arc(o.cx * P + dun.img.pad, o.cy * P + dun.img.pad, P * .8, 0, 7); g.stroke(); } }
@@ -8509,7 +8628,7 @@ function dunDraw() {
 // Saved on the place, one map per level, as hex digits of 4 cells each. A new layout starts with no fog.
 const fogKey = () => dun.level + ':' + dun.D.w + 'x' + dun.D.h + ':' + dun.D.rooms.length;
 function fogLoad() {
-  const f = dun.poi.fog && dun.poi.fog[fogKey()], D = dun.D; dun.fog = dun.fogA = null; dun.fogVer++;
+  const f = feat('fog') && dun.poi.fog ? dun.poi.fog[fogKey()] : null, D = dun.D; dun.fog = dun.fogA = null; dun.fogVer++;
   if (f == null) return; const a = dun.fog = new Uint8Array(D.w * D.h);
   for (let i = 0; i < a.length; i++) a[i] = parseInt(f[i >> 2] || '0', 16) >> (i & 3) & 1;
 }
@@ -8534,7 +8653,7 @@ function fogBrush(gx, gy, on) {
 function fogStart() { const D = dun.D; dun.fog = new Uint8Array(D.w * D.h); const s = D.stairs.find(q => q.dir === 'in'), at = s ? roomAt(D, s.x, s.y) : -1; fogRoom(at >= 0 ? at : 0, true); if (fogWalk) for (const t of dun.tokens) if (t.role === 'hero') fogSee(Math.floor(t.x), Math.floor(t.y)); dun.fogA = null; dun.fogVer++; fogSave(); }
 function fogBar() {
   const on = !!dun.fog, t = dun.fogTool;
-  return `<div class="fogbar"><label class="check"><input type="checkbox" data-d="fog" ${on ? 'checked' : ''}> Fog of war</label>${on ? `<label class="check"><input type="checkbox" data-d="fogwalk" ${fogWalk ? 'checked' : ''}> Adventurers clear it as they move</label><p>Players see only what is revealed. You can also right-click a room, or drag with a brush.</p><div class="row"><div class="seg" role="group" aria-label="Fog brush"><button class="btn small" data-d="fogshow" aria-pressed="${t === 'show'}">Reveal brush</button><button class="btn small" data-d="foghide" aria-pressed="${t === 'hide'}">Cover brush</button></div><button class="btn small" data-d="fogall">Show all</button><button class="btn small" data-d="fognone">Cover all</button></div>` : ''}</div>`;
+  return `<div class="fogbar" data-feat="fog"><label class="check"><input type="checkbox" data-d="fog" ${on ? 'checked' : ''}> Fog of war</label>${on ? `<label class="check"><input type="checkbox" data-d="fogwalk" ${fogWalk ? 'checked' : ''}> Adventurers clear it as they move</label><p>Players see only what is revealed. You can also right-click a room, or drag with a brush.</p><div class="row"><div class="seg" role="group" aria-label="Fog brush"><button class="btn small" data-d="fogshow" aria-pressed="${t === 'show'}">Reveal brush</button><button class="btn small" data-d="foghide" aria-pressed="${t === 'hide'}">Cover brush</button></div><button class="btn small" data-d="fogall">Show all</button><button class="btn small" data-d="fognone">Cover all</button></div>` : ''}</div>`;
 }
 function fogRedraw() { const b = $('#dun .fogbar'); if (b) b.outerHTML = fogBar(); $('#dun canvas').style.cursor = dun.fogTool ? 'crosshair' : ''; dunDraw(); }
 // ----- adventurers clear the fog as they walk: whatever they can see, up to walls and shut doors -----
@@ -8605,7 +8724,7 @@ const npcSeen = t => (PLAYER || dun.showEnemies) && (!dun.fog || fogClear(t));
 // the floor a flight of stairs leads to. Towers climb as the numbers rise, dungeons go down
 const stairTo = (D, s) => s.dir === 'in' ? null : s.to != null ? s.to : D.level + ((s.dir === 'up') === (D.layout === 'tower') ? 1 : -1);
 function heroTokens(D, taken, from) {
-  const hs = root.heroes || []; if (!hs.length) return [];
+  const hs = root.heroes || []; if (!hs.length || !feat('heroes')) return [];
   // they start by the way in, or at the start of the road, filling the nearest free squares
   const by = from != null && from !== D.level && (D.stairs.find(q => stairTo(D, q) === from) || D.stairs.find(q => q.dir !== 'in' && stairTo(D, q) > D.level === from > D.level)), s = by || D.stairs.find(q => q.dir === 'in'), o = D.rooms[0], up = D.stairs[0], start = s ? [s.x, s.y] : D.entry ? D.entry : up ? [up.x, up.y] : D.road != null ? [1, Math.floor(roadY(D, 1))] : [Math.floor(o.cx), Math.floor(o.cy)];
   const room = D.house && new Set(D.rooms.flatMap(o => o.free || o.cells).map(c => c.join())), used = new Set(taken.map(t => Math.floor(t.x) + ',' + Math.floor(t.y))), seen = new Set([start.join()]), q = [start], spots = [];
@@ -8619,7 +8738,7 @@ function heroSave(list) {
 }
 function heroesHtml() {
   const hs = root.heroes || [];
-  return `<div class="heroes"><h3>Adventurers</h3>${hs.length ? hs.map((h, i) => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><b>${esc(h.name)}</b><span>AC ${h.ac}</span><span>HP ${h.hp}/${h.max}</span><button class="btn small" data-hedit="${h.id}" aria-label="Edit ${esc(h.name)}">Edit</button></div>`).join('') : '<p>Add the party to put their markers on the map. Their hit points carry over between encounters.</p>'}<div class="row"><button class="btn small" data-d="hadd">Add adventurer</button>${hs.length ? '<button class="btn small" data-d="hrest">Long rest</button>' : ''}</div></div>`;
+  return `<div class="heroes" data-feat="heroes"><h3>Adventurers</h3>${hs.length ? hs.map((h, i) => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><b>${esc(h.name)}</b><span>AC ${h.ac}</span><span>HP ${h.hp}/${h.max}</span><button class="btn small" data-hedit="${h.id}" aria-label="Edit ${esc(h.name)}">Edit</button></div>`).join('') : '<p>Add the party to put their markers on the map. Their hit points carry over between encounters.</p>'}<div class="row"><button class="btn small" data-d="hadd">Add adventurer</button>${hs.length ? '<button class="btn small" data-d="hrest">Long rest</button>' : ''}</div></div>`;
 }
 function heroPanel() { const e = $('#dun .heroes'); if (e) e.outerHTML = heroesHtml(); }
 // after the party changes: keep markers where they stand, add newcomers by the way in, drop those who left
@@ -8670,7 +8789,7 @@ function drawRulers(g, D, img, k, s, ox, oy, hot) {
 // same kind of foe in the same room acts together, as most tables run it
 const d20 = () => 1 + Math.floor(Math.random() * 20);
 const initAlive = e => e.ids.some(id => { const t = dun.tokens.find(q => q.id === id); return t && !t.dead; });
-const turnIds = () => { const I = dun && dun.init; if (!I || !I.list[I.turn]) return null; return new Set(I.list[I.turn].ids); };
+const turnIds = () => { const I = dun && dun.init; if (!I || !I.list[I.turn] || !feat('initiative')) return null; return new Set(I.list[I.turn].ids); };
 function initSort(keep) { const I = dun.init; I.list.sort((a, b) => b.roll - a.roll || b.bonus - a.bonus || (a.hero ? -1 : 1)); if (keep) I.turn = Math.max(0, I.list.indexOf(keep)); }
 function initStart() {
   const hs = dun.tokens.filter(t => t.role === 'hero'), f = dun.fog, fo = dun.focus != null ? dun.D.rooms[dun.focus] : null;
@@ -8698,7 +8817,7 @@ function initHtml() {
 function initPanel(force) { const e = $('#dun .initiative'); if (!e) return; const h = initHtml(); if (force || h !== initPanel.last) { initPanel.last = h; e.innerHTML = h; } }
 // the turn order on the players' screen, leaving out foes they have not seen
 function drawInitStrip(g, k) {
-  const I = dun && dun.init; if (!I) return; const f = dun.fog, D = dun.D;
+  const I = dun && dun.init; if (!I || !feat('initiative')) return; const f = dun.fog, D = dun.D;
   const seen = e => e.hero || !f || e.ids.some(id => { const t = dun.tokens.find(q => q.id === id); return t && f[Math.floor(t.y) * D.w + Math.floor(t.x)]; });
   const rows = I.list.map((e, i) => ({ e, i })).filter(r => seen(r.e)); if (!rows.length) return;
   const c = g.canvas, lh = 26 * k, w = 230 * k, pad = 10 * k, h = pad * 2 + lh * (rows.length + 1), x = c.width - w - 12 * k, y = 34 * k;
@@ -8749,7 +8868,7 @@ function openPresenter() {
   d.addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') full(); }); sc.addEventListener('dblclick', full);
   pres.addEventListener('resize', () => { if (dun) dun.pv = null; presView.last = ''; drawPresenter(); });
   pres.addEventListener('pagehide', () => setTimeout(presButton, 50));
-  if (dun) { dun.pv = null; if (!dun.fog && dun.gm && !$('#dun').hidden) { fogStart(); fogRedraw(); toast("Fog of war is on, so the players' screen shows only the entrance. Reveal more as they explore."); } } presView.last = ''; presButton();
+  if (dun) { dun.pv = null; if (!dun.fog && feat('fog') && dun.gm && !$('#dun').hidden) { fogStart(); fogRedraw(); toast("Fog of war is on, so the players' screen shows only the entrance. Reveal more as they explore."); } } presView.last = ''; presButton();
   clearInterval(presView.t); presView.t = setInterval(presView, 120);
 }
 // keep the players' map looking at the same place, in the same realm and colours
@@ -8780,7 +8899,7 @@ function drawPresenter() {
   const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
   if (!on) return;
   const D = dun.D;
-  if (!dun.pimg) dun.pimg = drawDungeon(D, { gm: false, grid: true, ground: groundOf(dun.poi), liveAnim: true, hideMarks: true, keys: false });
+  if (!dun.pimg) dun.pimg = drawDungeon(D, { gm: false, grid: feat('grid'), ground: groundOf(dun.poi), liveAnim: true, hideMarks: true, keys: false });
   const img = dun.pimg, P = img.P, f = dun.fog;
   // frame what has been revealed, or the whole map without fog
   let x0 = 0, y0 = 0, x1 = D.w, y1 = D.h;
@@ -8793,14 +8912,14 @@ function drawPresenter() {
   const v = dun.pv && dunAnimTimer ? dun.pv : want, m = .1; v.s += (want.s - v.s) * m; v.x += (want.x - v.x) * m; v.y += (want.y - v.y) * m; dun.pv = v;
   g.setTransform(k * v.s, 0, 0, k * v.s, k * v.x, k * v.y); g.imageSmoothingQuality = 'high';
   g.drawImage(img.c, 0, 0); drawBoardMark(g, img);
-  const wk = D.field ? dun.poi.weather || 'clear' : 'clear'; ANIM_WIND = (WEATHERS[wk] && WEATHERS[wk].wind) || 1;
+  const wk = skyNow(); ANIM_WIND = (WEATHERS[wk] && WEATHERS[wk].wind) || 1;
   drawDungeonAnim(g, D, img, dun.frame, { gm: false, light: dun.light });
   drawWeather(g, D, img, dun.frame, wk);
   drawFog(g, false, true);
   // enemy markers only where the players can see
   // the party is always shown; enemy markers only where the players can see
   if (dun.tokens) { const seen = dun.tokens.filter(t => t.role === 'hero' || t.role === 'npc' && npcSeen(t) || t.role !== 'npc' && f && dun.showEnemies && fogClear(t)); if (seen.length) drawDungeonTokens(g, D, img, seen, { turn: turnIds() }); drawKeeperMark(g, img, seen); }
-  drawRulers(g, D, img, k, v.s, v.x, v.y);
+  if (feat('grid')) drawRulers(g, D, img, k, v.s, v.x, v.y);
   drawInitStrip(g, k);
 }
 addEventListener('pagehide', () => { if (pres && !pres.closed) pres.close(); });
@@ -8809,7 +8928,7 @@ function exportDungeonPng() {
   const out = document.createElement('canvas'); out.width = dun.img.c.width; out.height = dun.img.c.height;
   const g = out.getContext('2d'); g.drawImage(dun.img.c, 0, 0);
   drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm, light: dun.light });
-  if (dun.D.field) drawWeather(g, dun.D, dun.img, dun.frame, dun.poi.weather || 'clear');
+  drawWeather(g, dun.D, dun.img, dun.frame, skyNow());
   drawFog(g, true);
   const vt = visTokens(); if (vt.length) drawDungeonTokens(g, dun.D, dun.img, vt, {});
   out.toBlob(q => download(q, fileName(dun.poi.name + (dun.D.depth > 1 ? ' level ' + (dun.level + 1) : '')) + '.png'));
@@ -8863,7 +8982,7 @@ function wireDungeon() {
     if (k === 'trouble') newInside(dun.poi, s => openDungeon(s), true);
     if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => openDungeon(dun.poi));
     if (k === 'png') exportDungeonPng();
-    if (k === 'present') openPresenter();
+    if (k === 'present') openPresenter(); if (k === 'set') openSettings();
     if (k === 'fogshow' || k === 'foghide') { const t = k === 'fogshow' ? 'show' : 'hide'; dun.fogTool = dun.fogTool === t ? null : t; fogRedraw(); }
     if ((k === 'fogall' || k === 'fognone') && dun.fog) { dun.fog.fill(k === 'fogall' ? 1 : 0); dun.fogVer++; fogSave(); fogRedraw(); }
     if (k === 'hadd') heroEdit(null);
@@ -9016,7 +9135,7 @@ function playerDoc(doc, dungeons, dangers = true) {
   d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; delete d.fights; hideJobs(d, doc.party && doc.party.level); hideGuilds(d); const rs = playerRealms(doc, dungeons, dangers); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
 }
 function shareHtml(doc, mode) {
-  const css = $('#app-css').textContent, js = APP_JS, data = JSON.stringify({ mode, doc }).replace(/</g, '\\u003c');
+  const css = $('#app-css').textContent, js = APP_JS, data = JSON.stringify({ mode, doc, off: OFF.size ? [...OFF] : undefined }).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>${esc(doc.title)}</title>\n<style id="app-css">${css}</style>\n</head>\n<body>\n<script type="application/json" id="realm-data">${data}</` + `script>\n<script id="app-js">${js}</` + `script>\n</body>\n</html>\n`;
 }
 function share() {
@@ -9032,7 +9151,7 @@ function share() {
 function find(q) {
   const ul = $('#found'); q = q.trim().toLowerCase(); if (!q) { ul.hidden = true; return; }
   const score = n => { n = n.toLowerCase(); const i = n.indexOf(q); return i < 0 ? 99 : i === 0 ? 0 : n[i - 1] === ' ' ? 1 : 2; }; const th = world.doc.params.theme;
-  const res = [...world.doc.pois.map(p => ({ n: p.name, s: score(p.name) + (isTown(p.kind) ? TOWN_KINDS[p.kind].rank * .1 : .5), k: kindLabel(th, p.kind), p })), ...world.doc.labels.map(l => ({ n: l.name, s: score(l.name) + .3, k: { nation: 'Faction', range: 'Mountains', sea: 'Sea', bay: 'Sea', river: 'River', lake: 'Lake', island: 'Island' }[l.kind] || 'Region', l })), ...(world.doc.guilds || []).map(g => ({ n: g.name, s: score(g.name), k: 'Guild', g }))].filter(r => r.s < 90).sort((a, b) => a.s - b.s).slice(0, 9);
+  const res = [...world.doc.pois.filter(p => !gone(p)).map(p => ({ n: p.name, s: score(p.name) + (isTown(p.kind) ? TOWN_KINDS[p.kind].rank * .1 : .5), k: kindLabel(th, p.kind), p })), ...world.doc.labels.filter(l => l.kind !== 'nation' || feat('factions')).map(l => ({ n: l.name, s: score(l.name) + .3, k: { nation: 'Faction', range: 'Mountains', sea: 'Sea', bay: 'Sea', river: 'River', lake: 'Lake', island: 'Island' }[l.kind] || 'Region', l })), ...(feat('guilds') && world.doc.guilds || []).map(g => ({ n: g.name, s: score(g.name), k: 'Guild', g }))].filter(r => r.s < 90).sort((a, b) => a.s - b.s).slice(0, 9);
   ul.innerHTML = res.length ? res.map((r, i) => `<li><button data-i="${i}"><b>${esc(r.n)}</b><span>${esc(r.k)}</span></button></li>`).join('') : '<li class="none">Nothing by that name</li>'; ul.hidden = false;
   ul.onclick = e => { const b = e.target.closest('button'); if (!b) return; const r = res[+b.dataset.i]; ul.hidden = true; $('#find').value = ''; if (r.g) return openGuild(r.g.id); if (r.p) { openPoi(r.p); isTown(r.p.kind) ? visit(r.p) : map.flyTo(r.p.x, r.p.y, 14); } else map.flyTo(r.l.x, r.l.y, Math.min(map.w, map.h) * .7 / r.l.size); };
 }
@@ -9053,16 +9172,16 @@ function wire() {
   };
   const pops = [['#b-layers', '#layers'], ['#b-colors', '#colors']], popUp = id => pops.forEach(([b, p]) => { const show = p === id && $(p).hidden; $(p).hidden = !show; $(b).setAttribute('aria-expanded', show); });
   pops.forEach(([b, p]) => on(b, 'click', () => popUp(p)));
-  on('#layers', 'change', e => { const t = e.target; map.show[t.dataset.layer] = t.checked; map.dirty = true; });
+  on('#layers', 'change', e => setFeature(e.target.dataset.layer, e.target.checked));
   on('#colors', 'change', e => { world.doc.ink = e.target.value; setInk(e.target.value); if (!$('#dun').hidden) { paintDungeon(); dunDraw(); } const p = world.byId.get(map.sel); if (p && !$('#info').hidden) openPoi(p, true); if (!PLAYER) stash(); });
   on('#b-png', 'click', () => { map.c.toBlob(b => download(b, fileName(world.doc.title) + ' map.png')); });
   on('#find', 'input', e => find(e.target.value)); on('#find', 'keydown', e => { if (e.key === 'Enter') { const b = $('#found button'); if (b) b.click(); } if (e.key === 'Escape') { e.target.value = ''; find(''); } });
   document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; });
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
-  addEventListener('keydown', e => { if ((e.key === 'n' || e.key === 'N') && dun && dun.init && !$('#dun').hidden && !$('#dlg').open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { initStep(1); return; }
+  addEventListener('keydown', e => { if ((e.key === 'n' || e.key === 'N') && dun && dun.init && feat('initiative') && !$('#dun').hidden && !$('#dlg').open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { initStep(1); return; }
   if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && (dun.held || dun.sel && dun.sel.size)) { dun.held = null; dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
-  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-open', 'click', () => $('#file').click());
+  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
   on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));
@@ -9075,7 +9194,7 @@ function wire() {
 function loadShared(doc, realm) {
   busy(() => { const v = map && { x: map.x, y: map.y, s: map.s }; setInk(doc.ink || 'white'); world = openDoc(doc); root = world.doc; const there = realm && docOf(root, realm); if (there && there !== root) { world = finishWorld({ doc: there, T: world.T }); setInk(there.ink || 'white'); } show(true); if (v) Object.assign(map, v); map.dirty = true; }, 'Updating the map');
 }
-window.realmwright = { load: loadShared, roadBridges, setTime: h => showTime(h), setSeason: k => showSeason(k), get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { load: loadShared, roadBridges, setTime: h => showTime(h), setSeason: k => showSeason(k), setFeatures: l => setFeatures(knownOff(l)), feat, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();
 
 })();

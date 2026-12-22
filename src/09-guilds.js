@@ -145,7 +145,7 @@ function openGuild(gid) {
 }
 // in a hall's details: the guild it belongs to, and where else it is
 function guildLinks(gid, poi) {
-  const g = gid && guildById(gid); if (!g) return ''; const l = hallsOf(gid).filter(p => p !== poi);
+  const g = feat('guilds') && gid && guildById(gid); if (!g) return ''; const l = hallsOf(gid).filter(p => p !== poi);
   return `<p>${l.length ? `Also has a hall in ${l.slice(0, 4).map(p => `<button class="btn small" data-hall="${gid}" data-town="${p.id}">${esc(p.name)}</button>`).join(' ')}${l.length > 4 ? ` and ${l.length - 4} more` : ''}.` : 'This is its only hall.'}</p><div class="acts"><button class="btn small" data-guild="${gid}">About the guild</button></div>${jobsBox(`hall|${gid}|${poi.id}`)}`;
 }
 function guildClick(b) {
@@ -156,7 +156,7 @@ function guildClick(b) {
   if (b.dataset.newguild != null) { editGuild(null); return true; } return false;
 }
 const shownGuilds = () => [...(hallsOf(ADV).length ? [ADV_GUILD] : []), ...(world.doc.guilds || [])];
-const guildsHtml = () => `<div class="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${shownGuilds().length ? `<div class="facs">${shownGuilds().map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${(world.doc.guilds || []).length > 1 ? `<button class="btn wide" data-mixguilds>${svg('dice', 18)}Mix guilds between towns</button>` : ''}${jobsBox('log')}</div>`;
+const guildsHtml = () => `<div class="guilds" data-feat="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${shownGuilds().length ? `<div class="facs">${shownGuilds().map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${(world.doc.guilds || []).length > 1 ? `<button class="btn wide" data-mixguilds>${svg('dice', 18)}Mix guilds between towns</button>` : ''}${jobsBox('log')}</div>`;
 // for player copies: a hidden guild leaves no trace, and nobody gets the notes
 function hideGuilds(d) {
   if (!d.guilds) return; for (const g of d.guilds) if (g.secret) for (const p of d.pois) { if (g.kind === 'adventurers' && (p.guildMark === g.id || (p.extraShops || []).some(s => s.guild === g.id))) p.noAdv = true; for (const s of p.extraShops || []) if (s.guild === g.id && p.insides) delete p.insides[s.id]; if (p.guildMark === g.id) p.quietHall = true; closeHall(p, g.id); }

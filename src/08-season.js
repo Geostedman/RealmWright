@@ -43,7 +43,7 @@ function snowSheet(T) {
 }
 
 // ----- the calendar -----
-const calHtml = () => `<div id="cal" role="radiogroup" aria-label="Season">${Object.entries(SEASONS).map(([k, S]) => `<label title="${S.name}. ${S.text}"><input type="radio" name="season" value="${k}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${S.icon}</svg>${S.name}</label>`).join('')}</div>`;
+const calHtml = () => `<div id="cal" data-feat="seasons" role="radiogroup" aria-label="Season">${Object.entries(SEASONS).map(([k, S]) => `<label title="${S.name}. ${S.text}"><input type="radio" name="season" value="${k}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${S.icon}</svg>${S.name}</label>`).join('')}</div>`;
 function showSeason(k) {
-  if (!SEASONS[k]) k = 'summer'; if (SEASON !== k) { SEASON = k; setInk(inkKey); } $$('#cal input').forEach(i => i.checked = i.value === k);
+  if (!SEASONS[k] || !feat('seasons')) k = 'summer'; if (SEASON !== k) { SEASON = k; setInk(inkKey); } $$('#cal input').forEach(i => i.checked = i.value === k);
 }
