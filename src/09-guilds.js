@@ -16,10 +16,18 @@ const GUILDS = {
   crafts: ['The Crafters\' Guild', 'Crafters\' guild', 'Standards, apprenticeships and fair prices', 'Apprenticeship=10|Quality seal=5|Hire a craftsperson, per day=2'],
   other: ['', 'Guild', 'Members help each other, for a fee', 'Yearly membership=10|Ask for help=2']
 };
-const guildById = id => (world.doc.guilds || []).find(g => g.id === id);
+// the guildhall a city comes with belongs to nobody on the list, but it still has work to offer. It counts as a guild with one
+// hall, under the id 'hall:' and the town, until it is made into a proper one
+const LONE = 'hall:', LONE_KIND = [[/engineer|clock|artific/i, 'artificers'], [/smith|undertak|candle|craft/i, 'crafts'], [/hunt|rang/i, 'rangers'], [/caravan|merchant/i, 'merchants'], [/mage|wizard/i, 'mages'], [/warrior|fight|shield/i, 'warriors'], [/trick|thie/i, 'thieves'], [/heal/i, 'healers'], [/bard/i, 'bards'], [/assass/i, 'assassins']];
+function loneGuild(id) {
+  const p = world.byId.get(id.slice(LONE.length)), k = p && isTown(p.kind) && getCity(world, p).marks.find(q => q.kind === 'guild'); if (!k) return undefined;
+  const kind = (LONE_KIND.find(q => q[0].test(k.name)) || [0, 'adventurers'])[1]; return { id, lone: p.id, name: k.name, kind, what: GUILDS[kind][2] };
+}
+const guildById = id => id && id.startsWith(LONE) ? loneGuild(id) : (world.doc.guilds || []).find(g => g.id === id);
 const sameName = (a, b) => [a, b].map(s => s.toLowerCase().replace(/^the /, '').replace(/[^a-z0-9]/g, '')).reduce((x, y) => x === y);
 // a guild's hall in a town: the id of the building it is in, or null
 function hallOf(p, gid) {
+  if (gid.startsWith(LONE)) return gid === LONE + p.id && !p.guildMark ? 'm-guild' : null;
   if (p.guildMark === gid) return 'm-guild'; const s = (p.extraShops || []).find(q => q.guild === gid && !((p.shopEdits || {})[q.id] || {}).gone); return s ? s.id : null;
 }
 const hallsOf = gid => world.towns.filter(p => hallOf(p, gid)).sort((a, b) => TOWN_KINDS[a.kind].rank - TOWN_KINDS[b.kind].rank || a.name.localeCompare(b.name));
@@ -31,7 +39,7 @@ function closeHall(p, gid) {
 }
 function foundHall(d, p, g, spot) {
   closeHall(p, g.id); const C = getCity(world, p), big = C.marks.find(k => k.kind === 'guild');
-  if (!spot && big && !p.guildMark && sameName(big.name, g.name)) { p.guildMark = g.id; p.markNames = { ...(p.markNames || {}), guild: g.name }; return; }
+  if (!spot && big && !p.guildMark && sameName(big.name, g.name)) { p.guildMark = g.id; p.markNames = { ...(p.markNames || {}), guild: g.name }; if (d.jobs) d.jobs = d.jobs.map(j => j.guild === LONE + p.id ? { ...j, guild: g.id } : j); return; }
   const r = makeRng(p.seed + hashStr(g.id + g.name)), who = person(d.params.theme, r, p);
   if (!spot) {   // a good-sized building, not too far from the middle of town
     const R = TOWN_KINDS[p.kind].r, taken = (p.extraShops || []).filter(s => s.guild && s.spot).map(s => s.spot); let best = -1e9;
@@ -77,9 +85,9 @@ function mixGuilds() {
   }, 'Opening guild halls'));
 }
 // at: { poi, spot } when the guild starts from one building
-function editGuild(g, at) {
-  const isNew = !g, have = new Set((world.doc.guilds || []).map(q => q.kind)), first = Object.keys(GUILDS).find(k => !have.has(k)) || 'other'; g = g || { kind: first, name: GUILDS[first][0], what: GUILDS[first][2], notes: '' };
-  const towns = world.towns.filter(p => !p.ruined), start = isNew && !at && mixTowns(guildLoad()), ticked = p => isNew ? at ? p === at.poi : start.has(p.id) : !!hallOf(p, g.id);
+function editGuild(g, at, lone) {   // lone: a city's own guildhall that is to have more halls
+  const isNew = !g, have = new Set((world.doc.guilds || []).map(q => q.kind)), first = Object.keys(GUILDS).find(k => !have.has(k)) || 'other'; g = g || (lone ? { kind: lone.kind, name: lone.name, what: lone.what, notes: '' } : null) || { kind: first, name: GUILDS[first][0], what: GUILDS[first][2], notes: '' };
+  const towns = world.towns.filter(p => !p.ruined), start = isNew && !at && mixTowns(guildLoad(), new Set(lone ? [lone.lone] : [])), ticked = p => isNew ? at ? p === at.poi : start.has(p.id) : !!hallOf(p, g.id);
   const group = k => { const l = towns.filter(p => p.kind === k).sort((a, b) => a.name.localeCompare(b.name)); return l.length ? `<b>${TOWN_KINDS[k].label}</b>${l.map(p => `<label class="check"><input type="checkbox" name="hall" value="${p.id}" data-rank="${TOWN_KINDS[k].rank}" ${ticked(p) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}` : ''; };
   const d = dialog(`<h2>${isNew ? 'Add a guild' : 'Edit guild'}</h2><label>Kind of guild<select name="kind">${Object.entries(GUILDS).map(([k, v]) => `<option value="${k}" ${k === g.kind ? 'selected' : ''}>${k === 'other' ? 'Something else' : v[1]}</option>`).join('')}</select></label>
   <label>Name<input name="name" value="${esc(g.name)}" required maxlength="80"></label><label>What it does<input name="what" value="${esc(g.what)}" maxlength="160"></label><label>Storyteller notes<textarea name="notes" rows="2" placeholder="Never included in player copies">${esc(g.notes)}</textarea></label>
@@ -112,8 +120,8 @@ function openGuild(gid) {
   const g = guildById(gid); if (!g) return; map.sel = map.selShop = null; const halls = hallsOf(gid);
   const e = panel(`<div class="head"><span class="badge">${svg('person', 26)}</span><div><h2>${esc(g.name)}</h2><p>${esc(GUILDS[g.kind][1])}</p></div><button class="btn icon bare" data-x aria-label="Close details">${svg('close')}</button></div><div class="scroll">${g.secret && !PLAYER ? `<span class="tag">${svg('hide', 14)} Hidden from players</span>` : ''}<p>${esc(g.what)}.</p>${PLAYER || !g.notes ? '' : `<h3>Storyteller notes</h3><p class="notes">${esc(g.notes)}</p>`}
   ${jobsBox('guild|' + gid)}<h3>Halls</h3>${halls.length ? `<div class="facs">${halls.map(p => `<button data-hall="${gid}" data-town="${p.id}"><b>${esc(p.name)}</b><span>${esc(TOWN_KINDS[p.kind].label)}</span></button>`).join('')}</div>` : '<p class="note">No halls yet. Choose Edit to pick towns.</p>'}
-  ${PLAYER ? '' : `<div class="acts"><button class="btn" data-g="edit">${svg('edit', 18)}Edit</button><button class="btn" data-g="del">${svg('trash', 18)}Delete</button></div>`}</div>`);
-  e.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.hasAttribute('data-x')) return closeInfo(); if (guildClick(b)) return; if (b.dataset.g === 'edit') editGuild(g);
+  ${PLAYER ? '' : g.lone ? `<div class="acts"><button class="btn" data-g="grow">${svg('plus', 18)}Give it halls in other towns</button></div>` : `<div class="acts"><button class="btn" data-g="edit">${svg('edit', 18)}Edit</button><button class="btn" data-g="del">${svg('trash', 18)}Delete</button></div>`}</div>`);
+  e.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.hasAttribute('data-x')) return closeInfo(); if (guildClick(b)) return; if (b.dataset.g === 'edit') editGuild(g); if (b.dataset.g === 'grow') editGuild(null, null, g);
     if (b.dataset.g === 'del') { change(d => { d.pois.forEach(p => closeHall(p, gid)); d.guilds = d.guilds.filter(q => q.id !== gid); if (d.jobs) d.jobs = d.jobs.filter(j => j.guild !== gid); }); guildsChanged(); closeInfo(); toast(`${g.name} and its halls are gone. Undo brings them back.`); } };
 }
 // in a hall's details: the guild it belongs to, and where else it is
@@ -131,6 +139,6 @@ function guildClick(b) {
 const guildsHtml = () => `<div class="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${(world.doc.guilds || []).length ? `<div class="facs">${world.doc.guilds.map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${(world.doc.guilds || []).length > 1 ? `<button class="btn wide" data-mixguilds>${svg('dice', 18)}Mix guilds between towns</button>` : ''}${jobsBox('log')}</div>`;
 // for player copies: a hidden guild leaves no trace, and nobody gets the notes
 function hideGuilds(d) {
-  if (!d.guilds) return; for (const g of d.guilds) if (g.secret) for (const p of d.pois) { for (const s of p.extraShops || []) if (s.guild === g.id && p.insides) delete p.insides[s.id]; closeHall(p, g.id); }
+  if (!d.guilds) return; for (const g of d.guilds) if (g.secret) for (const p of d.pois) { for (const s of p.extraShops || []) if (s.guild === g.id && p.insides) delete p.insides[s.id]; if (p.guildMark === g.id) p.quietHall = true; closeHall(p, g.id); }
   d.guilds = d.guilds.filter(g => !g.secret); d.guilds.forEach(g => { delete g.notes; });
 }

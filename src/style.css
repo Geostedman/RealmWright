@@ -221,3 +221,4 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 .h3row { flex-wrap: wrap; justify-content: flex-start; gap: 6px 8px; } .h3row h3 { flex: 1 1 100%; }
 .guilds > .btn + .btn { margin-top: 8px; }
 .boats th { text-align: left; font-weight: 600; padding: 4px 6px 4px 0; } .boats td, .boats th { vertical-align: top; } .boats td .note { display: block; margin: 0; } details .job { border-left: 3px solid var(--ink); padding: 2px 0 2px 12px; margin: 10px 0 14px; }
+.quests { padding: 4px 18px 12px; border-bottom: 1.5px solid var(--ink); } .quests h4 { font-size: 19px; }

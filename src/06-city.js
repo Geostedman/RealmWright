@@ -290,7 +290,7 @@ function landmarkIn(C, block, kind, village, r, solid) {
 }
 function nameLandmarks(C, doc, poi) {
   if (C.castle) C.marks.unshift({ kind: 'castle', p: C.castle.wall, m: C.castle.m, own: 1 }); if (C.temple) C.marks.unshift({ kind: 'temple', p: C.temple.p, m: C.temple.m, own: 1 });
-  for (const k of C.marks) { const d = LANDMARKS[k.kind], r = makeRng(poi.seed + hashStr(k.kind)), who = person(doc.params.theme, r, poi), boss = person(doc.params.theme, r, poi); k.id = 'm-' + k.kind; k.label = d.label; k.what = d.what; k.name = (poi.markNames || {})[k.kind] || fillName(r.pick(L(d[doc.params.theme])), doc.params.theme, r, who); if (k.kind === 'guild' && poi.guildMark) k.guild = poi.guildMark; k.keeper = `${boss.name}, ${boss.folk}`; k.role = d.role; }
+  for (const k of C.marks) { const d = LANDMARKS[k.kind], r = makeRng(poi.seed + hashStr(k.kind)), who = person(doc.params.theme, r, poi), boss = person(doc.params.theme, r, poi); k.id = 'm-' + k.kind; k.label = d.label; k.what = d.what; k.name = (poi.markNames || {})[k.kind] || fillName(r.pick(L(d[doc.params.theme])), doc.params.theme, r, who); if (k.kind === 'guild' && !poi.quietHall) k.guild = poi.guildMark || LONE + poi.id; k.keeper = `${boss.name}, ${boss.folk}`; k.role = d.role; }
 }
 // a row of buildings along one edge, facing a square
 function ringRow(poly, k, r, C, solid, thin) {

@@ -42,16 +42,17 @@ function jobWhere(j, from) {
   const q = jobPlace(j); if (!q) return ''; if (j.ref) return `In ${q.name}`; if (!from || from === q) return q.name; const d = Math.max(1, Math.round(dist(q.x, q.y, from.x, from.y))), n = PLACE_KINDS[q.kind] ? placeClocks(world.doc, q) : 0;
   return `About ${d} mile${d > 1 ? 's' : ''} ${compass(q.x - from.x, q.y - from.y)}${n ? `. ${LENGTHS[n]}` : ''}`;
 }
-function jobHtml(j, from, full) {
-  const q = jobPlace(j), b = (act, text, solid) => `<button class="btn small${solid ? ' solid' : ''}" data-jobdo="${act}" data-id="${esc(j.id)}">${text}</button>`, g = guildById(j.guild), t = world.byId.get(j.town);
-  return `<div class="job"><b>${esc(j.title)}</b>${full && g ? `<p class="note">${esc(g.name)}${t ? `, ${esc(t.name)}` : ''}</p>` : ''}<p>${esc(j.say)}</p><p class="note">${q ? esc(jobWhere(j, from)) + '. ' : ''}${j.pay ? `Pays ${esc(j.pay)}.` : ''}</p>${PLAYER || !j.catch ? '' : `<p class="secret"><b>The catch:</b> ${esc(j.catch)}</p>`}<div class="acts">${q ? b('go', 'Show on map') : ''}${j.ref && canEnter() ? b('in', 'Look inside') : ''}${PLAYER ? '' : j.state === 'taken' ? b('done', 'Mark as done', 1) + b('back', 'Give it up') : b('take', 'Party takes it', 1) + b('edit', 'Edit') + b('gone', 'Remove')}</div></div>`;
+function jobHtml(j, from, full, plain = PLAYER) {   // plain: as players see it
+  const q = jobPlace(j), b = (act, text, solid) => `<button class="btn small${solid ? ' solid' : ''}" type="button" data-jobdo="${act}" data-id="${esc(j.id)}">${text}</button>`, g = guildById(j.guild), t = world.byId.get(j.town);
+  return `<div class="job"><b>${esc(j.title)}</b>${full && g ? `<p class="note">${esc(g.name)}${t ? `, ${esc(t.name)}` : ''}</p>` : ''}<p>${esc(j.say)}</p><p class="note">${q ? esc(jobWhere(j, from)) + '. ' : ''}${j.pay ? `Pays ${esc(j.pay)}.` : ''}</p>${plain || !j.catch ? '' : `<p class="secret"><b>The catch:</b> ${esc(j.catch)}</p>`}<div class="acts">${q ? b('go', 'Show on map') : ''}${j.ref && canEnter() ? b('in', 'Look inside') : ''}${plain ? '' : j.state === 'taken' ? b('done', 'Mark as done', 1) + b('back', 'Give it up') : b('take', 'Party takes it', 1) + b('edit', 'Edit') + b('gone', 'Remove')}</div></div>`;
 }
-// each list redraws itself in place. key: 'hall|guild|town', 'guild|guild', 'here|place' or 'log'
+// each list redraws itself in place. key: 'hall|guild|town' or 'seen|guild|town' (the same as players see it), 'guild|guild', 'here|place' or 'log'
 function jobsBox(key) {
   const [what, a, b] = key.split('|'); let html = '';
-  if (what === 'hall') {
+  if (what === 'hall' || what === 'seen') {
+    const plain = PLAYER || what === 'seen';
     const p = world.byId.get(b), l = boardOf(p, a), mine = takenJobs().filter(j => j.guild === a && j.town === b);
-    html = `<h4>Job board</h4>${mine.map(j => `<p class="tag">${svg('person', 14)} The party has this job</p>${jobHtml(j, p)}`).join('')}${l.map(j => jobHtml(j, p)).join('') || (mine.length ? '' : '<p class="note">Nothing on the board right now.</p>')}${PLAYER ? '' : `<div class="acts"><button class="btn small" data-jobdo="more" data-id="${a}|${b}">${svg('dice', 16)}New jobs</button><button class="btn small" data-jobdo="write" data-id="${a}|${b}">${svg('plus', 16)}Write a job</button></div>`}`;
+    html = `<h4>Job board</h4>${mine.map(j => `<p class="tag">${svg('person', 14)} The party has this job</p>${jobHtml(j, p, false, plain)}`).join('')}${l.map(j => jobHtml(j, p, false, plain)).join('') || (mine.length ? '' : '<p class="note">Nothing on the board right now.</p>')}${plain ? '' : `<div class="acts"><button class="btn small" data-jobdo="more" data-id="${a}|${b}">${svg('dice', 16)}New jobs</button><button class="btn small" data-jobdo="write" data-id="${a}|${b}">${svg('plus', 16)}Write a job</button></div>`}`;
   }
   if (what === 'guild') { const l = takenJobs().filter(j => j.guild === a), n = jobList().filter(j => j.guild === a && j.state === 'done').length; html = `${l.length ? `<h3>The party's jobs</h3>${l.map(j => jobHtml(j, world.byId.get(j.town))).join('')}` : ''}${n ? `<p class="note">Jobs finished for this guild: ${n}.</p>` : ''}<p class="note">Each hall has its own job board. Pick a hall to see it.</p>`; }
   if (what === 'here') { const l = takenJobs().filter(j => j.at === a); html = l.length ? `<h3>The party's jobs here</h3>${l.map(j => jobHtml(j, null, true)).join('')}` : ''; }
@@ -66,7 +67,8 @@ function jobClick(b) {
   const a = b.dataset.jobdo; if (!a) return false; const id = b.dataset.id;
   if (a === 'more') { const [g, t] = id.split('|'), p = world.byId.get(t); change(() => { p.jobRound = { ...(p.jobRound || {}), [g]: ((p.jobRound || {})[g] || 0) + 1 }; }, { light: true }); jobsChanged(); return true; }
   if (a === 'write') { const [g, t] = id.split('|'); editJob({ guild: g, town: t, title: '', say: '', pay: '', catch: '', state: 'open' }); return true; }
-  const j = findJob(id); if (!j) return true; const q = jobPlace(j);
+  const j = findJob(id); if (!j) return true; const q = jobPlace(j); if ($('#dlg').open) $('#dlg').close();
+  if (a === 'go' && q && !$('#dun').hidden) closeDungeon();
   if (a === 'go' && q) { if (j.ref) { const s = siteOf(world, q, j.ref); if (s) { map.flyTo(s.x, s.y, 1100); j.ref[0] === 'm' ? openTown(q, null, true, j.ref) : openTown(q, j.ref, true); } } else { openPoi(q); isTown(q.kind) ? visit(q) : map.flyTo(q.x, q.y, 14); } }
   if (a === 'in' && q) enterSite(q, j.ref); if (a === 'edit') editJob(j);
   if (a === 'take') { setJob(j, { state: 'taken' }); toast(q ? `Job taken. ${q.name} is marked on the map` : 'Job taken'); } if (a === 'back') setJob(j, { state: 'open' }); if (a === 'gone') { setJob(j, { state: 'gone' }); toast('Job removed. Undo brings it back.'); }
@@ -88,6 +90,25 @@ function drawJobMarks(v, g) {
 }
 // for player copies: no catches, and nothing about hidden guilds, halls or places. Runs before the hidden guilds are dropped
 function hideJobs(d, level) {
-  const hid = new Set((d.guilds || []).filter(g => g.secret).map(g => g.id)), on = new Set(d.pois.map(p => p.id)); if (d.guilds && level) d.payLevel = level; if (!d.jobs) return;
+  const hid = new Set((d.guilds || []).filter(g => g.secret).map(g => g.id)), on = new Set(d.pois.map(p => p.id)); if (level) d.payLevel = level; if (!d.jobs) return;
   d.jobs = d.jobs.filter(j => !hid.has(j.guild) && on.has(j.town)).map(j => j.state === 'gone' || j.at && !on.has(j.at) ? { id: j.id, guild: j.guild, town: j.town, state: 'gone' } : (({ catch: _, ...k }) => k)(j));
+}
+// ----- the board inside a hall -----
+// which guild's hall is this building? null if it is not one
+function guildInside(site) {
+  if (!site.inside || site.of.ruined || PLAYER && !world.byId.get(site.of.id)) return null; const C = getCity(world, site.of), k = C.marks.find(q => q.id === site.ref) || C.shops.find(q => q.id === site.ref); return k && k.guild && guildById(k.guild) ? k.guild : null;
+}
+function hallBoard(site, D) {
+  const guild = D.level ? null : guildInside(site); if (!guild) return null; const it = D.items.find(i => i.t === 'board'), o = D.rooms[0];
+  return { guild, town: site.of.id, x: it ? it.x + .5 : o.cx, y: it ? it.y + .5 : o.cy - 1 };
+}
+const onBoard = (gx, gy) => dun.board && dist(gx, gy, dun.board.x, dun.board.y) < .85;
+// at the table the storyteller has the list beside the map. Without that list, the board opens as players see it
+function readBoard() {
+  const b = dun.board, e = $('#dun .quests'); if (e) { e.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+  const d = $('#dlg'); d.innerHTML = `<form method="dialog"><h2>${esc(guildById(b.guild).name)}</h2>${jobsBox(`seen|${b.guild}|${b.town}`)}<div class="end"><button class="btn solid">Close</button></div></form>`; d.onclick = ev => { const q = ev.target.closest('[data-jobdo]'); if (q) jobClick(q); }; d.showModal();
+}
+function drawBoardMark(g, img) {
+  const b = dun.board; if (!b) return; const P = img.P, X = b.x * P + img.pad + P * .42, Y = b.y * P + img.pad - P * .62, r = P * .34;
+  g.save(); g.beginPath(); g.arc(X, Y, r, 0, 7); g.fillStyle = '#f2b632'; g.fill(); g.lineWidth = P * .07; g.strokeStyle = '#1d1a16'; g.stroke(); g.lineWidth = P * .1; g.lineCap = 'round'; g.beginPath(); g.moveTo(X, Y - r * .5); g.lineTo(X, Y + r * .1); g.moveTo(X, Y + r * .52); g.lineTo(X, Y + r * .53); g.stroke(); g.restore();
 }
