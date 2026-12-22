@@ -48,13 +48,14 @@ function tellHalls(d, g, was) {
     for (const s of p.extraShops || []) if (s.guild === g.id) { Object.assign(s, now); if (g.kind !== was.kind) s.wares = wares; const e = (p.shopEdits || {})[s.id]; if (e) { const q = { ...e }; for (const k of ['name', 'type', 'purpose']) if (q[k] === old[k]) delete q[k]; p.shopEdits = { ...p.shopEdits, [s.id]: q }; } }
   }
 }
-// a natural spread: a share of each size of town, those with the fewest guilds first, so that every town has its own blend.
+// a natural spread: every capital and big city, then a share of each smaller size of town, those with the fewest guilds first,
+// so that the smaller places each have their own blend.
 // load counts the guilds each town already has, keep holds towns that must stay
-const GUILD_SHARE = [.55, .4, .2, .05];
+const BIG_CITY = 24000, GUILD_SHARE = [1, 1, .5, .2, .05], guildTier = p => p.kind === 'capital' ? 0 : p.kind === 'city' ? townFacts(world, p).pop >= BIG_CITY ? 1 : 2 : TOWN_KINDS[p.kind].rank + 1;
 function mixTowns(load, keep = new Set()) {
-  const r = makeRng((Math.random() * 1e9) | 0), ids = new Set(keep);
-  GUILD_SHARE.forEach((share, rank) => {
-    const l = world.towns.filter(p => !p.ruined && TOWN_KINDS[p.kind].rank === rank), want = Math.max(rank ? 0 : 1, Math.round(l.length * share * r.range(.75, 1.25))) - l.filter(p => ids.has(p.id)).length;
+  const r = makeRng((Math.random() * 1e9) | 0), ids = new Set(keep), all = world.towns.filter(p => !p.ruined).map(p => [p, guildTier(p)]);
+  GUILD_SHARE.forEach((share, tier) => {
+    const l = all.filter(q => q[1] === tier).map(q => q[0]), want = Math.round(l.length * share * (share < 1 ? r.range(.75, 1.25) : 1)) - l.filter(p => ids.has(p.id)).length;
     l.filter(p => !ids.has(p.id)).map(p => [(load.get(p.id) || 0) + r() * 1.6, p.id]).sort((a, b) => a[0] - b[0]).slice(0, Math.max(0, want)).forEach(q => ids.add(q[1]));
   });
   return ids;
@@ -62,7 +63,7 @@ function mixTowns(load, keep = new Set()) {
 const guildLoad = but => new Map(world.towns.map(p => [p.id, (world.doc.guilds || []).filter(g => g.id !== but && hallOf(p, g.id)).length]));
 // spread every guild afresh. Halls somebody changed by hand, or where the party has a job, stay where they are
 function mixGuilds() {
-  dialog(`<h2>Mix the guilds</h2><p>This moves guild halls around so that each town has its own blend of guilds. Halls you edited, and halls the party is working for, stay where they are. Undo brings the old halls back.</p>${dlgEnd('Mix them')}`, () => busy(() => {
+  dialog(`<h2>Mix the guilds</h2><p>Every guild gets a hall in each capital and big city. Smaller cities, towns and villages get fewer, each with its own blend. Halls you edited, and halls the party is working for, stay where they are. Undo brings the old halls back.</p>${dlgEnd('Mix them')}`, () => busy(() => {
     change(d => {
       const load = new Map(), more = id => load.set(id, (load.get(id) || 0) + 1);
       const fixed = (p, g) => { const h = hallOf(p, g.id); return h && ((p.shopEdits || {})[h] || (p.insides || {})[h] || (d.jobs || []).some(j => j.guild === g.id && j.town === p.id && (j.state === 'open' || j.state === 'taken'))); };
@@ -72,7 +73,7 @@ function mixGuilds() {
         for (const p of world.towns) { const has = hallOf(p, g.id); if (ids.has(p.id) && !has) foundHall(d, p, g); if (!ids.has(p.id) && has) closeHall(p, g.id); }
       }
     });
-    closeInfo(); guildsChanged(); toast('Every town has its own blend of guilds');
+    closeInfo(); guildsChanged(); toast('The guilds have new halls');
   }, 'Opening guild halls'));
 }
 // at: { poi, spot } when the guild starts from one building
