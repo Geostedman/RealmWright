@@ -210,11 +210,11 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 #cal label { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 6px; font: 600 13px/1.35 var(--serif); cursor: pointer; } #cal label:hover { background: var(--shade); } #cal label:has(:checked) { background: var(--ink); color: var(--paper); } #cal label:has(:focus-visible) { outline: 2px solid var(--mute); outline-offset: -3px; }
 #cal input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 #day { --at: .5; position: relative; flex: 1; min-width: 0; height: 58px; }
-#day .sky { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; }
-#day .orb { position: absolute; left: calc(18px + var(--at) * (100% - 36px)); top: 0; width: 36px; height: 36px; margin-left: -18px; pointer-events: none; }
+#day .sky { position: absolute; left: 0; right: 0; bottom: 4px; height: 26px; border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; }
+#day .orb { position: absolute; left: calc(18px + var(--at) * (100% - 36px)); bottom: -1px; width: 36px; height: 36px; margin-left: -18px; pointer-events: none; }
 #day svg { position: absolute; inset: 0; fill: none; } #day .edge { stroke: #2b2520; fill: #2b2520; } #day .fill { stroke: #ffd23f; fill: #ffd23f; } #day .moon { display: none; fill: #f1ecd6; stroke: #2b2520; stroke-width: 2; }
 #day.night .sun { display: none; } #day.night .moon { display: block; }
-#day output { position: absolute; left: 42px; top: 6px; white-space: nowrap; font: 600 14px/1.2 var(--serif); padding: 2px 7px; background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 7px; } #day.late output { left: auto; right: 42px; }
+#day output { position: absolute; left: calc(var(--at) * 100%); top: 0; transform: translateX(calc(var(--at) * -100%)); pointer-events: none; white-space: nowrap; font: 600 14px/1.2 var(--serif); padding: 2px 7px; background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 7px; }
 #day input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: grab; } #day input:active { cursor: grabbing; } #day input::-webkit-slider-thumb { width: 36px; height: 58px; } #day input::-moz-range-thumb { width: 36px; height: 58px; }
 #day:has(input:focus-visible) .sky { outline: 3px solid var(--ink); outline-offset: 2px; }
 .has-realms #almanac { bottom: 64px; } #toast { bottom: 88px; } .has-realms #toast { bottom: 138px; }
@@ -4298,13 +4298,13 @@ function drawDaylight(v, g) {
 }
 
 // ----- the slider: drag the sun along the day -----
-const dayHtml = () => `<div id="day" role="group" aria-label="Time of day"><div class="sky" style="background:linear-gradient(90deg,${SKY.map(k => `${k[2]} ${(k[0] / 24 * 100).toFixed(1)}%`).join(',')})"></div><div class="orb" aria-hidden="true"><svg class="sun" viewBox="0 0 40 40" width="36" height="36" stroke-linecap="round"><g stroke-width="5.500" class="edge"><circle cx="20" cy="20" r="8"/>${rays()}</g><g stroke-width="2.600" class="fill"><circle cx="20" cy="20" r="8"/>${rays()}</g></svg><svg class="moon" viewBox="0 0 40 40" width="36" height="36" stroke-linejoin="round"><path d="M25 8a13 13 0 1 0 7 17A11 11 0 0 1 25 8z"/></svg><output></output></div><input type="range" min="0" max="24" step="0.25" value="12" aria-label="Time of day" title="Drag the sun to change the time of day. Double-click for noon."></div>`;
+const dayHtml = () => `<div id="day" role="group" aria-label="Time of day"><div class="sky" style="background:linear-gradient(90deg,${SKY.map(k => `${k[2]} ${(k[0] / 24 * 100).toFixed(1)}%`).join(',')})"></div><div class="orb" aria-hidden="true"><svg class="sun" viewBox="0 0 40 40" width="36" height="36" stroke-linecap="round"><g stroke-width="5.500" class="edge"><circle cx="20" cy="20" r="8"/>${rays()}</g><g stroke-width="2.600" class="fill"><circle cx="20" cy="20" r="8"/>${rays()}</g></svg><svg class="moon" viewBox="0 0 40 40" width="36" height="36" stroke-linejoin="round"><path d="M25 8a13 13 0 1 0 7 17A11 11 0 0 1 25 8z"/></svg></div><output></output><input type="range" min="0" max="24" step="0.25" value="12" aria-label="Time of day" title="Drag the sun to change the time of day. Double-click for noon."></div>`;
 function rays() { return Array.from({ length: 8 }, (_, i) => { const a = i * .7854, c = Math.cos(a), s = Math.sin(a); return `<path d="M${(20 + c * 12.5).toFixed(1)} ${(20 + s * 12.5).toFixed(1)}L${(20 + c * 17).toFixed(1)} ${(20 + s * 17).toFixed(1)}"/>`; }).join(''); }
 // show an hour on the map and the slider, without saving it
 function showTime(h) {
   h = Number.isFinite(h) ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.dirty = true; }
   const b = $('#day'); if (!b) return; const i = $('input', b), t = `${clockText(h)}, ${partOfDay(h)}`; i.value = h; i.setAttribute('aria-valuetext', t);
-  b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); b.classList.toggle('late', h > 14); $('output', b).textContent = clockText(h);
+  b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h);
 }
 function wireDay() {
   const i = $('#day input'); if (!i) return; const set = h => { showTime(h); if (h === NOON) delete root.time; else root.time = h; if (!PLAYER) stash(); };

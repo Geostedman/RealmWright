@@ -204,11 +204,11 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 #cal label { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 6px; font: 600 13px/1.35 var(--serif); cursor: pointer; } #cal label:hover { background: var(--shade); } #cal label:has(:checked) { background: var(--ink); color: var(--paper); } #cal label:has(:focus-visible) { outline: 2px solid var(--mute); outline-offset: -3px; }
 #cal input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 #day { --at: .5; position: relative; flex: 1; min-width: 0; height: 58px; }
-#day .sky { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; }
-#day .orb { position: absolute; left: calc(18px + var(--at) * (100% - 36px)); top: 0; width: 36px; height: 36px; margin-left: -18px; pointer-events: none; }
+#day .sky { position: absolute; left: 0; right: 0; bottom: 4px; height: 26px; border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; }
+#day .orb { position: absolute; left: calc(18px + var(--at) * (100% - 36px)); bottom: -1px; width: 36px; height: 36px; margin-left: -18px; pointer-events: none; }
 #day svg { position: absolute; inset: 0; fill: none; } #day .edge { stroke: #2b2520; fill: #2b2520; } #day .fill { stroke: #ffd23f; fill: #ffd23f; } #day .moon { display: none; fill: #f1ecd6; stroke: #2b2520; stroke-width: 2; }
 #day.night .sun { display: none; } #day.night .moon { display: block; }
-#day output { position: absolute; left: 42px; top: 6px; white-space: nowrap; font: 600 14px/1.2 var(--serif); padding: 2px 7px; background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 7px; } #day.late output { left: auto; right: 42px; }
+#day output { position: absolute; left: calc(var(--at) * 100%); top: 0; transform: translateX(calc(var(--at) * -100%)); pointer-events: none; white-space: nowrap; font: 600 14px/1.2 var(--serif); padding: 2px 7px; background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 7px; }
 #day input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: grab; } #day input:active { cursor: grabbing; } #day input::-webkit-slider-thumb { width: 36px; height: 58px; } #day input::-moz-range-thumb { width: 36px; height: 58px; }
 #day:has(input:focus-visible) .sky { outline: 3px solid var(--ink); outline-offset: 2px; }
 .has-realms #almanac { bottom: 64px; } #toast { bottom: 88px; } .has-realms #toast { bottom: 138px; }

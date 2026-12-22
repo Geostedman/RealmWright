@@ -44,13 +44,13 @@ function drawDaylight(v, g) {
 }
 
 // ----- the slider: drag the sun along the day -----
-const dayHtml = () => `<div id="day" role="group" aria-label="Time of day"><div class="sky" style="background:linear-gradient(90deg,${SKY.map(k => `${k[2]} ${(k[0] / 24 * 100).toFixed(1)}%`).join(',')})"></div><div class="orb" aria-hidden="true"><svg class="sun" viewBox="0 0 40 40" width="36" height="36" stroke-linecap="round"><g stroke-width="5.500" class="edge"><circle cx="20" cy="20" r="8"/>${rays()}</g><g stroke-width="2.600" class="fill"><circle cx="20" cy="20" r="8"/>${rays()}</g></svg><svg class="moon" viewBox="0 0 40 40" width="36" height="36" stroke-linejoin="round"><path d="M25 8a13 13 0 1 0 7 17A11 11 0 0 1 25 8z"/></svg><output></output></div><input type="range" min="0" max="24" step="0.25" value="12" aria-label="Time of day" title="Drag the sun to change the time of day. Double-click for noon."></div>`;
+const dayHtml = () => `<div id="day" role="group" aria-label="Time of day"><div class="sky" style="background:linear-gradient(90deg,${SKY.map(k => `${k[2]} ${(k[0] / 24 * 100).toFixed(1)}%`).join(',')})"></div><div class="orb" aria-hidden="true"><svg class="sun" viewBox="0 0 40 40" width="36" height="36" stroke-linecap="round"><g stroke-width="5.500" class="edge"><circle cx="20" cy="20" r="8"/>${rays()}</g><g stroke-width="2.600" class="fill"><circle cx="20" cy="20" r="8"/>${rays()}</g></svg><svg class="moon" viewBox="0 0 40 40" width="36" height="36" stroke-linejoin="round"><path d="M25 8a13 13 0 1 0 7 17A11 11 0 0 1 25 8z"/></svg></div><output></output><input type="range" min="0" max="24" step="0.25" value="12" aria-label="Time of day" title="Drag the sun to change the time of day. Double-click for noon."></div>`;
 function rays() { return Array.from({ length: 8 }, (_, i) => { const a = i * .7854, c = Math.cos(a), s = Math.sin(a); return `<path d="M${(20 + c * 12.5).toFixed(1)} ${(20 + s * 12.5).toFixed(1)}L${(20 + c * 17).toFixed(1)} ${(20 + s * 17).toFixed(1)}"/>`; }).join(''); }
 // show an hour on the map and the slider, without saving it
 function showTime(h) {
   h = Number.isFinite(h) ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.dirty = true; }
   const b = $('#day'); if (!b) return; const i = $('input', b), t = `${clockText(h)}, ${partOfDay(h)}`; i.value = h; i.setAttribute('aria-valuetext', t);
-  b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); b.classList.toggle('late', h > 14); $('output', b).textContent = clockText(h);
+  b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h);
 }
 function wireDay() {
   const i = $('#day input'); if (!i) return; const set = h => { showTime(h); if (h === NOON) delete root.time; else root.time = h; if (!PLAYER) stash(); };
