@@ -367,7 +367,8 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   const list = [], fights = world.fights.size > 0, theme = world.doc.params.theme, old = world.doc.params.age > 62, tseed = T.seed ^ (z * 7919);
   const towns = world.towns.filter(q => { const m = TOWN_KINDS[q.kind].r * 1.4 + 40 / s; return q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m; });
   const sites = s > SOLID_SITE ? world.doc.pois.filter(q => hasSite(q) && q.x > ox - 1 && q.y > oy - 1 && q.x < ox + span + 1 && q.y < oy + span + 1) : [];
-  const built = (x, y) => towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s)) || sites.some(q => dist(x, y, q.x, q.y) < SITE_R * 1.25);
+  const yards = s > SOLID_SITE ? towns.filter(q => q.port).map(q => { const Y = getCity(world, q).yard; return Y && [q.x + Y.x - Y.u[0] * .02, q.y + Y.y - Y.u[1] * .02]; }).filter(Boolean) : [];
+  const built = (x, y) => yards.some(q => dist(x, y, q[0], q[1]) < .1) || towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s)) || sites.some(q => dist(x, y, q.x, q.y) < SITE_R * 1.25);
   // Roads, cottages and fields that plants and hills must keep clear of, sorted into 48px squares
   const BK = 48, blocks = new Map(), fields = [];
   const block = (x0, y0, x1, y1, r) => { for (let j = Math.max(-5, Math.floor((Math.min(y0, y1) - r) / BK)); j <= Math.min(13, Math.floor((Math.max(y0, y1) + r) / BK)); j++) for (let i = Math.max(-5, Math.floor((Math.min(x0, x1) - r) / BK)); i <= Math.min(13, Math.floor((Math.max(x0, x1) + r) / BK)); i++) { const k = j * 64 + i, l = blocks.get(k); l ? l.push([x0, y0, x1, y1, r]) : blocks.set(k, [[x0, y0, x1, y1, r]]); } };
@@ -404,7 +405,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
     scatter(mg, mg * 4.4, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || mine(i) || !land(x, y, .006)) return; const big = peakBig(T, x, y, p); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
     const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || mine(i) || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
-  const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * 1.4 / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
+  const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * (1.4 + (s > SOLID_SITE && !mode3d ? Math.hypot(SUN.dx, SUN.dy) * 1.2 : 0)) / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
   for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {
     const q = plantIn(T.seed + 70, step, I, J) || [(I + .5) * gap, (J + .5) * gap, hash01(T.seed + 69, I, J), hash3(T.seed + 68, I, J)], [x, y, p, h] = q; if (x < 0 || y < 0 || x >= WW || y >= WH) continue;
     const c = cellAt(x, y), i = fuzzy(x, y, h), r = T.relief[c]; let b = T.biome[i]; if (T.water[i]) b = T.biome[c]; if (b < 2) continue; let k = null, sz = tz; const v = h >>> 5;
@@ -425,10 +426,13 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
     k = seasonTree(k, v, T, i); if (!k && !INK.ground && p > .5 && p < .56 && snowAt(T, i) > .6) { k = 'drift'; sz *= .9; }
     if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) continue; if ((s > 14 ? T.riverEdge(x, y) : T.riverGap(x, y, bankW)) < 5 / s) continue;
     sz *= .85 + (h >>> 24) / 255 * .3; if (s > 2 && clash(x, y, k === 'tuft' || k === 'rock' || k === 'dune' || k === 'marsh' || k === 'drift' ? sz * .5 : sz, k === 'tuft' ? .4 : k === 'dune' || k === 'marsh' || k === 'drift' || k === 'rock' ? .8 : .34)) continue;
-    list.push([y, k, v % 4, sz, x, 1]);
+    list.push([y, k, v % 4, sz, x, 1, v]);
   }
+  // close up, trees are models
+  let trees = null; if (s > SOLID_SITE && (!mode3d || grovesOn)) { trees = list.filter(q => TREE3D.has(q[1])); const rest = list.filter(q => !TREE3D.has(q[1])); list.length = 0; list.push(...rest); }
   const tc = Math.cos(turn), ts = Math.sin(turn), upright = (gl, x, y) => { if (!turn) return stamp(g, gl, x, y); g.save(); g.translate(x, y); g.rotate(-turn); stamp(g, gl, 0, 0); g.restore(); };
   list.sort((a, b) => (a[0] - b[0]) * tc + (a[4] - b[4]) * ts); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; upright(glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
+  if (trees && trees.length) { if (mode3d) c.grove = keepGrove(z + '/' + tx + '/' + ty, trees, ox, oy, s); else groveFlat(g, trees, X, Y, dpr); }
 
   // --- borders, roads, towns
   hatchFronts(world, g, s, ox, oy, span, X, Y); if (s < 120) drawBorders(world, g, s, X, Y, seg, curve);
@@ -447,7 +451,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
         a0 = Math.max(0, a0 - 2); b0 = Math.min(R.x.length - 1, b0 + 2);   // start well outside, so the curve is the same in every tile
         // leave the last stretch into a town to the town itself
         const near = s > 12 ? world.towns.filter(q => q.x > ox - 6 && q.x < ox + span + 6 && q.y > oy - 6 && q.y < oy + span + 6) : []; let st = -1; const put = (a, b) => {
-          if (sea) { g.strokeStyle = INK.ink; g.globalAlpha = .5; g.lineWidth = 1.2; g.setLineDash([2, 6]); g.lineDashOffset = R.d[a] * s; curve(R, a, b); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; return; }
+          if (sea) { g.strokeStyle = INK.ink; g.globalAlpha = .7; g.lineWidth = 1.7; g.setLineDash([4, 6]); g.lineDashOffset = R.d[a] * s; curve(R, a, b); if (s > 14 && anyL) { if (seaShape) { g.save(); g.clip(seaShape); g.stroke(); g.restore(); } } else g.stroke(); g.setLineDash([]); g.globalAlpha = 1; return; }   // close up, ships stop at the shore
           const major = R.k === 'road';
           if (s > 14) { const w = Math.max(major ? 4.6 : 3.2, (major ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; curve(R, a, b); g.stroke(); }
           else { g.strokeStyle = INK.paper; g.lineWidth = 4; curve(R, a, b); g.globalAlpha = .7; g.stroke(); g.globalAlpha = 1; g.strokeStyle = INK.ink; g.lineWidth = major ? 1.7 : 1.1; g.setLineDash(major ? [7, 4] : [3, 4]); g.lineDashOffset = R.d[a] * s; curve(R, a, b); g.stroke(); g.setLineDash([]); }
@@ -479,7 +483,7 @@ function drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   if (s <= SOLID_TOWN) for (const b of C.bridges) { const w = Math.max(3, (b[4] || .024) * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
   g.strokeStyle = INK.ink; g.lineCap = 'round';
   // piers and moored ships
-  if (s > 60) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
+  if (s > 60 && s <= SOLID_TOWN) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
     if (p.ship && s > 160) { const a = Math.atan2(p.y2 - p.y, p.x2 - p.x), l = .026 * s; g.save(); g.translate(cx + lerp(p.x, p.x2, .62) * s - Math.sin(a) * .017 * s * p.ship, cy + lerp(p.y, p.y2, .62) * s + Math.cos(a) * .017 * s * p.ship); g.rotate(a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(-l, -l * .3); g.quadraticCurveTo(l * .3, -l * .42, l, 0); g.quadraticCurveTo(l * .3, l * .42, -l, l * .3); g.closePath(); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.beginPath(); g.moveTo(-l * .1, -l * .3); g.lineTo(-l * .1, l * .3); g.moveTo(l * .4, -l * .2); g.lineTo(l * .4, l * .2); g.stroke(); g.restore(); } }
   // parks
   if (s <= SOLID_TOWN) for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && C.dry(x, y) && [[0, 0], [-.3, -.4], [.3, -.4], [0, -.9]].every(o => inPoly(p, x + o[0] * Math.min(k, 90) / s, y + o[1] * Math.min(k, 90) / s))) stamp(g, glyph(seasonTree(townTree(theme), Math.floor(hash01(10, i, j) * 40), world.T, cellAt(poi.x, poi.y)), (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
@@ -793,13 +797,13 @@ class Tilt3D {
     const x1 = clamp(Math.floor(lx1 * ts / TILE), 0, maxTX), y1 = clamp(Math.floor(ly1 * ts / TILE), 0, maxTY);
     // near its own size a tile looks the same with quick smoothing, at a tenth of the cost. Shrunk further it needs the careful kind
     g.imageSmoothingQuality = k * Math.min(sx, sy) / v.dpr > .55 ? 'low' : 'high';
-    const need = []; v.tick = (v.tick || 0) + 1;
+    const need = []; v.tick = (v.tick || 0) + 1; grovesOn = !!this.gl; this.groves = [];
     const toTex = (wx, wy) => [(wx - A.x) * s - b.uMin, (wy - A.y) * s - b.vMin];
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const key = '3d/' + z + '/' + x + '/' + y, t = v.tiles.get(key), a = toTex(x * TILE / ts, y * TILE / ts);
       const px = a[0], py = a[1], qx = a[0] + size, qy = a[1] + size;
       if (!t || t.ver !== v.ver || t.face !== v.face) need.push([dist(a[0] + size / 2, a[1] + size / 2, -b.uMin, -b.vMin), x, y, key]);
-      if (t) t.used = v.tick; if (!paint) continue;
+      if (t) { t.used = v.tick; if (t.c.grove) this.groves.push(t.c.grove); } if (!paint) continue;
       if (t) { g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
       let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = v.tiles.get('3d/' + (z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = v.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
       for (let j = 0; j < 4; j++) { const p = v.tiles.get('3d/' + (z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = v.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }

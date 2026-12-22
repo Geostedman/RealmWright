@@ -6,9 +6,12 @@ function treeSolid(S, x, y, k, kind, h) {         // k: height in miles. h: a nu
     const tx = x + Math.cos(a) * k * .16, ty = y + Math.sin(a) * k * .08; solidRise(S, ngon(x, y, k * .06, 5), 0, ngon(tx, ty, k * .04, 5), k * .8, 'wood', null);
     for (let i = 0; i < 7; i++) { const b = a + i * .898, c = Math.cos(b), s = Math.sin(b), w = k * .1, m = k * .28, e = k * .5; solidFace(S, [[tx, ty, k * .8], [tx + c * m - s * w, ty + s * m + c * w, k * .86], [tx + c * e, ty + s * e, k * .66], [tx + c * m + s * w, ty + s * m - c * w, k * .86]], leaf, [c * .35, s * .35, 1]); } return;
   }
-  solidRise(S, ngon(x, y, k * .07, 5), 0, ngon(x, y, k * .055, 5), k * .34, 'wood', null);
-  if (kind === 'conifer' || kind === 'snowpine') { for (const [z, r, t] of [[.2, .34, .72], [.46, .25, 1.08]]) solidSpire(S, ngon(x, y, k * r, 7, a), k * z, k * t, leaf); return; }
-  const ring = (r, z) => [ngon(x, y, k * r, 7, a), k * z], tiers = [ring(.2, .26), ring(.4, .46), ring(.36, .74), ring(.16, .96)]; for (let i = 0; i < 3; i++) solidRise(S, tiers[i][0], tiers[i][1], tiers[i + 1][0], tiers[i + 1][1], leaf, i === 2 ? leaf : null);
+  if (kind === 'cactus') { solidRise(S, ngon(x, y, k * .1, 6), 0, ngon(x, y, k * .085, 6), k * .82, 'L1', 'L1'); for (const d of [-1, 1]) { const c = Math.cos(a) * d, s = Math.sin(a) * d * .5, z = k * (d > 0 ? .3 : .42), q = slab(x + c * k * .17, y + s * k * .17, k * .2, k * .1, Math.atan2(s, c)), e = slab(x + c * k * .24, y + s * k * .24, k * .1, k * .1, Math.atan2(s, c)); solidBlock(S, q, z, z + k * .1, 'L1'); solidBlock(S, e, z + k * .1, z + k * .32, 'L1'); } return; }
+  solidRise(S, ngon(x, y, k * .065, 4), 0, ngon(x, y, k * .055, 4), k * .34, 'wood', null);
+  if (kind === 'conifer' || kind === 'snowpine') { for (const [z, r, t] of [[.2, .34, .74], [.48, .25, 1.12]]) solidSpire(S, ngon(x, y, k * r, 6, a), k * z, k * t, leaf); return; }
+  // a lumpy round crown, inked around the outside only
+  const from = S.faces.length, ring = (r, z) => [ngon(x, y, k * r, 8, a).map((q, i) => { const w = 1 + .1 * Math.cos(i * 2.36 + h * 9); return [x + (q[0] - x) * w, y + (q[1] - y) * w]; }), k * z], tiers = [ring(.2, .26), ring(.4, .46), ring(.36, .74), ring(.17, .98)];
+  for (let i = 0; i < 3; i++) solidRise(S, tiers[i][0], tiers[i][1], tiers[i + 1][0], tiers[i + 1][1], leaf, i === 2 ? leaf : null); for (let i = from; i < S.faces.length; i++) S.faces[i].soft = true; S.rim = k * .035; S.mid = [x, y, k * .6];
 }
 const townTree = theme => theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : theme === 'pirate' || theme === 'desert' ? 'palm' : 'leafy';
 function townGreens(C, poi, theme, T, add) {
@@ -44,4 +47,33 @@ function townGreens(C, poi, theme, T, add) {
       for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const v0 = -.0065 + i * .00325, e = (u, v, z) => [...at(u, v), z]; solidFace(Q, [e(0, v0, .0102), e(0, v0 + .00325, .0102), e(s * .0052, v0 + .00325, .007), e(s * .0052, v0, .007)], (i + k) % 2 ? 'white' : k % 3 ? 'red' : 'cloth'); }
     } });
   }
+}
+
+// ----- trees out in the country, one grove for each tile of the map. The flat map draws them at once; the tilted one keeps them -----
+const TREE3D = new Set(['leafy', 'conifer', 'palm', 'dead', 'cactus', 'leafgold', 'leafred', 'bloom', 'snowpine']);
+let grovesOn = true;                             // off where there is no graphics card to draw them tilted
+// q: [y, kind, number, size on screen, x, .., hash], all inside or just around the tile whose corner is ox, oy
+function groveSolids(list, ox, oy, s) { return list.map(q => { const S = solidOf(q[4] - ox, q[0] - oy), k = q[3] * 1.12 / s; S.r = k; treeSolid(S, S.x, S.y, k, q[1], (q[6] & 255) / 255); S.rim = 1.4 / s; return S; }); }
+const groves = new Map();
+function keepGrove(id, list, ox, oy, s) {        // the same trees give the same grove back, so turning the view costs nothing
+  const inside = list.filter(q => q[4] >= ox && q[0] >= oy && q[4] < ox + TILE / s && q[0] < oy + TILE / s); if (!inside.length) return null; const sig = SEASON + inside.map(q => q[1] + q[4].toFixed(3) + q[0].toFixed(3) + q[3].toFixed(1)).sort().join();
+  let G = groves.get(id); if (!G || G.sig !== sig) G = { sig, id: 'grove:' + id, x: ox, y: oy, r: TILE / s, list: groveSolids(inside, ox, oy, s) }; groves.delete(id); groves.set(id, G); if (groves.size > 300) groves.delete(groves.keys().next().value); return G;
+}
+// the flat map stamps its trees: each shape is modelled once for the light and colors of the moment, then copied
+const treeStamps = new Map(); let stampLight = '';
+function treeStamp(kind, turn, k, dpr) {          // k: height in pixels
+  const light = [INK.ink, INK.paper, solidColor('L0', null, {}), solidColor('L1', null, {}), SUN.dx, SUN.dy, SUN.dark, ...SUN.light].join(); if (light !== stampLight || treeStamps.size > 900) { treeStamps.clear(); stampLight = light; }
+  const key = kind + turn + '/' + k + '/' + dpr; let t = treeStamps.get(key); if (t) return t; const S = solidOf(0, 0); S.r = k; treeSolid(S, 0, 0, k, kind, (turn + .5) / 8);
+  const m = Math.ceil(k * 1.3 + S.h * Math.hypot(SUN.dx, SUN.dy)) + 3, make = () => { const c = document.createElement('canvas'); c.width = c.height = Math.round(m * 2 * dpr); const g = c.getContext('2d'); g.scale(dpr, dpr); g.translate(m, m); return [c, g]; };
+  const [body, g] = make(), sun = SUN; SUN = { ...sun, dark: 0 }; drawSolids(g, [S], (x, y, z) => [x, y - z * SOLID_LEAN], [0, .53, .85], 150, {}); SUN = sun;
+  let shade = null; if (sun.dark > .02) { const [c, h] = make(), L = sun.light; h.fillStyle = INK.dark ? '#000' : INK.ink; for (const f of S.faces) if (f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2] > .001) { h.beginPath(); f.p.forEach((q, i) => { const x = q[0] + q[2] * sun.dx, y = q[1] + q[2] * sun.dy; i ? h.lineTo(x, y) : h.moveTo(x, y); }); h.closePath(); h.fill(); } shade = c; }
+  treeStamps.set(key, t = { m, body, shade }); return t;
+}
+function groveFlat(g, list, X, Y, dpr) {
+  const all = list.map(q => { const t = treeStamp(q[1], (q[6] & 255) >> 5, Math.round(q[3] * 1.12 / 2) * 2, dpr), snap = v => Math.round(v * dpr) / dpr; return [t, snap(X(q[4]) - t.m), snap(Y(q[0]) - t.m), q[0]]; }).sort((a, b) => a[3] - b[3]);
+  if (SUN.dark > .02) {                          // all shadows on one sheet first, so none is darker where two meet
+    const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr); const h = c.getContext('2d'); h.scale(dpr, dpr); for (const [t, x, y] of all) if (t.shade) h.drawImage(t.shade, x, y, t.m * 2, t.m * 2);
+    g.globalAlpha = shadowInk() * SUN.dark; g.drawImage(c, 0, 0, TILE, TILE); g.globalAlpha = 1;
+  }
+  for (const [t, x, y] of all) g.drawImage(t.body, x, y, t.m * 2, t.m * 2);
 }

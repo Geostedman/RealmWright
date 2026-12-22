@@ -1330,6 +1330,7 @@ function newDoc(params, keep, land) {
 function openDoc(doc, land = doc.land) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }, land) }); }
 function finishWorld(world) {
   if (!world.doc.lit && !PLAYER) addLighthouses(world);
+  if (!world.doc.ferried && !PLAYER) addSeaRoutes(world);
   refreshWorld(world);
   return world;
 }
@@ -1858,7 +1859,7 @@ function genCity(world, poi) {
     const l = dist(b[0], b[1], b[2], b[3]); if (l < .004) continue; const u = [(b[2] - b[0]) / l, (b[3] - b[1]) / l], m = b[4] ? 0 : .014, q = [b[0] - u[0] * m, b[1] - u[1] * m, b[2] + u[0] * m, b[3] + u[1] * m, .027];
     if (!spans.some(o => Math.min(dist(o[0], o[1], q[0], q[1]) + dist(o[2], o[3], q[2], q[3]), dist(o[0], o[1], q[2], q[3]) + dist(o[2], o[3], q[0], q[1])) < .05)) spans.push(q);
   }
-  C.bridges = spans; squareBridges(C, wet, river); return C;
+  C.bridges = spans; squareBridges(C, wet, river); addShipyard(world, poi, C, wet, river); return C;
 }
 // turns each dock to face straight out from the shore where it stands, and drops those in a river mouth, across a wall,
 // in water too narrow for a boat, or too close to the next one. Tight: a cramped port makes do with a short dock
@@ -2085,6 +2086,51 @@ function addHarbor(world, poi, C) {
   const w = lanes.length ? lanes[0].way : [0, 0], l = Math.hypot(w[0], w[1]) || 1, u = [w[0] / l, w[1] / l], spots = C.piers.length ? C.piers.map(q => [q.x, q.y, (1 - (q.x * u[0] + q.y * u[1]) / (Math.hypot(q.x, q.y) || 1)) * C.R * .12]) : [[u[0] * C.R, u[1] * C.R, 0]];
   let b = null, bd = 1e9, spot = spots[0]; for (const q of C.buildings) if (!q.shop && !q.home) for (const v of spots) { const d = dist(q.m[0], q.m[1], v[0], v[1]) + v[2]; if (d < bd) { bd = d; b = q; spot = v; } }
   if (b) b.shop = s; s.at = b ? b.m : [spot[0], spot[1]]; C.shops.unshift(s);
+}
+
+// ----- more sea routes: first between the cities of different lands, then long runs along a coast, then the towns. Added once to each world, old or new -----
+const PORT_ROUTES = { capital: 5, city: 4, town: 2 };
+function addSeaRoutes(world) {
+  const { doc, T } = world; doc.ferried = true; const ports = doc.pois.filter(p => PORT_ROUTES[p.kind] && p.port && !p.ruined && onSea(world, p)); if (ports.length < 2) return;
+  // which stretch of sea each port lies on, so no ship looks for a way that isn't there
+  const sea = new Int16Array(GW * GH), st = []; let n = 0; for (let i = 0; i < sea.length; i++) if (T.water[i] === 1 && !sea[i]) { sea[i] = ++n; st.push(i); while (st.length) { const c = st.pop(), x = c % GW; for (const j of [x ? c - 1 : -1, x < GW - 1 ? c + 1 : -1, c - GW, c + GW]) if (j >= 0 && j < sea.length && T.water[j] === 1 && !sea[j]) { sea[j] = n; st.push(j); } } }
+  const seas = ports.map(p => { const s = new Set(), c = cellAt(p.x, p.y), cx = c % GW, cy = (c / GW) | 0; for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) { const X = cx + x, Y = cy + y; if (X >= 0 && Y >= 0 && X < GW && Y < GH && sea[Y * GW + X]) s.add(sea[Y * GW + X]); } return s; });
+  const isle = ports.map(p => { const c = cellAt(p.x, p.y); for (const d of [0, 1, -1, GW, -GW, GW + 1, GW - 1, 1 - GW, -1 - GW]) if (T.land.id[c + d] >= 0) return T.land.id[c + d]; return -1; });
+  const deg = ports.map(() => 0), ways = [], at = q => ports.findIndex(p => dist(p.x, p.y, q[0], q[1]) < 4), known = (a, b) => ways.some(w => w[0] === a && w[1] === b || w[0] === b && w[1] === a);
+  for (const rd of doc.roads) if (rd.k === 'sea') { const a = at(rd.pts[0]), b = at(rd.pts[rd.pts.length - 1]); if (a >= 0) deg[a]++; if (b >= 0) deg[b]++; if (a >= 0 && b >= 0) ways.push([a, b, dist(ports[a].x, ports[a].y, ports[b].x, ports[b].y)]); }
+  const pairs = []; for (let a = 0; a < ports.length; a++) for (let b = a + 1; b < ports.length; b++) { const d = dist(ports[a].x, ports[a].y, ports[b].x, ports[b].y), over = isle[a] !== isle[b], small = (ports[a].kind === 'town') + (ports[b].kind === 'town'); if (d > (over ? 40 : 220) && d < 1100 && [...seas[a]].some(s => seas[b].has(s))) pairs.push([a, b, d, d * (over ? 1 : 1.8) * (1 + small * .5)]); }
+  pairs.sort((p, q) => p[3] - q[3]); const most = clamp(Math.round(ports.length * .9), 1, 16); let made = 0, tries = 0; const edges = world.roadEdges;
+  for (const [a, b, d] of pairs) {
+    if (made >= most || tries >= 30) break; if (deg[a] >= PORT_ROUTES[ports[a].kind] || deg[b] >= PORT_ROUTES[ports[b].kind] || known(a, b)) continue;
+    // no need for a direct ship where changing at a port on the way is about as short
+    if (ways.some(w => { const via = w[0] === a ? w[1] : w[1] === a ? w[0] : -1; if (via < 0) return false; const o = ways.find(v => v[0] === via && v[1] === b || v[1] === via && v[0] === b); return o && w[2] + o[2] < d * 1.2; })) continue;
+    tries++; if (!layRoad(world, ports[a], ports[b], 'sea')) continue; const P = doc.roads[doc.roads.length - 1].pts; let l = 0; for (let k = 1; k < P.length; k++) l += dist(P[k][0], P[k][1], P[k - 1][0], P[k - 1][1]);
+    if (l > d * 2.4 + 60) { doc.roads.pop(); continue; } deg[a]++; deg[b]++; ways.push([a, b, d]); made++;
+  }
+  world.roadEdges = edges;
+}
+
+// ----- shipyards: every city and capital on the sea has one, on a clear stretch of shore. Only plain houses make room -----
+const YARD_WARES = [['Barrel of pitch', 2], ['Ship timber, one cartload', 8], ['Scrape and tar a hull', 30], ['Carved figurehead', 35], ['Patch a hole below the waterline', 45], ['New mast and rigging', 120]];
+function addShipyard(world, poi, C, wet, river) {
+  const e = (poi.shopEdits || {})['x-yard'] || {}; if (e.gone || poi.ruined || !poi.port || poi.kind !== 'city' && poi.kind !== 'capital' || !onSea(world, poi)) return;
+  const R = C.R, T = world.T, at = (x, y) => shoreAt(T, poi.x + x, poi.y + y, .02), kept = poi.insides || {}, solid = [C.castle && C.castle.wall, C.castle && C.castle.keep, C.temple && C.temple.p, ...C.marks.map(k => k.p), ...C.parks].filter(Boolean); let best = null;
+  const lines = [...C.approach.map(a => a.pts), ...(C.walled ? [] : C.mains), ...C.bridges.map(b => [[b[0], b[1]], [b[2], b[3]]])];
+  for (let k = 0; k < 140; k++) {
+    const a = k / 140 * 6.2832, c = Math.cos(a), s = Math.sin(a); let d = .08; while (d < R * 1.25 && !wet(c * d, s * d)) d += .01; if (d >= R * 1.25) continue; let x = c * d, y = s * d, u = null;
+    for (let n = 0; n < 2; n++) { let gx = 0, gy = 0; for (let j = 0; j < 16; j++) { const p = Math.cos(j * Math.PI / 8), q = Math.sin(j * Math.PI / 8), v = at(x + p * .04, y + q * .04) < 0 ? 1 : -1; gx += p * v; gy += q * v; } const l = Math.hypot(gx, gy); if (l < 2) { u = null; break; } u = [gx / l, gy / l]; let m = -.04; while (m < .06 && !wet(x + u[0] * m, y + u[1] * m)) m += .003; if (m >= .06 || m <= -.04) { u = null; break; } x += u[0] * m; y += u[1] * m; }
+    if (!u) continue; const P = (p, q) => [x + u[0] * p - u[1] * q, y + u[1] * p + u[0] * q], inside = (v, m) => { const dx = v[0] - x, dy = v[1] - y, p = dx * u[0] + dy * u[1], q = dy * u[0] - dx * u[1]; return p > -.066 - m && p < .05 + m && Math.abs(q) < .037 + m; };
+    let ok = true; for (const q of [-.034, -.017, 0, .017, .034]) for (const p of [-.064, -.045, -.028, -.016]) ok = ok && !wet(...P(p, q)) && river(...P(p, q)) > .03; for (const q of [-.024, 0, .024]) for (const p of [.018, .035, .055]) ok = ok && wet(...P(p, q)) && river(...P(p, q)) > .03; if (!ok) continue;
+    if (C.wall.some(w => inside([w[0], w[1]], .008) || inside([w[2], w[3]], .008)) || solid.some(p => p.some(v => inside(v, .006)) || inPoly(p, x - u[0] * .03, y - u[1] * .03)) || C.fountain && inside(C.fountain, .03)) continue;
+    if (lines.some(l => l.some((v, i) => { if (!i) return false; const w = l[i - 1], n = Math.ceil(dist(v[0], v[1], w[0], w[1]) / .012) || 1; for (let j = 0; j <= n; j++) if (inside([lerp(w[0], v[0], j / n), lerp(w[1], v[1], j / n)], .012)) return true; return false; }))) continue;
+    const houses = C.buildings.filter(b => dist(b.m[0], b.m[1], x, y) < .14 && (inside(b.m, .002) || b.p.some(v => inside(v, .002)))); if (houses.some(b => b.shop || b.home || kept[houseRef(b)])) continue;
+    const piers = C.piers.filter(p => [0, .5, 1].some(t => inside([lerp(p.x, p.x2, t), lerp(p.y, p.y2, t)], .02))); if (piers.length && C.piers.length - piers.length < 2) continue;
+    const cost = houses.length + piers.length * 5; if (!best || cost < best.cost) best = { cost, houses, piers, x, y, u };
+  }
+  if (!best) return; C.buildings = C.buildings.filter(b => !best.houses.includes(b)); C.piers = C.piers.filter(p => !best.piers.includes(p)); C.yard = { x: best.x, y: best.y, u: best.u };
+  const theme = world.doc.params.theme, r = makeRng(poi.seed + hashStr('shipyard')), who = person(theme, r, poi), names = L(BOAT_NAMES[theme] || BOAT_NAMES.high), mid = [best.x - best.u[0] * .05, best.y - best.u[1] * .05];
+  const s = { id: 'x-yard', yard: 1, type: 'Shipyard', purpose: 'Ships built to order, and damaged ones mended', name: fillName(r.pick(L('{S} & {N} Shipyard|The {A} Keel|{S}\'s Slipway|The {A} Hull')), theme, r, who), owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), wares: [...YARD_WARES, ...[1, 2, 4, 5].slice(0, poi.kind === 'capital' ? 4 : 3).map(i => [`Built to order: ${names[i].toLowerCase()}`, Math.round(BOATS[i][0] * .9)])], ...e };
+  let b = null, bd = .16; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], mid[0], mid[1]); if (d < bd && river((q.m[0] + mid[0]) / 2, (q.m[1] + mid[1]) / 2) > .01) { bd = d; b = q; } } if (b) b.shop = s; s.at = b ? b.m : mid; C.shops.unshift(s);
 }
 
 // ----- in the town's details -----
@@ -2842,7 +2888,7 @@ const hintOf = s => /cellar|beneath|basement|underground/i.test(s || '') ? 'low'
 function siteOf(world, poi, ref) {
   const C = getCity(world, poi), theme = world.doc.params.theme; let key = ref, a = null, name = '', at = [0, 0];
   if (ref[0] === 's') { const s = C.shops.find(q => q.id === ref); if (s) { name = s.name; at = s.at; a = { plan: planOf(s.type, 'general'), label: s.type, who: { name: s.owner, folk: s.folk, does: s.trait, job: 'runs the place' }, secret: s.secret, hint: s.hint }; } }
-  if (ref[0] === 'x') { const s = C.shops.find(q => q.id === ref); if (s) { name = s.name; at = s.at; a = { plan: s.harbor ? 'ship' : s.guild ? 'guild' : planOf(s.type, 'general'), label: s.type, who: { name: s.owner, folk: s.folk, does: s.trait, job: 'runs the place' }, secret: s.secret, hint: s.hint }; } }
+  if (ref[0] === 'x') { const s = C.shops.find(q => q.id === ref); if (s) { name = s.name; at = s.at; a = { plan: s.harbor || s.yard ? 'ship' : s.guild ? 'guild' : planOf(s.type, 'general'), label: s.type, who: { name: s.owner, folk: s.folk, does: s.trait, job: 'runs the place' }, secret: s.secret, hint: s.hint }; } }
   if (ref[0] === 'm') { const k = C.marks.find(q => q.id === ref); if (k) { const w = k.keeper.split(', '); name = k.name; at = k.m; a = { plan: INSIDE[k.kind] ? k.kind : 'civic', label: k.label, who: { name: w[0], folk: w[1], job: `is the ${k.role.toLowerCase()} here` } }; } }
   if (ref[0] === 'h') { const h = C.homes.find(q => q.id === ref); if (h) { name = homeTitle(h); at = h.at; key = houseRef({ m: at }); /* the same house as before anyone was named in it */ a = { plan: planOf(h.name || '', 'house'), label: h.who ? 'Home' : 'Building', who: h.who && { name: h.who.name, folk: h.who.folk, does: h.who.trait, job: `is ${h.who.job}` }, secret: h.who && h.who.secret, hint: h.who && h.who.hint }; } }
   if (ref[0] === 'b') { const r = makeRng(poi.seed + hashStr(ref)), w = person(theme, r, poi), job = r.pick(JOBS); at = ref.slice(2).split(',').map(Number); name = `${w.sur} house`; a = { plan: 'house', label: 'Ordinary house', who: { name: w.name, folk: w.folk, does: r.pick(COMMON_TRAITS), work: job, job: `is ${job}` } }; }
@@ -3926,6 +3972,61 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
   g.restore();
 }
 
+// ---------- the harbor: plank docks on posts, and the boats tied up at them ----------
+function dockSolids(C, poi, add) {
+  const ruined = poi.ruined, z = .0042, w = .0062;
+  C.piers.forEach((p, n) => {
+    const L = dist(p.x, p.y, p.x2, p.y2); if (L < .01) return; const u = [(p.x2 - p.x) / L, (p.y2 - p.y) / L], v = [-u[1], u[0]], P = (a, c) => [p.x + u[0] * a + v[0] * c, p.y + u[1] * a + v[1] * c], quad = (a0, a1, c0, c1) => [P(a0, c0), P(a1, c0), P(a1, c1), P(a0, c1)];
+    const S = (a, c, r) => { const q = P(a, c), Q = add(q[0], q[1], r); Q.g = [p.x2, p.y2]; return Q; }, h = k => hash01(poi.seed + 77, n, k), planks = Math.max(4, Math.round(L / .0065)), gone = a => ruined && hash01(poi.seed + 78, n, Math.floor(a / .013)) < .4;
+    // the deck, in lengths so that nearer things can stand in front of it
+    for (let i = 0, len = 4; i < planks; i += len) {
+      const a0 = i / planks * L, a1 = Math.min(1, (i + len) / planks) * L; if (gone(a0)) continue; const Q = S((a0 + a1) / 2, 0, .02); solidBlock(Q, quad(a0, a1, -w, w), z - .0012, z, 'wood');
+      tiny(() => { for (let k = 1; k < len && i + k < planks; k++) { const a = (i + k) / planks * L; solidFace(Q, quad(a - .0002, a + .0002, -w, w).map(q => [q[0], q[1], z + .00005]), 'dark', [0, 0, 1]); } });
+    }
+    const posts = Math.max(2, Math.round(L / .021)); for (let i = 1; i <= posts; i++) for (const c of [-1, 1]) { const a = i / posts * L - .0012; solidBlock(S(a, c * w * 1.12, .01), quad(a - .0011, a + .0011, c * w * 1.12 - .0011, c * w * 1.12 + .0011), 0, ruined ? z * (.4 + h(i) * .9) : z + (i === posts ? .0042 : .0018), 'wood'); }
+    if (ruined) return;
+    // cargo waiting on the planks, and a lamp at the end of the busier ones
+    tiny(() => { for (let i = 0; i < 3; i++) if (h(20 + i) < .55) { const a = L * (.3 + i * .22), c = (h(30 + i) < .5 ? -1 : 1) * w * .5, q = P(a, c), Q = S(a, c, .01); if (h(40 + i) < .5) solidBlock(Q, ngon(q[0], q[1], .0016, 7), z, z + .0036, 'red', 'wood'); else solidBlock(Q, slab(q[0], q[1], .0034, .0034, h(50 + i)), z, z + .003, 'cloth'); }
+      if (h(9) < .5 && poi.kind !== 'village') { const q = P(L - .003, 0), Q = S(L - .003, 0, .01); solidBlock(Q, slab(q[0], q[1], .0009, .0009), z, z + .0095, 'dark'); solidBlock(Q, slab(q[0], q[1], .0026, .0026), z + .0095, z + .0125, 'glow', 'dark'); } });
+    if (p.ship) { const q = P(L * .62, p.ship * .0165); boatSolid(add, q[0], q[1], Math.atan2(u[1], u[0]) + (h(3) < .5 ? Math.PI : 0), h(4), poi.kind); }
+  });
+}
+// a rowing boat, a fishing boat with one sail, or a trader with two masts
+function boatSolid(add, x, y, a, h, town) {
+  const big = town === 'capital' || town === 'city' ? .45 : .8, kind = h < .25 ? 0 : h < big ? 1 : 2, l = [.014, .022, .027][kind], b = [.0042, .0062, .0074][kind], top = [.0035, .0062, .0088][kind], c = Math.cos(a), s = Math.sin(a), at = (u, v) => [x + u * c - v * s, y + u * s + v * c];
+  const S = add(x, y, .05), shape = (k, d = 0) => [[-l * .92 * k + d, -b * .62 * k], [-l * .3 + d, -b * k], [l * .35 + d, -b * .88 * k], [l * (k > .9 ? 1 : k), 0], [l * .35 + d, b * .88 * k], [-l * .3 + d, b * k], [-l * .92 * k + d, b * .62 * k]].map(q => at(q[0], q[1])); S.g = [x, y];
+  solidRise(S, shape(.72), 0, shape(1), top, 'wood', 'wood'); solidFace(S, shape(.78).map(q => [...q, top + .0003]), kind ? 'cloth' : 'dark', [0, 0, 1]);
+  if (!kind) { tiny(() => { for (const u of [-.35, .2]) solidFace(S, [at(l * u - .001, -b * .8), at(l * u + .001, -b * .8), at(l * u + .001, b * .8), at(l * u - .001, b * .8)].map(q => [...q, top + .0006]), 'wood', [0, 0, 1]); }); return; }
+  if (kind === 2) { const q = [[-l * .9, -b * .55], [-l * .5, -b * .8], [-l * .5, b * .8], [-l * .9, b * .55]].map(v => at(v[0], v[1])); solidBlock(S, q, top, top + .0045, 'wood', 'red'); }
+  const mast = (u, H) => {
+    const m = at(u, 0); solidBlock(S, slab(m[0], m[1], .0013, .0013, a), top, top + H, 'wood');
+    const sail = [[u - .0006, top + H * .94], [u - .0006, top + H * .24], [u - l * .62, top + H * .28], [u - l * .3, top + H * .66]].map(q => [...at(q[0], 0), q[1]]); solidFace(S, sail, 'white', [s, -c, .12]); solidFace(S, sail, 'white', [-s, c, .12]);
+    tiny(() => { const f = [[u, top + H + .003], [u, top + H], [u - .006, top + H + .0012]].map(q => [...at(q[0], 0), q[1]]); solidFace(S, f, 'red', [s, -c, .1]); solidFace(S, f, 'red', [-s, c, .1]); });
+  };
+  if (kind === 1) mast(l * .22, .03); else { mast(-l * .12, .035); mast(l * .5, .029); }
+}
+// a shipyard: a hull half built on its slipway, with staging, a crane, timber and a shed
+function yardSolids(C, poi, add) {
+  const Y = C.yard; if (!Y) return; const u = Y.u, ang = Math.atan2(u[1], u[0]), P = (a, c) => [Y.x + u[0] * a - u[1] * c, Y.y + u[1] * a + u[0] * c], S = (a, c, r, level) => { const q = P(a, c), Q = add(q[0], q[1], r || .03); if (level) Q.g = P(-.01, 0); return Q; };
+  const box = (Q, a, c, w, d, z0, z1, col, lid) => { const q = P(a, c); solidBlock(Q, slab(q[0], q[1], w, d, ang), z0, z1, col, lid); }, face = (Q, l, col, n) => solidFace(Q, l.map(q => [...P(q[0], q[1]), q[2]]), col, n && [u[0] * n[0] - u[1] * n[1], u[1] * n[0] + u[0] * n[1], n[2]]);
+  // the slipway runs down into the water
+  const slip = a => .0034 * clamp((.024 - a) / .07, 0, 1); for (let i = 0; i < 6; i++) { const a0 = -.05 + i * .0125, a1 = a0 + .0125, Q = S((a0 + a1) / 2, 0, .02, 1); face(Q, [[a0, -.012, slip(a0)], [a1, -.012, slip(a1)], [a1, .012, slip(a1)], [a0, .012, slip(a0)]], 'wood', [0, 0, 1]); Q.y -= .02; }
+  // the hull: planked to the waterline, bare ribs above
+  const l = .023, b = .0088, m = -.022, H = S(m, 0, .05, 1), prof = t => t < -.3 ? .66 + (t + .95) * .52 : t < .35 ? 1 - (t + .3) * .1 : Math.max(.02, .935 * (1 - ((t - .35) / .65) ** 1.7)), hull = k => { const o = []; for (const t of [-.95, -.6, -.3, .05, .35, .65, .85]) o.push([t, -prof(t)]); o.push([1, 0]); for (const t of [.85, .65, .35, .05, -.3, -.6, -.95]) o.push([t, prof(t)]); return o.map(q => P(m + q[0] * l * k, q[1] * b * k)); };
+  solidRise(H, hull(.7), .004, hull(.97), .0098, 'wood', null); solidFace(H, hull(.9).map(q => [...q, .0099]), 'dark', [0, 0, 1]);
+  for (const t of [-.8, -.55, -.3, -.05, .2, .45, .68]) { for (const s of [-1, 1]) box(H, m + t * l, s * prof(t) * b * .95, .0013, .0013, .0095, .0172 - (t > -.4 && t < .3 ? .0012 : 0), 'cloth'); tiny(() => box(H, m + t * l, 0, .001, prof(t) * b * 1.7, .0098, .0106, 'cloth')); }
+  box(H, m + l * .99, 0, .0016, .0016, .006, .0205, 'wood'); box(H, m - l * .93, 0, .0016, .0016, .006, .0185, 'wood');
+  // staging along both sides
+  for (const s of [-1, 1]) { const Q = S(m, s * .0135, .03, 1); for (const a of [-.015, 0, .015]) box(Q, m + a, s * .0135, .0011, .0011, 0, .0135, 'wood'); box(Q, m, s * .0135, .034, .0034, .0098, .0106, 'wood'); }
+  // the crane, its arm out over the hull
+  { const a = -.006, c = .025, Q = S(a, c, .04), t = [[a, c - .0008, .029], [a, c + .0008, .031], [a - .012, c - .02, .0372], [a - .012, c - .02, .0358]]; box(Q, a, c, .0062, .0062, 0, .0035, 'stone'); box(Q, a, c, .0021, .0021, .0035, .031, 'wood'); face(Q, t, 'wood', [.86, -.5, .1]); face(Q, t, 'wood', [-.86, .5, .1]);
+    const h = [[a - .0123, c - .02, .036], [a - .0117, c - .02, .036], [a - .0117, c - .02, .024], [a - .0123, c - .02, .024]]; face(Q, h, 'dark', [0, 1, .1]); face(Q, h, 'dark', [0, -1, .1]); box(Q, a - .012, c - .02, .006, .0016, .0222, .024, 'cloth'); }
+  // timber, in stacks
+  for (const [a, c] of [[-.052, .024], [-.036, .028]]) { const Q = S(a, c, .02); [[0, 3], [1, 2], [2, 1]].forEach(([z, n]) => { for (let i = 0; i < n; i++) box(Q, a, c + (i - (n - 1) / 2) * .0027, .0125, .0024, z * .0023, z * .0023 + .0022, z % 2 ? 'cloth' : 'wood'); }); }
+  // a shed, open at the sides
+  { const a = -.046, c = -.026, Q = S(a, c, .04); for (const i of [-1, 1]) for (const j of [-1, 1]) box(Q, a + i * .0125, c + j * .0062, .0014, .0014, 0, .0098, 'wood'); box(Q, a - .003, c, .01, .0036, 0, .0034, 'wood'); const q = P(a, c); solidRoof(Q, slab(q[0], q[1], .03, .0165, ang), .0098, .0165, 'R5', 'wood'); }
+}
+
 // ---------- townsfolk markers: a small portrait that changes with the person's race ----------
 const SKINS = L('#f0c9a0|#e0ab7c|#c58a5c|#9a643f|#6f452c'), HAIRS = L('#3a2a20|#6e4526|#a9662d|#d8b25c|#8d8a86|#b8482f'), COATS = L('#7d4b3a|#44688a|#8a6d2f|#6a4c7d|#4d7a5a|#a2553f|#55606e');
 // the first match wins. size: of the head. ears: elf, small, wide (goblin), up (fox and jackal), fin. top: what is on the head. more: anything else on the face
@@ -4076,9 +4177,12 @@ function treeSolid(S, x, y, k, kind, h) {         // k: height in miles. h: a nu
     const tx = x + Math.cos(a) * k * .16, ty = y + Math.sin(a) * k * .08; solidRise(S, ngon(x, y, k * .06, 5), 0, ngon(tx, ty, k * .04, 5), k * .8, 'wood', null);
     for (let i = 0; i < 7; i++) { const b = a + i * .898, c = Math.cos(b), s = Math.sin(b), w = k * .1, m = k * .28, e = k * .5; solidFace(S, [[tx, ty, k * .8], [tx + c * m - s * w, ty + s * m + c * w, k * .86], [tx + c * e, ty + s * e, k * .66], [tx + c * m + s * w, ty + s * m - c * w, k * .86]], leaf, [c * .35, s * .35, 1]); } return;
   }
-  solidRise(S, ngon(x, y, k * .07, 5), 0, ngon(x, y, k * .055, 5), k * .34, 'wood', null);
-  if (kind === 'conifer' || kind === 'snowpine') { for (const [z, r, t] of [[.2, .34, .72], [.46, .25, 1.08]]) solidSpire(S, ngon(x, y, k * r, 7, a), k * z, k * t, leaf); return; }
-  const ring = (r, z) => [ngon(x, y, k * r, 7, a), k * z], tiers = [ring(.2, .26), ring(.4, .46), ring(.36, .74), ring(.16, .96)]; for (let i = 0; i < 3; i++) solidRise(S, tiers[i][0], tiers[i][1], tiers[i + 1][0], tiers[i + 1][1], leaf, i === 2 ? leaf : null);
+  if (kind === 'cactus') { solidRise(S, ngon(x, y, k * .1, 6), 0, ngon(x, y, k * .085, 6), k * .82, 'L1', 'L1'); for (const d of [-1, 1]) { const c = Math.cos(a) * d, s = Math.sin(a) * d * .5, z = k * (d > 0 ? .3 : .42), q = slab(x + c * k * .17, y + s * k * .17, k * .2, k * .1, Math.atan2(s, c)), e = slab(x + c * k * .24, y + s * k * .24, k * .1, k * .1, Math.atan2(s, c)); solidBlock(S, q, z, z + k * .1, 'L1'); solidBlock(S, e, z + k * .1, z + k * .32, 'L1'); } return; }
+  solidRise(S, ngon(x, y, k * .065, 4), 0, ngon(x, y, k * .055, 4), k * .34, 'wood', null);
+  if (kind === 'conifer' || kind === 'snowpine') { for (const [z, r, t] of [[.2, .34, .74], [.48, .25, 1.12]]) solidSpire(S, ngon(x, y, k * r, 6, a), k * z, k * t, leaf); return; }
+  // a lumpy round crown, inked around the outside only
+  const from = S.faces.length, ring = (r, z) => [ngon(x, y, k * r, 8, a).map((q, i) => { const w = 1 + .1 * Math.cos(i * 2.36 + h * 9); return [x + (q[0] - x) * w, y + (q[1] - y) * w]; }), k * z], tiers = [ring(.2, .26), ring(.4, .46), ring(.36, .74), ring(.17, .98)];
+  for (let i = 0; i < 3; i++) solidRise(S, tiers[i][0], tiers[i][1], tiers[i + 1][0], tiers[i + 1][1], leaf, i === 2 ? leaf : null); for (let i = from; i < S.faces.length; i++) S.faces[i].soft = true; S.rim = k * .035; S.mid = [x, y, k * .6];
 }
 const townTree = theme => theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : theme === 'pirate' || theme === 'desert' ? 'palm' : 'leafy';
 function townGreens(C, poi, theme, T, add) {
@@ -4114,6 +4218,35 @@ function townGreens(C, poi, theme, T, add) {
       for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const v0 = -.0065 + i * .00325, e = (u, v, z) => [...at(u, v), z]; solidFace(Q, [e(0, v0, .0102), e(0, v0 + .00325, .0102), e(s * .0052, v0 + .00325, .007), e(s * .0052, v0, .007)], (i + k) % 2 ? 'white' : k % 3 ? 'red' : 'cloth'); }
     } });
   }
+}
+
+// ----- trees out in the country, one grove for each tile of the map. The flat map draws them at once; the tilted one keeps them -----
+const TREE3D = new Set(['leafy', 'conifer', 'palm', 'dead', 'cactus', 'leafgold', 'leafred', 'bloom', 'snowpine']);
+let grovesOn = true;                             // off where there is no graphics card to draw them tilted
+// q: [y, kind, number, size on screen, x, .., hash], all inside or just around the tile whose corner is ox, oy
+function groveSolids(list, ox, oy, s) { return list.map(q => { const S = solidOf(q[4] - ox, q[0] - oy), k = q[3] * 1.12 / s; S.r = k; treeSolid(S, S.x, S.y, k, q[1], (q[6] & 255) / 255); S.rim = 1.4 / s; return S; }); }
+const groves = new Map();
+function keepGrove(id, list, ox, oy, s) {        // the same trees give the same grove back, so turning the view costs nothing
+  const inside = list.filter(q => q[4] >= ox && q[0] >= oy && q[4] < ox + TILE / s && q[0] < oy + TILE / s); if (!inside.length) return null; const sig = SEASON + inside.map(q => q[1] + q[4].toFixed(3) + q[0].toFixed(3) + q[3].toFixed(1)).sort().join();
+  let G = groves.get(id); if (!G || G.sig !== sig) G = { sig, id: 'grove:' + id, x: ox, y: oy, r: TILE / s, list: groveSolids(inside, ox, oy, s) }; groves.delete(id); groves.set(id, G); if (groves.size > 300) groves.delete(groves.keys().next().value); return G;
+}
+// the flat map stamps its trees: each shape is modelled once for the light and colors of the moment, then copied
+const treeStamps = new Map(); let stampLight = '';
+function treeStamp(kind, turn, k, dpr) {          // k: height in pixels
+  const light = [INK.ink, INK.paper, solidColor('L0', null, {}), solidColor('L1', null, {}), SUN.dx, SUN.dy, SUN.dark, ...SUN.light].join(); if (light !== stampLight || treeStamps.size > 900) { treeStamps.clear(); stampLight = light; }
+  const key = kind + turn + '/' + k + '/' + dpr; let t = treeStamps.get(key); if (t) return t; const S = solidOf(0, 0); S.r = k; treeSolid(S, 0, 0, k, kind, (turn + .5) / 8);
+  const m = Math.ceil(k * 1.3 + S.h * Math.hypot(SUN.dx, SUN.dy)) + 3, make = () => { const c = document.createElement('canvas'); c.width = c.height = Math.round(m * 2 * dpr); const g = c.getContext('2d'); g.scale(dpr, dpr); g.translate(m, m); return [c, g]; };
+  const [body, g] = make(), sun = SUN; SUN = { ...sun, dark: 0 }; drawSolids(g, [S], (x, y, z) => [x, y - z * SOLID_LEAN], [0, .53, .85], 150, {}); SUN = sun;
+  let shade = null; if (sun.dark > .02) { const [c, h] = make(), L = sun.light; h.fillStyle = INK.dark ? '#000' : INK.ink; for (const f of S.faces) if (f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2] > .001) { h.beginPath(); f.p.forEach((q, i) => { const x = q[0] + q[2] * sun.dx, y = q[1] + q[2] * sun.dy; i ? h.lineTo(x, y) : h.moveTo(x, y); }); h.closePath(); h.fill(); } shade = c; }
+  treeStamps.set(key, t = { m, body, shade }); return t;
+}
+function groveFlat(g, list, X, Y, dpr) {
+  const all = list.map(q => { const t = treeStamp(q[1], (q[6] & 255) >> 5, Math.round(q[3] * 1.12 / 2) * 2, dpr), snap = v => Math.round(v * dpr) / dpr; return [t, snap(X(q[4]) - t.m), snap(Y(q[0]) - t.m), q[0]]; }).sort((a, b) => a[3] - b[3]);
+  if (SUN.dark > .02) {                          // all shadows on one sheet first, so none is darker where two meet
+    const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr); const h = c.getContext('2d'); h.scale(dpr, dpr); for (const [t, x, y] of all) if (t.shade) h.drawImage(t.shade, x, y, t.m * 2, t.m * 2);
+    g.globalAlpha = shadowInk() * SUN.dark; g.drawImage(c, 0, 0, TILE, TILE); g.globalAlpha = 1;
+  }
+  for (const [t, x, y] of all) g.drawImage(t.body, x, y, t.m * 2, t.m * 2);
 }
 
 // ---------- map icons for each mood ----------
@@ -4505,14 +4638,16 @@ function drawSolids(g, list, at, eye, s, poi) {
     if (a < 0) p.reverse(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath();
   }
   g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = shadowInk() * SUN.dark; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
-  for (const S of list) for (const f of S.faces) {
+  for (const S of list) { let round = false; for (const f of S.faces) {
+    // rounded things: one line around the whole, then the faces without lines between them
+    if (f.soft && !round) { round = true; g.beginPath(); for (const q of S.faces) if (q.soft && q.n[0] * eye[0] + q.n[1] * eye[1] + q.n[2] * eye[2] > .001) { q.p.forEach((v, i) => { const w = at(v[0], v[1], v[2] || 0, S); i ? g.lineTo(w[0], w[1]) : g.moveTo(w[0], w[1]); }); g.closePath(); } g.lineWidth = lw * 2.2; g.stroke(); }
     if (f.tiny && !fine || f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] <= .001) continue;
-    path(f.p, S); if (f.ink !== INK || f.sun !== SUN || f.folk !== (poi && poi.folk)) { f.ink = INK; f.sun = SUN; f.folk = poi && poi.folk; f.col = solidColor(f.c, litBy(f.n, L), poi); } g.fillStyle = f.col; g.fill(); g.lineWidth = lw; g.stroke();
+    path(f.p, S); if (f.ink !== INK || f.sun !== SUN || f.folk !== (poi && poi.folk)) { f.ink = INK; f.sun = SUN; f.folk = poi && poi.folk; f.col = solidColor(f.c, litBy(f.n, L), poi); } g.fillStyle = f.col; g.fill(); if (f.soft) { g.strokeStyle = f.col; g.lineWidth = .7; g.stroke(); g.strokeStyle = INK.ink; continue; } g.lineWidth = lw; g.stroke();
     if (f.win && s > 700 && f.n[1] > .25) {       // windows, and a door in the longest wall
       const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l;
       for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), e = (u, v) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), z0 + h * v]; path([e(t - w, door ? 0 : .4), e(t + w, door ? 0 : .4), e(t + w, door ? .62 : .75), e(t - w, door ? .62 : .75)], S); g.fillStyle = door ? solidColor('wood', .5) : INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink; g.fill(); }
     }
-  }
+  } }
   g.restore();
 }
 
@@ -4549,7 +4684,7 @@ function citySolids(C, poi, theme, T) {
     for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1; for (const d of [-.015, .015]) tower([q[0] - q[1] / l * d, q[1] + q[0] / l * d], .009, .038, false); }
   }
   for (const b of C.bridges) bridgeSolids(add, b, poi);
-  townGreens(C, poi, theme, T, add);
+  townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add);
   return out;
 }
 // a bridge: in towns a humped stone one on arches, with pointed piers to part the water, low walls and lamps. Villages make do with timber
@@ -4688,6 +4823,7 @@ function tiltedPlaces(v) {
   if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2)) all.push([q, () => citySolids(getCity(W, q), q, theme, T)]);
   for (const q of W.doc.pois) if (hasSite(q) && !atBridge(W, q) && seen(q, .3 * s)) all.push([q, () => siteSolids(q, theme)]);
   if (ts > SOLID_TOWN) for (const B of roadBridges(W)) if (seen(B, .4 * s)) all.push([B, () => roadBridgeSolids(W, B)]);
+  if (v.t3d && v.t3d.gl) for (const G of v.t3d.groves || []) if (seen({ x: G.x + G.r / 2, y: G.y + G.r / 2 }, G.r * s * .75 + 60)) all.push([G, () => G.list]);
   return all.sort((a, b) => a[0].y - b[0].y);
 }
 // without a graphics card: the slower way, on the page
@@ -4728,19 +4864,20 @@ function solidBuffers(t3, list, q, T) {
   const gl = t3.gl, P = t3.sol, key = q.id; let B = P.kept.get(key);
   if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); return B; }
   if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
-  if (P.kept.size > 40) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
-  const face = [], line = [], win = [], none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
+  if (P.kept.size > 220) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
+  const face = [], line = [], win = [], rim = [], none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
   for (const S of list) {
     const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), put = (A, p, c, n) => A.push(p[0], p[1], p[2], e, c, n);
     for (const f of S.faces) {
       const c = base(f.c), nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
+      if (f.soft) { for (const t of f.cut) for (const p of t) { const m = S.mid, d = Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]) || 1, k = 1 + S.rim / d; put(rim, p.map((c, i) => m[i] + (c - m[i]) * k), ink, none); } continue; }   // a slightly bigger shape in ink, set just behind, shows as an outline
       for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], ink, none); put(line, f.p[(i + 1) % f.p.length], ink, none); }
       if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l, o = .00012;
         for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
     }
   }
   const pack = A => { const n = A.length / 6, raw = new ArrayBuffer(n * 24), F = new Float32Array(raw), U = new Uint8Array(raw), I = new Int8Array(raw); for (let i = 0; i < n; i++) { const o = i * 6, k = i * 24, c = A[o + 4], m = A[o + 5]; for (let j = 0; j < 4; j++) { F[o + j] = A[o + j]; I[k + 20 + j] = m[j]; } U[k + 16] = c[0]; U[k + 17] = c[1]; U[k + 18] = c[2]; U[k + 19] = 255; } return raw; };
-  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, parts: [face, line, win].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, pack(A), gl.STATIC_DRAW); return { b, n: A.length / 6 }; }) };
+  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, pack(A), gl.STATIC_DRAW); return { b, n: A.length / 6 }; }) };
   P.kept.set(key, B); return B;
 }
 function drawSolidsGL(t3, v) {
@@ -4760,7 +4897,7 @@ function drawSolidsGL(t3, v) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
     pass(0, 3 + .03 * v.s); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
   }
-  gl.uniform4f(P.tone, ...tone, 1); gl.uniform4f(P.shade, 0, 0, 0, 0); pass(0, 5); pass(1, 6.5); if (v.s >= 500) pass(2, 6);
+  gl.uniform4f(P.tone, ...tone, 1); gl.uniform4f(P.shade, 0, 0, 0, 0); pass(3, 1); pass(0, 5); pass(1, 6.5); if (v.s >= 500) pass(2, 6);
   gl.disableVertexAttribArray(P.nrm);
 }
 
@@ -5229,7 +5366,7 @@ function boardOf(p, gid) {
   for (let k = 0; k < 3 && near.length; k++) { let i = near.findIndex(o => !kinds.has(o.q.kind)); if (i < 0) i = 0; const { q, d } = near.splice(i, 1)[0]; kinds.add(q.kind); add(isRoad(q.kind) ? r.pick(JOB_ROAD) : lines[k % lines.length], q.id, null, { p: q.name }, d); }
   const other = world.towns.filter(q => q !== p && !q.secret && !q.ruined && hallOf(q, gid)).map(q => ({ q, d: dist(q.x, q.y, p.x, p.y) })).sort((a, b) => a.d - b.d).slice(0, 4);
   if (other.length) { const o = r.pick(other); add(r.pick(set.trip), o.q.id, null, { t: o.q.name }, o.d); }
-  const C = getCity(world, p), spots = [...C.marks.filter(k => k.kind !== 'guild'), ...C.shops.filter(s => !s.guild && !s.harbor)]; if (spots.length) { const b = r.pick(spots); add(r.pick(set.town), p.id, b.id, { b: b.name }, 0); }
+  const C = getCity(world, p), spots = [...C.marks.filter(k => k.kind !== 'guild'), ...C.shops.filter(s => !s.guild && !s.harbor && !s.yard)]; if (spots.length) { const b = r.pick(spots); add(r.pick(set.town), p.id, b.id, { b: b.name }, 0); }
   // and one or two about something new. These have their own random numbers, so the jobs above stay as they were
   const r2 = makeRng(p.seed + hashStr(gid + ':new:' + round)); for (const [n, key] of r2.some(L(NEW_FOR[g.kind] || NEW_FOR.other), p.kind === 'capital' || p.kind === 'city' ? 2 : 1).entries()) {
     const [kind, line, found] = JOB_NEW[key], who = person(theme, r2, p), [title, say] = line.replace(/\{n\}/g, who.name).replace(/\{h\}/g, p.name).split(/: (.*)/s);
@@ -5762,7 +5899,8 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   const list = [], fights = world.fights.size > 0, theme = world.doc.params.theme, old = world.doc.params.age > 62, tseed = T.seed ^ (z * 7919);
   const towns = world.towns.filter(q => { const m = TOWN_KINDS[q.kind].r * 1.4 + 40 / s; return q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m; });
   const sites = s > SOLID_SITE ? world.doc.pois.filter(q => hasSite(q) && q.x > ox - 1 && q.y > oy - 1 && q.x < ox + span + 1 && q.y < oy + span + 1) : [];
-  const built = (x, y) => towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s)) || sites.some(q => dist(x, y, q.x, q.y) < SITE_R * 1.25);
+  const yards = s > SOLID_SITE ? towns.filter(q => q.port).map(q => { const Y = getCity(world, q).yard; return Y && [q.x + Y.x - Y.u[0] * .02, q.y + Y.y - Y.u[1] * .02]; }).filter(Boolean) : [];
+  const built = (x, y) => yards.some(q => dist(x, y, q[0], q[1]) < .1) || towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s)) || sites.some(q => dist(x, y, q.x, q.y) < SITE_R * 1.25);
   // Roads, cottages and fields that plants and hills must keep clear of, sorted into 48px squares
   const BK = 48, blocks = new Map(), fields = [];
   const block = (x0, y0, x1, y1, r) => { for (let j = Math.max(-5, Math.floor((Math.min(y0, y1) - r) / BK)); j <= Math.min(13, Math.floor((Math.max(y0, y1) + r) / BK)); j++) for (let i = Math.max(-5, Math.floor((Math.min(x0, x1) - r) / BK)); i <= Math.min(13, Math.floor((Math.max(x0, x1) + r) / BK)); i++) { const k = j * 64 + i, l = blocks.get(k); l ? l.push([x0, y0, x1, y1, r]) : blocks.set(k, [[x0, y0, x1, y1, r]]); } };
@@ -5799,7 +5937,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
     scatter(mg, mg * 4.4, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || mine(i) || !land(x, y, .006)) return; const big = peakBig(T, x, y, p); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
     const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || mine(i) || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
-  const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * 1.4 / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
+  const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * (1.4 + (s > SOLID_SITE && !mode3d ? Math.hypot(SUN.dx, SUN.dy) * 1.2 : 0)) / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
   for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {
     const q = plantIn(T.seed + 70, step, I, J) || [(I + .5) * gap, (J + .5) * gap, hash01(T.seed + 69, I, J), hash3(T.seed + 68, I, J)], [x, y, p, h] = q; if (x < 0 || y < 0 || x >= WW || y >= WH) continue;
     const c = cellAt(x, y), i = fuzzy(x, y, h), r = T.relief[c]; let b = T.biome[i]; if (T.water[i]) b = T.biome[c]; if (b < 2) continue; let k = null, sz = tz; const v = h >>> 5;
@@ -5820,10 +5958,13 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
     k = seasonTree(k, v, T, i); if (!k && !INK.ground && p > .5 && p < .56 && snowAt(T, i) > .6) { k = 'drift'; sz *= .9; }
     if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) continue; if ((s > 14 ? T.riverEdge(x, y) : T.riverGap(x, y, bankW)) < 5 / s) continue;
     sz *= .85 + (h >>> 24) / 255 * .3; if (s > 2 && clash(x, y, k === 'tuft' || k === 'rock' || k === 'dune' || k === 'marsh' || k === 'drift' ? sz * .5 : sz, k === 'tuft' ? .4 : k === 'dune' || k === 'marsh' || k === 'drift' || k === 'rock' ? .8 : .34)) continue;
-    list.push([y, k, v % 4, sz, x, 1]);
+    list.push([y, k, v % 4, sz, x, 1, v]);
   }
+  // close up, trees are models
+  let trees = null; if (s > SOLID_SITE && (!mode3d || grovesOn)) { trees = list.filter(q => TREE3D.has(q[1])); const rest = list.filter(q => !TREE3D.has(q[1])); list.length = 0; list.push(...rest); }
   const tc = Math.cos(turn), ts = Math.sin(turn), upright = (gl, x, y) => { if (!turn) return stamp(g, gl, x, y); g.save(); g.translate(x, y); g.rotate(-turn); stamp(g, gl, 0, 0); g.restore(); };
   list.sort((a, b) => (a[0] - b[0]) * tc + (a[4] - b[4]) * ts); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; upright(glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
+  if (trees && trees.length) { if (mode3d) c.grove = keepGrove(z + '/' + tx + '/' + ty, trees, ox, oy, s); else groveFlat(g, trees, X, Y, dpr); }
 
   // --- borders, roads, towns
   hatchFronts(world, g, s, ox, oy, span, X, Y); if (s < 120) drawBorders(world, g, s, X, Y, seg, curve);
@@ -5842,7 +5983,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
         a0 = Math.max(0, a0 - 2); b0 = Math.min(R.x.length - 1, b0 + 2);   // start well outside, so the curve is the same in every tile
         // leave the last stretch into a town to the town itself
         const near = s > 12 ? world.towns.filter(q => q.x > ox - 6 && q.x < ox + span + 6 && q.y > oy - 6 && q.y < oy + span + 6) : []; let st = -1; const put = (a, b) => {
-          if (sea) { g.strokeStyle = INK.ink; g.globalAlpha = .5; g.lineWidth = 1.2; g.setLineDash([2, 6]); g.lineDashOffset = R.d[a] * s; curve(R, a, b); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; return; }
+          if (sea) { g.strokeStyle = INK.ink; g.globalAlpha = .7; g.lineWidth = 1.7; g.setLineDash([4, 6]); g.lineDashOffset = R.d[a] * s; curve(R, a, b); if (s > 14 && anyL) { if (seaShape) { g.save(); g.clip(seaShape); g.stroke(); g.restore(); } } else g.stroke(); g.setLineDash([]); g.globalAlpha = 1; return; }   // close up, ships stop at the shore
           const major = R.k === 'road';
           if (s > 14) { const w = Math.max(major ? 4.6 : 3.2, (major ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; curve(R, a, b); g.stroke(); }
           else { g.strokeStyle = INK.paper; g.lineWidth = 4; curve(R, a, b); g.globalAlpha = .7; g.stroke(); g.globalAlpha = 1; g.strokeStyle = INK.ink; g.lineWidth = major ? 1.7 : 1.1; g.setLineDash(major ? [7, 4] : [3, 4]); g.lineDashOffset = R.d[a] * s; curve(R, a, b); g.stroke(); g.setLineDash([]); }
@@ -5874,7 +6015,7 @@ function drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   if (s <= SOLID_TOWN) for (const b of C.bridges) { const w = Math.max(3, (b[4] || .024) * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
   g.strokeStyle = INK.ink; g.lineCap = 'round';
   // piers and moored ships
-  if (s > 60) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
+  if (s > 60 && s <= SOLID_TOWN) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
     if (p.ship && s > 160) { const a = Math.atan2(p.y2 - p.y, p.x2 - p.x), l = .026 * s; g.save(); g.translate(cx + lerp(p.x, p.x2, .62) * s - Math.sin(a) * .017 * s * p.ship, cy + lerp(p.y, p.y2, .62) * s + Math.cos(a) * .017 * s * p.ship); g.rotate(a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(-l, -l * .3); g.quadraticCurveTo(l * .3, -l * .42, l, 0); g.quadraticCurveTo(l * .3, l * .42, -l, l * .3); g.closePath(); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.beginPath(); g.moveTo(-l * .1, -l * .3); g.lineTo(-l * .1, l * .3); g.moveTo(l * .4, -l * .2); g.lineTo(l * .4, l * .2); g.stroke(); g.restore(); } }
   // parks
   if (s <= SOLID_TOWN) for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && C.dry(x, y) && [[0, 0], [-.3, -.4], [.3, -.4], [0, -.9]].every(o => inPoly(p, x + o[0] * Math.min(k, 90) / s, y + o[1] * Math.min(k, 90) / s))) stamp(g, glyph(seasonTree(townTree(theme), Math.floor(hash01(10, i, j) * 40), world.T, cellAt(poi.x, poi.y)), (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
@@ -6188,13 +6329,13 @@ class Tilt3D {
     const x1 = clamp(Math.floor(lx1 * ts / TILE), 0, maxTX), y1 = clamp(Math.floor(ly1 * ts / TILE), 0, maxTY);
     // near its own size a tile looks the same with quick smoothing, at a tenth of the cost. Shrunk further it needs the careful kind
     g.imageSmoothingQuality = k * Math.min(sx, sy) / v.dpr > .55 ? 'low' : 'high';
-    const need = []; v.tick = (v.tick || 0) + 1;
+    const need = []; v.tick = (v.tick || 0) + 1; grovesOn = !!this.gl; this.groves = [];
     const toTex = (wx, wy) => [(wx - A.x) * s - b.uMin, (wy - A.y) * s - b.vMin];
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const key = '3d/' + z + '/' + x + '/' + y, t = v.tiles.get(key), a = toTex(x * TILE / ts, y * TILE / ts);
       const px = a[0], py = a[1], qx = a[0] + size, qy = a[1] + size;
       if (!t || t.ver !== v.ver || t.face !== v.face) need.push([dist(a[0] + size / 2, a[1] + size / 2, -b.uMin, -b.vMin), x, y, key]);
-      if (t) t.used = v.tick; if (!paint) continue;
+      if (t) { t.used = v.tick; if (t.c.grove) this.groves.push(t.c.grove); } if (!paint) continue;
       if (t) { g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
       let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = v.tiles.get('3d/' + (z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = v.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
       for (let j = 0; j < 4; j++) { const p = v.tiles.get('3d/' + (z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = v.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }

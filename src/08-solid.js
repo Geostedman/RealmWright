@@ -95,14 +95,16 @@ function drawSolids(g, list, at, eye, s, poi) {
     if (a < 0) p.reverse(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath();
   }
   g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = shadowInk() * SUN.dark; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
-  for (const S of list) for (const f of S.faces) {
+  for (const S of list) { let round = false; for (const f of S.faces) {
+    // rounded things: one line around the whole, then the faces without lines between them
+    if (f.soft && !round) { round = true; g.beginPath(); for (const q of S.faces) if (q.soft && q.n[0] * eye[0] + q.n[1] * eye[1] + q.n[2] * eye[2] > .001) { q.p.forEach((v, i) => { const w = at(v[0], v[1], v[2] || 0, S); i ? g.lineTo(w[0], w[1]) : g.moveTo(w[0], w[1]); }); g.closePath(); } g.lineWidth = lw * 2.2; g.stroke(); }
     if (f.tiny && !fine || f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] <= .001) continue;
-    path(f.p, S); if (f.ink !== INK || f.sun !== SUN || f.folk !== (poi && poi.folk)) { f.ink = INK; f.sun = SUN; f.folk = poi && poi.folk; f.col = solidColor(f.c, litBy(f.n, L), poi); } g.fillStyle = f.col; g.fill(); g.lineWidth = lw; g.stroke();
+    path(f.p, S); if (f.ink !== INK || f.sun !== SUN || f.folk !== (poi && poi.folk)) { f.ink = INK; f.sun = SUN; f.folk = poi && poi.folk; f.col = solidColor(f.c, litBy(f.n, L), poi); } g.fillStyle = f.col; g.fill(); if (f.soft) { g.strokeStyle = f.col; g.lineWidth = .7; g.stroke(); g.strokeStyle = INK.ink; continue; } g.lineWidth = lw; g.stroke();
     if (f.win && s > 700 && f.n[1] > .25) {       // windows, and a door in the longest wall
       const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l;
       for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), e = (u, v) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), z0 + h * v]; path([e(t - w, door ? 0 : .4), e(t + w, door ? 0 : .4), e(t + w, door ? .62 : .75), e(t - w, door ? .62 : .75)], S); g.fillStyle = door ? solidColor('wood', .5) : INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink; g.fill(); }
     }
-  }
+  } }
   g.restore();
 }
 
@@ -139,7 +141,7 @@ function citySolids(C, poi, theme, T) {
     for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1; for (const d of [-.015, .015]) tower([q[0] - q[1] / l * d, q[1] + q[0] / l * d], .009, .038, false); }
   }
   for (const b of C.bridges) bridgeSolids(add, b, poi);
-  townGreens(C, poi, theme, T, add);
+  townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add);
   return out;
 }
 // a bridge: in towns a humped stone one on arches, with pointed piers to part the water, low walls and lamps. Villages make do with timber
@@ -278,6 +280,7 @@ function tiltedPlaces(v) {
   if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2)) all.push([q, () => citySolids(getCity(W, q), q, theme, T)]);
   for (const q of W.doc.pois) if (hasSite(q) && !atBridge(W, q) && seen(q, .3 * s)) all.push([q, () => siteSolids(q, theme)]);
   if (ts > SOLID_TOWN) for (const B of roadBridges(W)) if (seen(B, .4 * s)) all.push([B, () => roadBridgeSolids(W, B)]);
+  if (v.t3d && v.t3d.gl) for (const G of v.t3d.groves || []) if (seen({ x: G.x + G.r / 2, y: G.y + G.r / 2 }, G.r * s * .75 + 60)) all.push([G, () => G.list]);
   return all.sort((a, b) => a[0].y - b[0].y);
 }
 // without a graphics card: the slower way, on the page
@@ -318,19 +321,20 @@ function solidBuffers(t3, list, q, T) {
   const gl = t3.gl, P = t3.sol, key = q.id; let B = P.kept.get(key);
   if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); return B; }
   if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
-  if (P.kept.size > 40) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
-  const face = [], line = [], win = [], none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
+  if (P.kept.size > 220) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
+  const face = [], line = [], win = [], rim = [], none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
   for (const S of list) {
     const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), put = (A, p, c, n) => A.push(p[0], p[1], p[2], e, c, n);
     for (const f of S.faces) {
       const c = base(f.c), nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
+      if (f.soft) { for (const t of f.cut) for (const p of t) { const m = S.mid, d = Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]) || 1, k = 1 + S.rim / d; put(rim, p.map((c, i) => m[i] + (c - m[i]) * k), ink, none); } continue; }   // a slightly bigger shape in ink, set just behind, shows as an outline
       for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], ink, none); put(line, f.p[(i + 1) % f.p.length], ink, none); }
       if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l, o = .00012;
         for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
     }
   }
   const pack = A => { const n = A.length / 6, raw = new ArrayBuffer(n * 24), F = new Float32Array(raw), U = new Uint8Array(raw), I = new Int8Array(raw); for (let i = 0; i < n; i++) { const o = i * 6, k = i * 24, c = A[o + 4], m = A[o + 5]; for (let j = 0; j < 4; j++) { F[o + j] = A[o + j]; I[k + 20 + j] = m[j]; } U[k + 16] = c[0]; U[k + 17] = c[1]; U[k + 18] = c[2]; U[k + 19] = 255; } return raw; };
-  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, parts: [face, line, win].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, pack(A), gl.STATIC_DRAW); return { b, n: A.length / 6 }; }) };
+  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, pack(A), gl.STATIC_DRAW); return { b, n: A.length / 6 }; }) };
   P.kept.set(key, B); return B;
 }
 function drawSolidsGL(t3, v) {
@@ -350,6 +354,6 @@ function drawSolidsGL(t3, v) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
     pass(0, 3 + .03 * v.s); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
   }
-  gl.uniform4f(P.tone, ...tone, 1); gl.uniform4f(P.shade, 0, 0, 0, 0); pass(0, 5); pass(1, 6.5); if (v.s >= 500) pass(2, 6);
+  gl.uniform4f(P.tone, ...tone, 1); gl.uniform4f(P.shade, 0, 0, 0, 0); pass(3, 1); pass(0, 5); pass(1, 6.5); if (v.s >= 500) pass(2, 6);
   gl.disableVertexAttribArray(P.nrm);
 }

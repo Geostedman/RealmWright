@@ -52,13 +52,14 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
 | `06-city.js`, `07-dungeon.js`, `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
 | `04-races.js`, `09-factions.js` | peoples, and faction land and relations |
-| `06-harbor.js` | harbor offices, sea crossings and boats for hire or sale |
+| `06-harbor.js` | harbor offices, shipyards, sea routes and boats for hire or sale |
 | `09-guilds.js`, `09-jobs.js` | guilds with halls in several towns, and their job boards |
 | `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |
 | `08-solid.js` | the 3D buildings and bridges |
 | `08-folk.js` | how each race builds |
-| `08-green.js` | fountains, wells, market stalls and town trees |
+| `08-green.js` | fountains, wells, market stalls and trees |
+| `08-docks.js` | docks, shipyards and the boats tied up at them |
 | `08-faces.js` | portraits of townsfolk, by race |
 | `08-lights.js` | lighthouses, keepers and their quests |
 | `08-season.js`, `09-day.js` | the seasons and the time of day |

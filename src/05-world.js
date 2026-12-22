@@ -75,6 +75,7 @@ function newDoc(params, keep, land) {
 function openDoc(doc, land = doc.land) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }, land) }); }
 function finishWorld(world) {
   if (!world.doc.lit && !PLAYER) addLighthouses(world);
+  if (!world.doc.ferried && !PLAYER) addSeaRoutes(world);
   refreshWorld(world);
   return world;
 }
