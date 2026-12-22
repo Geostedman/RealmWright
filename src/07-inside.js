@@ -177,7 +177,7 @@ function genInside(doc, site, level) {
   if (!level) floors.forEach((q, i) => { if (i) addStair(stair(i)[0], q[0] === 'Cellar' ? 'down' : 'up', i); }); else addStair(stair(level).at(-1), D.cellar ? 'up' : 'down', 0);
   fitOut(D, r, keep, theme, poi); stockInside(D, doc, site, party, makeRng(base + level * 271 + 3), makeRng(base + 77));
   if (!D.trouble && !D.ruined) fillRooms(D, site, makeRng(base + level * 977 + 13));
-  D.seed = base + level; addExtras(D, doc, site); return D;
+  D.folkPool = RACES[poi.folk] || poi.folk ? [...Array(7).fill(raceOf(poi.folk).one), THEMES[theme].folk[poi.seed % THEMES[theme].folk.length]] : THEMES[theme].folk; D.seed = base + level; addExtras(D, doc, site); return D;
 }
 const cellsOf = o => { const l = []; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) l.push([x, y]); return l; };
 
@@ -226,9 +226,9 @@ function stockInside(D, doc, site, party, r, w) {
   const free = o => { const l = (o.free || o.cells).filter(c => dist(c[0], c[1], o.lab[0], o.lab[1]) > 1 && !(o.mark && o.mark[0] === c[0] && o.mark[1] === c[1]) && !D.items.some(i => i.t === 'trap' && i.x === c[0] && i.y === c[1])); return l.length ? r.pick(l) : o.lab; }, gold = () => Math.round(r.range(8, 30) * (1 + party.level * 1.1));
   D.rooms.forEach((o, i) => { o.sight = folk && i === Math.min(1, D.rooms.length - 1) ? folk : (i + D.level) % 2 || ruin ? plain[(i + D.level * 3) % plain.length] : sights[((i >> 1) + D.level) % sights.length] || plain[i % plain.length]; });
   const hub = D.rooms[0], safe = { ...PEOPLE_STATS.plain, attacks: [{ ...PEOPLE_STATS.plain.attacks[0], name: 'Whatever is to hand' }] };
-  if (!D.level && a.who) { hub.folks.push({ text: `${a.who.name}${a.who.folk ? ', ' + a.who.folk : ''}, who ${a.who.job}${a.who.does ? ' and ' + a.who.does : ''}`, who: 'keeper', name: a.who.name, c: 1, b: tr && { ...safe, name: a.who.name } }); if (GUARDED[a.plan]) { const c = Math.max(2, Math.round(party.size * (D.big ? .8 : .5))); hub.folks.push({ text: `${c} ${GUARDED[a.plan]}s on duty`, who: 'guard', job: GUARDED[a.plan], c, b: tr && { ...statBlock({ n: 'guard captain', t: tier }, party), name: GUARDED[a.plan] } }); } }
+  if (!D.level && a.who) { hub.folks.push({ text: `${a.who.name}${a.who.folk ? ', ' + a.who.folk : ''}, who ${a.who.job}${a.who.does ? ' and ' + a.who.does : ''}`, who: 'keeper', name: a.who.name, folk: a.who.folk, c: 1, b: tr && { ...safe, name: a.who.name } }); if (GUARDED[a.plan]) { const c = Math.max(2, Math.round(party.size * (D.big ? .8 : .5))); hub.folks.push({ text: `${c} ${GUARDED[a.plan]}s on duty`, who: 'guard', job: GUARDED[a.plan], c, b: tr && { ...statBlock({ n: 'guard captain', t: tier }, party), name: GUARDED[a.plan] } }); } }
   if (!tr) D.scene = ruin ? 'Nobody is here, and it is quiet' : pickAny([...L(SCENES[a.plan] || ''), ...L(SCENES[a.plan] || ''), ...L(SCENES[a.plan === 'house' ? 'house' : 'any'])].filter(Boolean));
-  if (!tr && !ruin && !D.level) { const g = makeRng(site.seed + 4242 + (site.reroll || 0)), n = VISITORS[a.plan] == null ? 2 : VISITORS[a.plan], why = g.shuffle(VISIT_WHY.slice()); for (let i = 0; i < n; i++) { const p = person(theme, g, poi); hub.folks.push({ text: `${p.name}, ${p.folk}, who ${why[i]}`, who: 'visitor', name: p.name, c: 1 }); } }
+  if (!tr && !ruin && !D.level) { const g = makeRng(site.seed + 4242 + (site.reroll || 0)), n = VISITORS[a.plan] == null ? 2 : VISITORS[a.plan], why = g.shuffle(VISIT_WHY.slice()); for (let i = 0; i < n; i++) { const p = person(theme, g, poi); hub.folks.push({ text: `${p.name}, ${p.folk}, who ${why[i]}`, who: 'visitor', name: p.name, folk: p.folk, c: 1 }); } }
   if (a.secret) { const lv = FLOOR_OF[a.hint || hintOf(a.secret)], here = lv && D.names.includes(lv) ? D.names[D.level] === lv : !D.level; if (here) D.rooms[lv ? 0 : D.rooms.length - 1].secret = a.secret; }
   if (tr) {
     const [text, who, where] = tr, lv = Math.max(0, D.names.indexOf(FLOOR_OF[where])); D.trouble = text; D.troubleOn = lv;
@@ -256,7 +256,7 @@ function fillRooms(D, site, r) {
 }
 // a marker for each of them: owners behind the counter, guards by the doors, everyone else near a seat
 function spawnPeople(D, taken) {
-  if (!D.house) return []; const out = [], r = makeRng(D.seed + 31), key = (x, y) => x + ',' + y, used = new Set(taken.map(t => key(Math.floor(t.x), Math.floor(t.y)))), SEAT = /^(rtable|table|longtable|pew|bench|stool|desk|workbench|mstall|bed|oven)$/;
+  if (!D.house) return []; const out = [], r = makeRng(D.seed + 31), rf = makeRng(D.seed + 57), key = (x, y) => x + ',' + y, used = new Set(taken.map(t => key(Math.floor(t.x), Math.floor(t.y)))), SEAT = /^(rtable|table|longtable|pew|bench|stool|desk|workbench|mstall|bed|oven)$/;
   for (const i of D.items) if (/^(chest|trap|stairs)$/.test(i.t)) used.add(key(i.x, i.y));
   D.rooms.forEach((o, k) => {
     const inside = i => i.x >= o.x && i.y >= o.y && i.x < o.x + o.w && i.y < o.y + o.h, seats = D.items.filter(i => SEAT.test(i.t) && inside(i)), stools = seats.filter(i => i.t === 'stool').map(i => [i.x, i.y]), near = (c, i) => Math.max(Math.max(0, Math.abs(c[0] - i.x) - ((i.w || 1) - 1) / 2), Math.max(0, Math.abs(c[1] - i.y) - ((i.h || 1) - 1) / 2)), doors = D.doors.filter(d => o.cells.some(c => c[0] === d.x && c[1] === d.y));
@@ -270,7 +270,7 @@ function spawnPeople(D, taken) {
           if (door < 2) v -= 3; return v + (seats.some(i => near(c, i) <= 1) ? 2.5 : 0);
         };
         const c = cand.map(c => [score(c), c]).sort((a, b) => b[0] - a[0])[0][1]; used.add(key(c[0], c[1]));
-        const b = f.who === 'guard' && f.b, hp = b ? b.hp : 4; out.push({ id: `npc_${k}_${fi}_${m}`, group: `npc_${k}_${fi}`, init: 0, room: k, name, named: !!f.name, note: cap1(f.text), role: 'npc', short: '', num: n > 1 ? m + 1 : 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp, maxHp: hp, ac: b ? b.ac : f.who === 'guard' ? 14 : 10, dead: false });
+        const folk = f.folk || rf.pick(D.folkPool), b = f.who === 'guard' && f.b, hp = b ? b.hp : 4; out.push({ id: `npc_${k}_${fi}_${m}`, group: `npc_${k}_${fi}`, init: 0, room: k, name, named: !!f.name, folk, face: hashStr(D.seed + name + fi + '.' + m), note: f.name ? cap1(f.text) : `${name}, ${folk}, ${f.who === 'guard' ? 'on duty' : f.text.split(', ').slice(1).join(', ')}`, role: 'npc', short: '', num: n > 1 ? m + 1 : 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp, maxHp: hp, ac: b ? b.ac : f.who === 'guard' ? 14 : 10, dead: false });
       }
     });
   });

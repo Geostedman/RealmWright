@@ -55,6 +55,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |
 | `08-solid.js` | the 3D buildings |
+| `08-faces.js` | portraits of townsfolk, by race |
 | `08-lights.js` | lighthouses, keepers and their quests |
 | `08-season.js`, `09-day.js` | the seasons and the time of day |
 | `08-art.js`, `09-map.js` | ink drawings, and the zoomable map |

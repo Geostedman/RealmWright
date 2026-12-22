@@ -733,7 +733,7 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
   for (const tok of tokens) {
     const x = tok.x * P, y = tok.y * P;
     const isBoss = tok.role === 'boss';
-    const npc = tok.role === 'npc', r = P * (isBoss ? .52 : npc ? .38 : .44);
+    const npc = tok.role === 'npc', r = P * (isBoss ? .52 : npc ? .43 : .44);
     const active = tok.id === hoverId || tok.id === dragId || opt && opt.held === tok.id, hero = tok.role === 'hero', picked = opt && opt.sel && opt.sel.has(tok.id);
     g.save();
     if (tok.dead) g.globalAlpha = .48;
@@ -749,7 +749,7 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
     if (opt && opt.turn && opt.turn.has(tok.id)) { g.save(); g.strokeStyle = '#f4c95d'; g.lineWidth = 5; g.beginPath(); g.arc(x, y, r + 5, 0, 7); g.stroke(); g.strokeStyle = INK.ink; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 8, 0, 7); g.stroke(); g.restore(); }
     if (picked) { g.save(); g.strokeStyle = INK.ground ? '#f4c95d' : INK.ink; g.lineWidth = 3; g.setLineDash([5, 4]); g.beginPath(); g.arc(x, y, r + 7, 0, 7); g.stroke(); g.restore(); }
     // Token body
-    g.fillStyle = hero ? (INK.ground ? '#2d6f94' : INK.paper) : npc ? (INK.ground ? '#6b7a3a' : INK.paper) : isBoss ? bossCol : accent;
+    g.fillStyle = hero ? (INK.ground ? '#2d6f94' : INK.paper) : npc ? (INK.ground ? '#a9b57c' : INK.paper) : isBoss ? bossCol : accent;
     g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
     g.strokeStyle = INK.paper; g.lineWidth = 2.4; g.stroke();
     g.strokeStyle = INK.ink; g.lineWidth = 1.6;
@@ -776,8 +776,8 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
     g.font = `700 ${Math.round(P * (tok.short.length > 2 ? .32 : .37))}px ${SERIF}`;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(tok.short, x, y + 1);
-    if (npc) {                                    // townsfolk are a head and shoulders, so nobody mistakes them for a foe
-      g.fillStyle = INK.ground ? INK.paper : INK.ink; g.beginPath(); g.arc(x, y - r * .27, r * .27, 0, 7); g.fill(); g.beginPath(); g.arc(x, y + r * .6, r * .5, Math.PI, 0); g.closePath(); g.fill();
+    if (npc) {                                    // townsfolk are a portrait, so nobody mistakes them for a foe
+      drawFace(g, x, y, r, tok.folk, tok.face);
       if (tok.named && opt && opt.names) { g.font = `700 ${Math.round(P * .27)}px ${SERIF}`; g.textBaseline = 'top'; g.lineWidth = 3.5; g.strokeStyle = INK.paper; const n = tok.name.split(' ')[0], ny = y + r + (tok.hp < tok.maxHp && !tok.dead ? 9 : 3); g.strokeText(n, x, ny); g.fillStyle = INK.ink; g.fillText(n, x, ny); g.textBaseline = 'middle'; }
     }
     // the adventurer's name under their marker
