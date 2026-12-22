@@ -30,6 +30,7 @@ function makeRng(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  r.twin = () => makeRng(a);                      // another that will throw the same numbers from here on
   r.int = (lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
   r.range = (lo, hi) => lo + r() * (hi - lo);
   r.chance = p => r() < p;

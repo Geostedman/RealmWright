@@ -38,7 +38,7 @@ function getCity(world, poi) {
 const cityStamp = p => [p.x, p.y, p.kind, p.seed, p.ruined ? 1 : 0, (p.extraShops || []).length, (p.extraShops || []).filter(s => s.guild).map(s => s.id + s.name + s.type), p.guildMark, p.shopCount, JSON.stringify(p.shopEdits || 0), p.streets, JSON.stringify(p.markNames || 0), JSON.stringify(p.homes || 0), p.folk].join();
 
 function genCity(world, poi) {
-  const T = world.T, K = TOWN_KINDS[poi.kind], R = K.r, r = makeRng(poi.seed), theme = world.doc.params.theme;
+  const T = world.T, K = TOWN_KINDS[poi.kind], R = K.r, theme = world.doc.params.theme; let r = makeRng(poi.seed);
   const village = poi.kind === 'village', walled = !village && (poi.kind !== 'town' || r.chance(.6));
   const wet = (x, y) => shoreAt(T, poi.x + x, poi.y + y, .02) < .00012;
   const river = T.riverGap(poi.x, poi.y) < R * 2 + 1.5 ? (x, y) => T.riverEdge(poi.x + x, poi.y + y) : () => 99;
@@ -78,11 +78,11 @@ function genCity(world, poi) {
   // gates face the roads; a place with no road still gets two ways out
   const dryGate = v => !wet(V[v][0] * 1.06, V[v][1] * 1.06) && river(V[v][0], V[v][1]) > .02;
   const want = cross.length ? cross : [0, 1].map(k => { const a = a0 + k * 2.7; return [Math.cos(a) * ring, Math.sin(a) * ring, 'trail']; });
-  const gateV = new Map();
+  const gateV = new Map(), onRoad = new Set();
   for (const c of want) {
     let b = -1, bd = 1e9; for (const v of loop) if (dryGate(v)) { const d = dist(V[v][0], V[v][1], c[0], c[1]); if (d < bd) { bd = d; b = v; } }
     if (b < 0) continue;
-    if (!gateV.has(b)) gateV.set(b, C.gates.length), C.gates.push(V[b]);
+    if (!gateV.has(b)) gateV.set(b, C.gates.length), C.gates.push(V[b]); if (c[2] === 'road') onRoad.add(b);
     if (cross.length) {
       const e = V[b], d = dist(c[0], c[1], e[0], e[1]) * .5, l = dist(0, 0, c[3], c[4]) || 1, m = [c[0] + c[3] / l * d, c[1] + c[4] / l * d], pts = [];
       for (let q = 0; q <= 8; q++) { const t = q / 8, u = 1 - t; pts.push([u * u * c[0] + 2 * u * t * m[0] + t * t * e[0], u * u * c[1] + 2 * u * t * m[1] + t * t * e[1]]); }
@@ -111,14 +111,14 @@ function genCity(world, poi) {
   }
 
   // bridges where main streets cross the river
-  for (const line of C.mains.concat(C.approach.map(a => a.pts))) for (let k = 1; k < line.length; k++) {
+  const spanWater = (line, wide) => { for (let k = 1; k < line.length; k++) {
     const [a, b] = [line[k - 1], line[k]], n = Math.max(2, Math.ceil(dist(a[0], a[1], b[0], b[1]) / .012)); let s = -1;
     for (let q = 0; q <= n; q++) {
       const x = lerp(a[0], b[0], q / n), y = lerp(a[1], b[1], q / n), over = river(x, y) < .008 && !wet(x, y);
       if (over && s < 0) s = q;
-      if ((!over || q === n) && s >= 0) { const e0 = Math.max(0, s - 1) / n, e1 = Math.min(n, q + (over ? 0 : 0)) / n; C.bridges.push([lerp(a[0], b[0], e0), lerp(a[1], b[1], e0), lerp(a[0], b[0], e1), lerp(a[1], b[1], e1)]); s = -1; }
+      if ((!over || q === n) && s >= 0) { const e0 = Math.max(0, s - 1) / n, e1 = Math.min(n, q + (over ? 0 : 0)) / n; C.bridges.push([lerp(a[0], b[0], e0), lerp(a[1], b[1], e0), lerp(a[0], b[0], e1), lerp(a[1], b[1], e1), 0, wide]); s = -1; }
     }
-  }
+  } };
 
   const solid = p => { for (const q of p) if (wet(q[0], q[1]) || river(q[0], q[1]) < .006) return false; const m = polyMid(p); return !wet(m[0], m[1]) && river(m[0], m[1]) > .008; };
   { const m = polyMid(wards[0].map(v => V[v])); for (let k = 0; k < 24 && !C.fountain; k++) { const a = k * 2.4, d = k * .004, q = [m[0] + Math.cos(a) * d, m[1] + Math.sin(a) * d]; if (!wet(q[0], q[1]) && river(q[0], q[1]) > .04) C.fountain = q; } }
@@ -139,6 +139,31 @@ function genCity(world, poi) {
   }
   if (poi.kind !== 'town' && !village) for (let k = 0; k < 2; k++) { const i = r.int(5, nIn - 1); if (!special[i] && !marks[i]) special[i] = 'park'; }
 
+  // the grand avenue: from the front gate, the one across town from the castle, through the square and up to the castle's own gate
+  const grand = new Set(), wGrand = poi.kind === 'capital' ? .03 : .026, inWard = new Set(); if (walled && (poi.kind === 'capital' || poi.kind === 'city')) {
+    const D = new Map([...goal].map(v => [v, 0])), P = new Map(), open = new Set(goal), rim = (a, b) => nxt.get(a) === b || nxt.get(b) === a;
+    while (open.size) {
+      let u = null, ud = 1e9; for (const v of open) if (D.get(v) < ud) { ud = D.get(v); u = v; } open.delete(u);
+      for (const v of adj.get(u) || []) {
+        const A = V[u], Z = V[v]; let soak = 0, sea = wet(Z[0], Z[1]); for (let q = 1; q < 8; q++) { const x = lerp(A[0], Z[0], q / 8), y = lerp(A[1], Z[1], q / 8); if (river(x, y) < .012) soak++; if (wet(x, y)) sea = true; }
+        const d = ud + dist(A[0], A[1], Z[0], Z[1]) * (main.has(ekey(u, v)) ? .75 : 1) * (sea ? 40 : 1) * (1 + soak * .5) * (rim(u, v) ? 2 : 1); if (d < (D.has(v) ? D.get(v) : 1e9)) { D.set(v, d); P.set(v, u); open.add(v); }
+      }
+    }
+    const back = v => { const l = [v]; while (P.has(l[l.length - 1])) l.push(P.get(l[l.length - 1])); return l; }, pave = l => { for (let k = 1; k < l.length; k++) grand.add(ekey(l[k - 1], l[k])); };
+    const yard = Object.keys(special).map(Number).find(i => special[i] === 'castle' && solid(inset(wards[i].map(v => V[v]), wGrand) || [[0, 0]])), at = yard === undefined ? null : polyMid(wards[yard].map(v => V[v])), al = at ? dist(0, 0, at[0], at[1]) || 1 : 1;
+    let front = null, fc = 1e9; for (const g of gateV.keys()) { const d = D.has(g) ? D.get(g) : 1e9; if (d > R * 9) continue; const p = V[g], c = (at ? (p[0] * at[0] + p[1] * at[1]) / al / (dist(0, 0, p[0], p[1]) || 1) : 0) + d / R * .3 - (onRoad.has(g) ? .8 : 0); if (c < fc) { fc = c; front = g; } }
+    const mid = polyMid(wards[0].map(v => V[v])), legs = [];
+    if (front !== null) { const l = back(front); pave(l); legs.push(l.map(v => V[v])); C.front = V[front]; }
+    if (at) {                                        // up to the middle of the castle's side that is easiest to reach
+      let to = null; wards[yard].forEach((a, k) => { const b = wards[yard][(k + 1) % wards[yard].length]; if (rim(a, b)) return; const l = dist(V[a][0], V[a][1], V[b][0], V[b][1]); if (l < .13) return; for (const [u, v] of [[a, b], [b, a]]) if (D.has(u) && D.get(u) < R * 9 && P.get(u) !== v) { const c = D.get(u) + l / 2; if (!to || c < to.c) to = { c, u, v }; } });
+      if (to) { const l = back(to.u); pave([to.v, ...l]); C.drive = [(V[to.u][0] + V[to.v][0]) / 2, (V[to.u][1] + V[to.v][1]) / 2]; legs.push([C.drive, ...l.map(v => V[v])]); }
+    }
+    // each half runs a little way into the square, towards the fountain
+    C.avenue = legs.map(l => { const e = l[l.length - 1], f = C.fountain || mid, d = dist(e[0], e[1], f[0], f[1]); return d > .11 ? [...l, [lerp(f[0], e[0], Math.max(.08 / d, .55)), lerp(f[1], e[1], Math.max(.08 / d, .55))]] : l; }); C.wide = wGrand; for (const l of legs) { const line = [mid, ...l.slice().reverse()]; C.mains.unshift(line); spanWater(line, wGrand * 1.7); }
+    for (let i = 0; i < nIn; i++) if (wards[i].some((v, k) => grand.has(ekey(v, wards[i][(k + 1) % wards[i].length])))) inWard.add(i);
+  }
+  for (const line of C.mains.slice(C.avenue ? C.avenue.length : 0).concat(C.approach.map(a => a.pts))) spanWater(line);
+
   const dense = { capital: .026, city: .026, town: .027, village: .03 }[poi.kind];
   const split = (p, min, loose) => {
     const a = Math.abs(polyArea(p));
@@ -152,18 +177,33 @@ function genCity(world, poi) {
     const x = lerp(A[0], Bq[0], t), y = lerp(A[1], Bq[1], t), nx = dx - dy * w, ny = dy + dx * w, g = a > min * min * 14 ? .0035 : 0;
     split(clipHalf(p, x + dx * g, y + dy * g, nx, ny), min, loose); split(clipHalf(p, x - dx * g, y - dy * g, -nx, -ny), min, loose);
   };
-  for (let i = 0; i < nIn; i++) {
-    const ids = wards[i], poly = ids.map(v => V[v]); if (poly.length < 3) continue;
-    const gap = k => { const a = ids[k], b = ids[(k + 1) % ids.length]; return main.has(ekey(a, b)) ? wMain : nxt.get(a) === b ? wWall : wSide; };
-    const block = inset(poly, gap); if (!block) continue;
-    if (i === 0) { C.plaza = inset(poly, wSide * .5) || poly; if (village) { const q = inset(poly, R * .12); if (q) split(q, dense, .6); } else { for (let k = 0; k < poly.length; k++) if (!main.has(ekey(ids[k], ids[(k + 1) % ids.length])) && r.chance(.6)) ringRow(poly, k, r, C, solid); } continue; }
-    if (special[i] === 'castle' && solid(block)) { const keep = inset(block, R * .035); if (keep) { C.castle = { wall: block, keep: inset(keep, R * .02) || keep, m: polyMid(block) }; continue; } }
-    if (special[i] === 'park') { C.parks.push(block); continue; }
+  const layWard = (i, wide) => {
+    const ids = wards[i], poly = ids.map(v => V[v]); if (poly.length < 3) return;
+    const gap = k => { const a = ids[k], b = ids[(k + 1) % ids.length]; return wide && grand.has(ekey(a, b)) ? wGrand : main.has(ekey(a, b)) ? wMain : nxt.get(a) === b ? wWall : wSide; };
+    const block = inset(poly, gap); if (!block) return;
+    if (i === 0) { C.plaza = inset(poly, wSide * .5) || poly; if (village) { const q = inset(poly, R * .12); if (q) split(q, dense, .6); } else { for (let k = 0; k < poly.length; k++) if (!main.has(ekey(ids[k], ids[(k + 1) % ids.length])) && r.chance(.6)) ringRow(poly, k, r, C, solid); } return; }
+    if (special[i] === 'castle' && solid(block)) { const keep = inset(block, R * .035); if (keep) { C.castle = { wall: block, keep: inset(keep, R * .02) || keep, m: polyMid(block) }; return; } }
+    if (special[i] === 'park') { C.parks.push(block); return; }
     if (special[i] === 'temple') { const m = polyMid(block), s = Math.min(.06, Math.sqrt(Math.abs(polyArea(block))) * .17), a = longSide(block), ca = Math.cos(a) * s, sa = Math.sin(a) * s; const at = (u, v) => [m[0] + u * ca - v * sa, m[1] + u * sa + v * ca];
       const cr = [at(-.45, -1), at(.45, -1), at(.45, -.4), at(1, -.4), at(1, .4), at(.45, .4), at(.45, 1.7), at(-.45, 1.7), at(-.45, .4), at(-1, .4), at(-1, -.4), at(-.45, -.4)];
-      if (solid(cr)) { C.temple = { p: cr, m }; const rows = []; for (let k = 0; k < block.length; k++) rows.push(k); for (const k of rows) ringRow(block, k, r, C, solid, 1); continue; } }
-    if (marks[i]) { const rest = landmarkIn(C, block, marks[i], village, r, solid); for (const q of rest) split(q, dense, village ? .5 : .08); continue; }
+      if (solid(cr)) { C.temple = { p: cr, m }; const rows = []; for (let k = 0; k < block.length; k++) rows.push(k); for (const k of rows) ringRow(block, k, r, C, solid, 1); return; } }
+    if (marks[i]) { const rest = landmarkIn(C, block, marks[i], village, r, solid); for (const q of rest) split(q, dense, village ? .5 : .08); return; }
     split(block, dense * (i < nIn * .35 ? 1.12 : r.range(.85, 1.15)), village ? .62 : poi.kind === 'town' ? .12 : .05);
+  };
+  // blocks beside the avenue are laid out twice: the first time only keeps the dice in step, so that the rest of town stays as it was. `before`: the houses as they would be without it
+  const before = [];
+  for (let i = 0; i < nIn; i++) {
+    const n = C.buildings.length; if (!inWard.has(i)) { layWard(i); before.push(...C.buildings.slice(n)); continue; } const was = [n, C.marks.length, C.parks.length, C.temple, C.castle], dice = r, twin = r.twin();
+    layWard(i); before.push(...C.buildings.slice(n)); C.buildings.length = was[0]; C.marks.length = was[1]; C.parks.length = was[2]; C.temple = was[3]; C.castle = was[4]; r = twin; layWard(i, true); r = dice;
+  }
+  if (C.avenue) {
+    const lines = C.mains.slice(0, C.avenue.length); C.buildings = C.buildings.filter(b => !lines.some(l => l.some((v, k) => k && (segDist(b.m[0], b.m[1], l[k - 1][0], l[k - 1][1], v[0], v[1]) < .06 && (segHits(b.p, l[k - 1], v) || b.p.some(q => segDist(q[0], q[1], l[k - 1][0], l[k - 1][1], v[0], v[1]) < wGrand - .003))))));
+    // a house with a saved inside is known by its place: the one that stands there now, or nearest to it, takes that over
+    const have = new Set(C.buildings.map(houseRef)); for (const key of Object.keys(poi.insides || {})) if (key[0] === 'b' && !have.has(key)) { const [x, y] = key.slice(2).split(',').map(Number); let to = null, td = .06; for (const b of C.buildings) if (!poi.insides[houseRef(b)]) { const d = dist(b.m[0], b.m[1], x, y); if (d < td) { td = d; to = b; } } if (to) to.m = [x, y]; }
+    if (C.castle && C.drive) {                       // the castle's gate, in the wall across from the avenue
+      const W = C.castle.wall; let best = null; W.forEach((a, k) => { const b = W[(k + 1) % W.length], l = dist(a[0], a[1], b[0], b[1]); if (l < .09) return; const u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], t = clamp((C.drive[0] - a[0]) * u[0] + (C.drive[1] - a[1]) * u[1], .045, l - .045), x = a[0] + u[0] * t, y = a[1] + u[1] * t, d = dist(x, y, C.drive[0], C.drive[1]); if (!best || d < best.d) best = { x, y, u, d, k }; });
+      if (best) { C.castle.gate = best; C.avenue[C.avenue.length - 1].unshift([best.x, best.y]); }
+    }
   }
   // fields and outlying cottages
   const bio = T.biome[cellAt(poi.x, poi.y)], farmable = ![B.SNOW, B.DESERT, B.SWAMP, B.SPECIAL].includes(bio) && T.relief[cellAt(poi.x, poi.y)] < 2;
@@ -183,6 +223,7 @@ function genCity(world, poi) {
     const a = V[loop[k]], b = V[loop[(k + 1) % loop.length]], n = Math.max(1, Math.round(dist(a[0], a[1], b[0], b[1]) / .04));
     for (let q = 0; q < n; q++) { const x0 = lerp(a[0], b[0], q / n), y0 = lerp(a[1], b[1], q / n), x1 = lerp(a[0], b[0], (q + 1) / n), y1 = lerp(a[1], b[1], (q + 1) / n); if (!wet(x0, y0) && !wet(x1, y1) && river((x0 + x1) / 2, (y0 + y1) / 2) > .012) C.wall.push([x0, y0, x1, y1]); }
   }
+  if (C.front) for (const w of C.wall) for (const e of [0, 2]) if (dist(w[e], w[e + 1], C.front[0], C.front[1]) < .001) { const o = 2 - e, l = dist(w[0], w[1], w[2], w[3]), t = Math.min(.9, .028 / l); w[e] = lerp(w[e], w[o], t); w[e + 1] = lerp(w[e + 1], w[o + 1], t); }   // the front gate stands open
   C.towers = walled ? C.outline.filter((p, i) => !gateV.has(loop[i]) && !wet(p[0], p[1]) && river(p[0], p[1]) > .02) : [];
   // docks
   if (poi.port) {
@@ -200,27 +241,30 @@ function genCity(world, poi) {
   }
   nameLandmarks(C, world.doc, poi);
   // shops take the buildings nearest the main streets
-  const all = townShops(world.doc, poi), shops = all.filter(s => !s.spot), score = b => { let d = 1e9; for (const l of C.mains) for (let k = 1; k < l.length; k++) d = Math.min(d, segDist(b.m[0], b.m[1], l[k - 1][0], l[k - 1][1], l[k][0], l[k][1])); return d + dist(0, 0, b.m[0], b.m[1]) * .05; };
-  const front = C.buildings.filter(b => !b.far).map(b => ({ b, s: score(b) })).sort((a, b) => a.s - b.s).slice(0, Math.max(60, shops.length * 5)).map(x => x.b);
+  const all = townShops(world.doc, poi), shops = all.filter(s => !s.spot), pool = C.avenue ? before.concat(C.buildings.filter(b => b.far)) : C.buildings, score = b => { let d = 1e9; for (const l of C.avenue ? C.mains.slice(C.avenue.length) : C.mains) for (let k = 1; k < l.length; k++) d = Math.min(d, segDist(b.m[0], b.m[1], l[k - 1][0], l[k - 1][1], l[k][0], l[k][1])); return d + dist(0, 0, b.m[0], b.m[1]) * .05; };
+  const front = pool.filter(b => !b.far).map(b => ({ b, s: score(b) })).sort((a, b) => a.s - b.s).slice(0, Math.max(60, shops.length * 5)).map(x => x.b);
   r.shuffle(front); const gapMin = R * .09, taken = [];
   for (const s of shops) {
     let k = front.findIndex(b => !b.shop && taken.every(t => dist(t.m[0], t.m[1], b.m[0], b.m[1]) > gapMin)); if (k < 0) k = front.findIndex(b => !b.shop);
     if (k < 0) { s.at = [r.range(-.4, .4) * R, r.range(-.4, .4) * R]; continue; }
     front[k].shop = s; taken.push(front[k]); s.at = front[k].m;
   }
+  // a shop whose house gave way to the avenue moves into the nearest one left
+  if (C.avenue) { const live = new Set(C.buildings), out = taken.filter(b => !live.has(b)); for (const b of out) rehouse(C, b.shop, b.m, poi.insides || {}, river); }
   // houses the storyteller named or gave a resident
   C.homes = (poi.homes || []).map(h => { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], h.spot[0], h.spot[1]); if (d < bd) { bd = d; b = q; } } const v = { ...h, at: b ? b.m : h.spot }; if (b) b.home = v; return v; });
   // shops the storyteller put in a particular building, last so that nobody else has to move
   for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], s.spot[0], s.spot[1]); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
   C.shops = all; addHarbor(world, poi, C); addAdvHall(world, poi, C);
-  for (const b of C.buildings) { b.t = r(); if (!b.shop && b.t < .035 && !village) b.deco = 1; }
+  for (const b of pool) b.t = r(); { const n = makeRng(poi.seed + 7001); for (const b of C.buildings) if (b.t === undefined) b.t = n(); }
+  for (const b of C.buildings) { if (!b.shop && b.t < .035 && !village) b.deco = 1; }
   if (T.riverGap(poi.x, poi.y) < R * 1.4) joinBanks(C, poi, wet, river, [...edges.keys()].map(e => e.split(',').map(Number)).filter(e => e[0] < e[1] && edges.has(e[1] + ',' + e[0])).map(e => [V[e[0]], V[e[1]]]));
   // both ends reach a little way onto the bank, and a crossing found twice is one bridge
   const spans = []; for (const b of C.bridges) {
-    const l = dist(b[0], b[1], b[2], b[3]); if (l < .004) continue; const u = [(b[2] - b[0]) / l, (b[3] - b[1]) / l], m = b[4] ? 0 : .014, q = [b[0] - u[0] * m, b[1] - u[1] * m, b[2] + u[0] * m, b[3] + u[1] * m, .027];
+    const l = dist(b[0], b[1], b[2], b[3]); if (l < .004) continue; const u = [(b[2] - b[0]) / l, (b[3] - b[1]) / l], m = b[4] ? 0 : .014, q = [b[0] - u[0] * m, b[1] - u[1] * m, b[2] + u[0] * m, b[3] + u[1] * m, b[5] || .027];
     if (!spans.some(o => Math.min(dist(o[0], o[1], q[0], q[1]) + dist(o[2], o[3], q[2], q[3]), dist(o[0], o[1], q[2], q[3]) + dist(o[2], o[3], q[0], q[1])) < .05)) spans.push(q);
   }
-  C.bridges = spans; squareBridges(C, wet, river); addPort(world, poi, C, wet, river); addShipyard(world, poi, C, wet, river); portRoad(poi, C, wet, river); return C;
+  C.bridges = spans; squareBridges(C, wet, river, poi.insides || {}); addPort(world, poi, C, wet, river); addShipyard(world, poi, C, wet, river); portRoad(poi, C, wet, river); return C;
 }
 // turns each dock to face straight out from the shore where it stands, and drops those in a river mouth, across a wall,
 // in water too narrow for a boat, or too close to the next one. Tight: a cramped port makes do with a short dock
@@ -275,20 +319,20 @@ function joinBanks(C, poi, wet, river, streets) {
 }
 // turns each bridge to go straight over the water, the shortest way at that spot, and bends the streets to meet it.
 // It never touches a shop or landmark: where one is in the way, the bridge takes the next best line or stays as it was
-function squareBridges(C, wet, river) {
+function squareBridges(C, wet, river, kept) {
   // the middle of the river near a point, so that the shortest way over goes to the far bank and not back to the same one
   const midstream = (x, y) => { let v = river(x, y); for (let n = 0, h = .012; n < 60 && h > .001; n++) { let to = null; for (let k = 0; k < 12; k++) { const px = x + Math.cos(k * .5236) * h, py = y + Math.sin(k * .5236) * h, u = river(px, py); if (u < v - h * .25 && !wet(px, py)) { v = u; to = [px, py]; } } if (to) [x, y] = to; else h /= 2; } return [x, y]; };
   const old = C.bridges, out = [], fixed = C.buildings.filter(b => b.shop || b.home).map(b => b.p).concat(C.marks.filter(k => k.p).map(k => k.p), C.temple ? [C.temple.p] : [], C.castle ? [C.castle.wall] : []);
   const touches = (p, w, pad) => segHits(p, [w[0], w[1]], [w[2], w[3]]) || inPoly(p, w[0], w[1]) || inPoly(p, w[2], w[3]) || p.some(v => segDist(v[0], v[1], w[0], w[1], w[2], w[3]) < pad);
   for (const b of old) {
-    const [x0, y0] = midstream((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), l0 = dist(b[0], b[1], b[2], b[3]), a0 = Math.atan2(b[3] - b[1], b[2] - b[0]); let best = b, bc = 1e9, bk = 0, free = 1e9, fk = 0;
+    const W = b[4], [x0, y0] = midstream((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), l0 = dist(b[0], b[1], b[2], b[3]), a0 = Math.atan2(b[3] - b[1], b[2] - b[0]); let best = b, bc = 1e9, bk = 0, free = 1e9, fk = 0;
     const look = (x, y, slid) => {
       if (river(x, y) >= .003) return;
       for (let k = -17; k <= 18; k++) {
         const a = a0 + k * Math.PI / 36, ux = Math.cos(a), uy = Math.sin(a), bank = s => { for (let d = 0; d < Math.max(.3, l0 * .75); d += .003) { const px = x + ux * s * d, py = y + uy * s * d; if (wet(px, py)) return -1; if (river(px, py) >= .003) return d + .014; } return -1; }, f = bank(-1), e = f < 0 ? -1 : bank(1); if (e < 0) continue;
-        const w = [x - ux * f, y - uy * f, x + ux * e, y + uy * e, .027], c = f + e + Math.abs(k) * .0002 + slid; if (!slid && c < free) { free = c; fk = k; }
+        const w = [x - ux * f, y - uy * f, x + ux * e, y + uy * e, W], c = f + e + Math.abs(k) * .0002 + slid; if (!slid && c < free) { free = c; fk = k; }
         if (c >= bc || [[w[0], w[1]], [w[2], w[3]]].some(q => wet(q[0], q[1]) || C.fountain && dist(q[0], q[1], C.fountain[0], C.fountain[1]) < .045)) continue;
-        if (fixed.some(p => touches(p, w, .015)) || C.wall.some(q => segDist(q[0], q[1], w[0], w[1], w[2], w[3]) < .02 || segDist(q[2], q[3], w[0], w[1], w[2], w[3]) < .02)) continue; best = w; bc = c; bk = k;
+        if (fixed.some(p => touches(p, w, W / 2 + .0015)) || C.wall.some(q => segDist(q[0], q[1], w[0], w[1], w[2], w[3]) < .02 || segDist(q[2], q[3], w[0], w[1], w[2], w[3]) < .02)) continue; best = w; bc = c; bk = k;
       }
     };
     look(x0, y0, 0);
@@ -296,7 +340,7 @@ function squareBridges(C, wet, river) {
     if (free < 1e9 && (bc > 1e8 || Math.min(Math.abs(bk - fk), 36 - Math.abs(bk - fk)) > 1)) { const a = a0 + fk * Math.PI / 36; for (const d of [.03, -.03, .06, -.06, .09, -.09, .12, -.12]) look(x0 - Math.sin(a) * d, y0 + Math.cos(a) * d, Math.abs(d) * .06); }
     const mx = (best[0] + best[2]) / 2, my = (best[1] + best[3]) / 2, twin = out.find(o => dist(mx, my, (o[0] + o[2]) / 2, (o[1] + o[3]) / 2) < .15 || segHits([[o[0], o[1]], [o[2], o[3]], [o[2], o[3]]], [best[0], best[1]], [best[2], best[3]])); if (!twin) out.push(best);
   }
-  C.bridges = out; C.buildings = C.buildings.filter(q => q.shop || q.home || !out.some(w => dist(q.m[0], q.m[1], (w[0] + w[2]) / 2, (w[1] + w[3]) / 2) < .5 && touches(q.p, w, .012)));
+  C.bridges = out; C.buildings = C.buildings.filter(q => q.shop || q.home || !out.some(w => dist(q.m[0], q.m[1], (w[0] + w[2]) / 2, (w[1] + w[3]) / 2) < .5 && touches(q.p, w, w[4] / 2 - .0015)));
   // how much of the way from a to b is water, and that way bent aside to stay on the bank
   const soak = (a, b) => { let n = 0; for (let k = 1; k < 24; k++) if (river(lerp(a[0], b[0], k / 24), lerp(a[1], b[1], k / 24)) < .004) n++; return n; };
   const ashore = l => l.flatMap((b, i) => {
@@ -317,6 +361,22 @@ function squareBridges(C, wet, river) {
     }
     return l.filter(q => q.length > 1).map(ashore);
   };
+  if (C.avenue) {                                    // houses where the avenue now turns to meet its bridge make way, and shops there move next door
+    C.avenue = C.avenue.flatMap(m => split(m));
+    // it comes straight off each end of a bridge, past any corner close by, and only then turns
+    const free = (a, b) => !soak(a, b) && !wet((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) && !fixed.some(q => touches(q, [...a, ...b], C.wide - .01));
+    for (const l of C.avenue) for (const w of out) for (const [a, b] of [[0, 2], [2, 0]]) for (const back of [false, true]) {
+      if (back) l.reverse(); const at = l[0], n = dist(w[0], w[1], w[2], w[3]), u = [(w[a] - w[b]) / n, (w[a + 1] - w[b + 1]) / n], p = [w[a] + u[0] * .036, w[a + 1] + u[1] * .036];
+      if (l.length > 1 && dist(at[0], at[1], w[a], w[a + 1]) < .002) {
+        const ahead = v => { const d = dist(v[0], v[1], p[0], p[1]); return d > .02 && (v[0] - p[0]) * u[0] + (v[1] - p[1]) * u[1] > d * -.2; };
+        while (l.length > 2 && dist(at[0], at[1], l[1][0], l[1][1]) < .11 && (free(p, l[2]) && ahead(l[2]) || free(at, l[2]) && !ahead(l[1]))) l.splice(1, 1);
+        if (ahead(l[1]) && free(at, p) && free(p, l[1])) l.splice(1, 0, p);
+      }
+      if (back) l.reverse();
+    }
+    const gone = C.buildings.filter(b => !b.home && !kept[houseRef(b)] && C.avenue.some(l => l.some((v, k) => k && segDist(b.m[0], b.m[1], l[k - 1][0], l[k - 1][1], v[0], v[1]) < .06 && (segHits(b.p, l[k - 1], v) || b.p.some(q => segDist(q[0], q[1], l[k - 1][0], l[k - 1][1], v[0], v[1]) < C.wide - .007)))));
+    C.buildings = C.buildings.filter(b => !gone.includes(b)); for (const b of gone) if (b.shop) rehouse(C, b.shop, b.m, kept, river);
+  }
   C.mains = C.mains.flatMap(m => split(m, true)); C.approach = C.approach.flatMap(a => split(a.pts).map(pts => ({ ...a, pts })));
 }
 const longSide = p => { let b = 0, a = 0; p.forEach((v, k) => { const w = p[(k + 1) % p.length], l = dist(v[0], v[1], w[0], w[1]); if (l > b) { b = l; a = Math.atan2(w[1] - v[1], w[0] - v[0]); } }); return a; };

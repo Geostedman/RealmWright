@@ -316,15 +316,15 @@ function extendHeadwaters(T, rflow) {
   }
 }
 
-// The line of a river through these points. Its last square is water, but the coast as drawn is wavier than the squares and can lie
-// further out, which would leave the river ending on dry land: then it carries on to the nearest open water
-function riverLine(T, pts, last) {
-  const line = smoothLine(T, pts, 6, 2.2), n = line.x.length - 1, x = line.x[n], y = line.y[n], wet = (x, y) => shoreAt(T, x, y, .02) < -.0005; line.tail = []; if (!T.water[last] || wet(x, y)) return line;
-  for (let d = .1; d < 9; d += .1) for (let k = 0; k < 48; k++) {
-    const c = Math.cos(k * Math.PI / 24), s = Math.sin(k * Math.PI / 24); if (!wet(x + c * d, y + s * d) || !wet(x + c * (d + .15), y + s * (d + .15)) || !wet(x + c * (d + .3), y + s * (d + .3))) continue;
-    const tail = [[x + c * (d + .3), y + s * (d + .3), 1]], l = smoothLine(T, pts.concat(tail), 6, 2.2); l.tail = tail; return l;   // the 1 keeps this point from wandering
-  }
-  return line;
+// The line of a river through these points. Where it ends in water, or starts in a lake, the coast as drawn is wavier than the
+// squares and can lie further off, which would leave that end on dry land: then the line carries on to the nearest open water
+function riverLine(T, pts, last, first) {
+  const wet = (x, y) => shoreAt(T, x, y, .02) < -.0005, reach = (x, y) => {
+    if (!wet(x, y)) for (let d = .1; d < 9; d += .1) for (let k = 0; k < 48; k++) { const c = Math.cos(k * Math.PI / 24), s = Math.sin(k * Math.PI / 24); if (wet(x + c * d, y + s * d) && wet(x + c * (d + .15), y + s * (d + .15)) && wet(x + c * (d + .3), y + s * (d + .3))) return [[x + c * (d + .3), y + s * (d + .3), 1]]; }   // the 1 keeps this point from wandering
+    return [];
+  };
+  let line = smoothLine(T, pts, 6, 2.2); const n = line.x.length - 1, tail = T.water[last] ? reach(line.x[n], line.y[n]) : [], lead = first !== undefined && T.water[first] ? reach(line.x[0], line.y[0]) : [];
+  if (tail.length || lead.length) line = smoothLine(T, [...lead, ...pts, ...tail], 6, 2.2); if (lead.length) line.src = line.src.map(v => Math.max(0, v - 1)); line.tail = tail; return line;
 }
 
 function traceRivers(T, order, thr, amount, drawn, rflow) {
@@ -344,9 +344,11 @@ function traceRivers(T, order, thr, amount, drawn, rflow) {
       i = down[i];
     }
     if (cells.length < 5) continue;
+    // a river that drains a lake starts in it
+    { const c = cells[0], x = c % GW, y = (c / GW) | 0; let lake = -1; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = (y + dy) * GW + x + dx; if (x + dx >= 0 && x + dx < GW && j >= 0 && j < GW * GH && water[j] && down[j] === c && flow[j] > flow[c] * .4 && (lake < 0 || flow[j] > flow[lake])) lake = j; } if (lake >= 0) cells.unshift(lake); }
     if (water[i] && down[i] >= 0) cells.push(down[i]);
     const pts = cells.map(c => cellPos(T, c));
-    const line = riverLine(T, pts, cells[cells.length - 1]);
+    const line = riverLine(T, pts, cells[cells.length - 1], cells[0]);
     line.w = line.src.map(t => { const a = Math.min(cells.length - 1, Math.floor(t)), b = Math.min(cells.length - 1, a + 1); return riverWidth(lerp(flow[cells[a]], flow[cells[b]], Math.min(1, t - a)) / thr); });
     // at the outlet the next cell may hold a whole lake's flow: never widen past the last land cell
     const cap = riverWidth(size / thr);

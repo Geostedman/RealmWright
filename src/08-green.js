@@ -29,6 +29,12 @@ function townGreens(C, poi, theme, T, add) {
       const kind = seasonTree(townTree(theme), Math.floor(hash01(10, i, j) * 40), T, cell); if (kind) treeSolid(add(x, y, .02), x, y, .02 * (.8 + hash01(11, i, j) * .45), kind, hash01(12, i, j));
     }
   }
+  // a row of trees down either side of the grand avenue
+  if (C.avenue && !poi.ruined) { const gate = C.castle && C.castle.gate, off = C.wide - .008, set = []; for (const l of C.avenue) for (let k = 1, left = .03; k < l.length; k++) {
+    const a = l[k - 1], b = l[k], n = dist(a[0], a[1], b[0], b[1]); if (n < 1e-6) continue; const u = [(b[0] - a[0]) / n, (b[1] - a[1]) / n];
+    for (; left < n; left += .042) for (const d of [-off, off]) { const x = a[0] + u[0] * left - u[1] * d, y = a[1] + u[1] * left + u[0] * d; if (!C.dry(x, y) || C.front && dist(x, y, C.front[0], C.front[1]) < .05 || gate && dist(x, y, gate.x, gate.y) < .034 || C.plaza && inPoly(C.plaza, x, y) || set.some(q => dist(q[0], q[1], x, y) < .026) || C.avenue.some(m => m.some((v, i) => i && segDist(x, y, m[i - 1][0], m[i - 1][1], v[0], v[1]) < off - .002)) || C.bridges.some(q => segDist(x, y, q[0], q[1], q[2], q[3]) < q[4] / 2 + .009)) continue; set.push([x, y]); const h = hash01(31, Math.round(x * 9999), Math.round(y * 9999)), kind = seasonTree(townTree(theme), Math.floor(h * 40), T, cell); if (kind) treeSolid(add(x, y, .015), x, y, .015 * (.9 + h * .25), kind, h, true); }
+    left -= n;
+  } }
   if (!C.fountain) return; let [x, y] = C.fountain;
   if (poi.kind === 'village') {                  // village greens are small: find the well a spot clear of houses and roads
     const lines = C.mains.concat(C.approach.map(a => a.pts)), clear = (px, py) => C.dry(px, py) && C.buildings.every(b => dist(b.m[0], b.m[1], px, py) > .09 || !inPoly(b.p, px, py) && b.p.every((v, i) => { const w = b.p[(i + 1) % b.p.length]; return segDist(px, py, v[0], v[1], w[0], w[1]) > .014; })) && lines.every(l => l.every((v, i) => !i || segDist(px, py, l[i - 1][0], l[i - 1][1], v[0], v[1]) > .022)) && C.bridges.every(b => segDist(px, py, b[0], b[1], b[2], b[3]) > .03);
