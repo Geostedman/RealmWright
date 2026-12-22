@@ -82,7 +82,7 @@ function refreshWorld(world) {
   world.byId = new Map(doc.pois.map(p => [p.id, p]));
   world.towns = doc.pois.filter(p => isTown(p.kind));
   world.cities = world.cities || new Map();
-  world.roads = doc.roads.map(rd => { const l = smoothLine(T, rd.pts, rd.k === 'sea' ? 4 : 5, rd.k === 'sea' ? 0 : 1.3); l.k = rd.k; if (rd.k !== 'sea') keepDry(T, l); return l; });
+  world.roads = doc.roads.map(rd => roadLine(world, rd));
   layTerritory(world);
 }
 function nationAt(world, x, y) {
@@ -142,6 +142,58 @@ function keepDry(T, l) {
   for (let i = 1; i < n; i++) l.d[i] = l.d[i - 1] + dist(l.x[i], l.y[i], l.x[i - 1], l.y[i - 1]);
   l.len = l.d[n - 1]; l.box = [Math.min(...l.x), Math.min(...l.y), Math.max(...l.x), Math.max(...l.y)];
 }
+// The line a road is drawn along. Worked out once, then kept until the road, the land or the towns change.
+function roadLine(world, rd) {
+  const { T } = world, sea = rd.k === 'sea';
+  const near = sea ? [] : world.towns.filter(q => rd.pts.some(p => Math.abs(p[0] - q.x) < 12 && Math.abs(p[1] - q.y) < 12));
+  const key = rd.k + rd.pts.join(';') + '|' + near.map(q => [q.kind, q.x, q.y]).join(';'), C = T.roadLines || (T.roadLines = new Map());
+  let l = C.get(key); if (l) return l;
+  l = smoothLine(T, rd.pts, sea ? 4 : 5, sea ? 0 : 1.3); l.k = rd.k;
+  if (!sea) { keepDry(T, l); l = switchbacks(T, l, near); }
+  if (C.size > 600) C.clear();
+  C.set(key, l); return l;
+}
+// Where a road would climb more steeply than carts can manage, it zigzags. Each leg crosses the slope at the
+// angle that keeps to the steepest climb allowed. The result keeps the plain line too, for the map from far out.
+// The land here is gentle by real measures (mountainsides rise about 5 to 10%), so the limits are set low to suit.
+const CLIMB = { road: .022, trail: .028 };
+function switchbacks(T, l, towns) {
+  const n = l.x.length, most = CLIMB[l.k] || .1, UP = ELEV_FT / FT_PER_MI, out = { x: [], y: [], src: [] };
+  const put = (x, y, s) => { out.x.push(x); out.y.push(y); out.src.push(s); };
+  const pos = m => { let a = 0, b = n - 1; while (b - a > 1) { const c = (a + b) >> 1; l.d[c] <= m ? a = c : b = c; } const t = clamp((m - l.d[a]) / (l.d[b] - l.d[a] || 1), 0, 1); return [lerp(l.x[a], l.x[b], t), lerp(l.y[a], l.y[b], t), lerp(l.src[a], l.src[b], t)]; };
+  const slope = (x, y, h) => [(elevHere(T, x + h, y) - elevHere(T, x - h, y)) / (2 * h) * UP, (elevHere(T, x, y + h) - elevHere(T, x, y - h)) / (2 * h) * UP];
+  const clear = (x, y) => shoreAt(T, x, y, .05) > .012 && !towns.some(q => dist(x, y, q.x, q.y) < TOWN_KINDS[q.kind].r * 2 + .5);
+  let k = 1, bends = 0; put(l.x[0], l.y[0], l.src[0]);
+  const plainTo = m => { for (; k < n && l.d[k] <= m + 1e-9; k++) if (l.src[k] > out.src[out.src.length - 1]) put(l.x[k], l.y[k], l.src[k]); };
+  for (let m = 0; m < l.len - .05;) {
+    const L = Math.min(.9, l.len - m), p = pos(m), q = pos(m + L), vx = q[0] - p[0], vy = q[1] - p[1], D = Math.hypot(vx, vy);
+    let legs = null;
+    if (D > .4) {
+      let gx = 0, gy = 0; for (const t of [.2, .5, .8]) { const g = slope(p[0] + vx * t, p[1] + vy * t, .3); gx += g[0] / 3; gy += g[1] / 3; }
+      const G = Math.hypot(gx, gy), along = (gx * vx + gy * vy) / D;
+      if (Math.abs(along) > most) {
+        const f = along > 0 ? 1 : -1, ux = gx / G * f, uy = gy / G * f, c = clamp(most / G, .3, .42), s = Math.sqrt(1 - c * c);
+        const up = vx * ux + vy * uy, side = -vx * uy + vy * ux, a = (up / c + side / s) / 2, b = (up / c - side / s) / 2;   // lengths of the two legs
+        if (a > .12 && b > .12) {
+          const A = [(ux * c - uy * s) * a, (uy * c + ux * s) * a], Z = [(ux * c + uy * s) * b, (uy * c - ux * s) * b];
+          const h1 = [p[0] + A[0] / 2, p[1] + A[1] / 2], h2 = [h1[0] + Z[0], h1[1] + Z[1]], P = [p, h1, h2, q]; legs = [];
+          // points partway along each leg keep the legs straight and round off the hairpins
+          for (let i = 0; i < 3; i++) for (const t of i === 0 ? [.5, 1] : i === 1 ? [.26, .5, .74, 1] : [.5]) legs.push([lerp(P[i][0], P[i + 1][0], t), lerp(P[i][1], P[i + 1][1], t), lerp(p[2], q[2], (i + t) / 3)]);
+          if (legs.some(w => !clear(w[0], w[1])) || P.some((w, i) => i && segmentCrossesRiver(T, P[i - 1][0], P[i - 1][1], w[0], w[1]))) legs = null;
+        }
+      }
+    }
+    if (legs) { if (p[2] > out.src[out.src.length - 1]) put(...p); for (const w of legs) put(...w); put(...q); while (k < n && l.d[k] <= m + L + 1e-9) k++; bends += 2; }
+    else plainTo(m + L);
+    m += L;
+  }
+  plainTo(l.len + 1); if (!bends) return l;
+  // meet the end of the road exactly, where the next road joins on
+  const e = out.x.length - 1; out.x[e] = l.x[n - 1]; out.y[e] = l.y[n - 1]; out.src[e] = l.src[n - 1];
+  out.d = [0]; for (let i = 1; i <= e; i++) out.d.push(out.d[i - 1] + dist(out.x[i], out.y[i], out.x[i - 1], out.y[i - 1]));
+  out.len = out.d[e]; out.box = [Math.min(...out.x), Math.min(...out.y), Math.max(...out.x), Math.max(...out.y)];
+  out.k = l.k; out.plain = l; out.bends = bends; return out;
+}
 function buildRoads(world, r) {
   const { doc, T } = world, towns = doc.pois.filter(q => isTown(q.kind)), edges = [];
   const land = q => {
@@ -176,7 +228,7 @@ function layRoad(world, a, b, kind) {
     for (const rd of doc.roads) if (rd.k !== 'sea') for (let k = 1; k < rd.pts.length; k++) { const p = rd.pts[k - 1], q = rd.pts[k]; addEdge(world.roadEdges, cellAt(p[0], p[1]), cellAt(q[0], q[1])); }
   }
   if (s === g) return false;
-  const ES = world.roadEdges, gx = g % GW, gy = (g / GW) | 0;
+  const ES = world.roadEdges, gx = g % GW, gy = (g / GW) | 0, E = sea ? null : elevGridOf(T);
   const cost = new Map([[s, 0]]), from = new Map(), heap = new Heap(4096), closed = new Set();
   heap.push(0, s);
   let found = false, guard = 0;
@@ -192,6 +244,7 @@ function layRoad(world, a, b, kind) {
       else if (T.water[j]) c = j === g ? 1 : 0;
       else {
         c = (1.1 + .75 * T.wob(X / 9, Y / 9) + .35 * T.wob2(X / 3.3, Y / 3.3)) * [1, 2.2, 7][T.relief[j]] * [1, 1, 1.5, 1.2, 1.3, 1, 1.25, 1.8, 1, 1.3, 2.6, 1.7][T.biome[j]] + (T.flow[j] > 400 ? .8 : 0);
+        const gr = Math.abs(E[j] - E[i]) * ELEV_FT / (CELL * FT_PER_MI * (dx && dy ? 1.4142 : 1)); c *= 1 + 9 * gr + 420 * gr * gr;   // a 5% climb costs 2.5 times as much as the flat
         if (ES.has(Math.min(i, j) * 4e5 + Math.max(i, j))) c *= .35;
       }
       if (!c) continue;

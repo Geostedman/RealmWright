@@ -61,9 +61,9 @@ function routeNet(world) {
   const T = world.T, ids = new Map(), at = [], adj = [];
   const node = p => { const k = Math.round(p[0] * 20) + ',' + Math.round(p[1] * 20); let i = ids.get(k); if (i == null) { ids.set(k, i = at.length); at.push([p[0], p[1]]); adj.push([]); } return i; };
   world.doc.roads.forEach((rd, n) => {
-    const R = world.roads[n], sub = rd.k === 'sea' ? 4 : 5, isSea = rd.k === 'sea';
+    const R = world.roads[n], isSea = rd.k === 'sea', ix = []; for (let q = 0; q < R.src.length; q++) while (ix.length <= R.src[q] + 1e-6) ix.push(q);   // where each laid point falls on the drawn line
     for (let k = 1; k < rd.pts.length; k++) {
-      const a = node(rd.pts[k - 1]), b = node(rd.pts[k]), i = (k - 1) * sub, j = k * sub, mi = R.d[j] - R.d[i];
+      const a = node(rd.pts[k - 1]), b = node(rd.pts[k]), i = ix[k - 1], j = ix[k], mi = R.d[j] - R.d[i];
       const e = { R, i, j, mi, k: isSea ? 'sea' : 'road' };
       let dFwd = mi / PACE.sea, dRev = dFwd;
       if (!isSea) {

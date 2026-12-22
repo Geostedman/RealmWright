@@ -284,6 +284,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
     g.globalAlpha = 1;
   }
 
+  const roads = s > 14 ? world.roads : world.roads.map(R => R.plain || R);   // switchbacks only show up close
   const seg = (R, pad, fn) => {                  // visit runs of a polyline that touch this tile
     const m = pad / s; if (R.box[0] > ox + span + m || R.box[2] < ox - m || R.box[1] > oy + span + m || R.box[3] < oy - m) return; let st = -1;
     for (let k = 1; k <= R.x.length; k++) {
@@ -331,7 +332,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
   const block = (x0, y0, x1, y1, r) => { for (let j = Math.max(-5, Math.floor((Math.min(y0, y1) - r) / BK)); j <= Math.min(13, Math.floor((Math.max(y0, y1) + r) / BK)); j++) for (let i = Math.max(-5, Math.floor((Math.min(x0, x1) - r) / BK)); i <= Math.min(13, Math.floor((Math.max(x0, x1) + r) / BK)); i++) { const k = j * 64 + i, l = blocks.get(k); l ? l.push([x0, y0, x1, y1, r]) : blocks.set(k, [[x0, y0, x1, y1, r]]); } };
   const roadW = k => s > 14 ? Math.max(k === 'road' ? 4.6 : 3.2, (k === 'road' ? .024 : .015) * s) : 4;
   if (s > 2) {
-    for (const R of world.roads) if (R.k !== 'sea') seg(R, 200 + (s > 14 ? s * 2 : 0), (a, b) => {
+    for (const R of roads) if (R.k !== 'sea') seg(R, 200 + (s > 14 ? s * 2 : 0), (a, b) => {
       a = Math.max(0, a - 2); b = Math.min(R.x.length - 1, b + 2); const w = roadW(R.k) / 2, n = s > 14 ? 6 : 1; let px = X(R.x[a]), py = Y(R.y[a]);
       for (let k = a + 1; k <= b; k++) {           // follow the same rounded curve that is drawn
         const sx = px, sy = py, cx = X(R.x[k]), cy = Y(R.y[k]), ex = k < b ? (cx + X(R.x[k + 1])) / 2 : cx, ey = k < b ? (cy + Y(R.y[k + 1])) / 2 : cy;
@@ -394,7 +395,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
 
   function drawRoads(seaOnly) {
     if (s < .34) return;
-    for (const pass of s > 14 ? [0, 1] : [0]) for (const R of world.roads) {
+    for (const pass of s > 14 ? [0, 1] : [0]) for (const R of roads) {
       const sea = R.k === 'sea'; if ((seaOnly && !sea) || (R.k === 'trail' && s < .75)) continue; if (sea && pass) continue;
       seg(R, 30 + (s > 14 ? s * 2 : 0), (a0, b0) => {
         a0 = Math.max(0, a0 - 2); b0 = Math.min(R.x.length - 1, b0 + 2);   // start well outside, so the curve is the same in every tile
