@@ -267,7 +267,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   if (anyL) {
     const W = smoothField(n, M, Q / s, .045, (i, j) => .5 - woodAt(T, ox + i * Q / s, oy + j * Q / s)), any = W.some(v => v < 0);
     if (any) { const p = new Path2D(); iso(W, 0, p, null); g.fillStyle = INK.woods; g.globalAlpha = wash ? .6 : 1; g.fill(p); g.globalAlpha = wash ? .5 : .4; g.strokeStyle = INK.ink; g.lineWidth = s < 2 ? .7 : 1.1; if (s > 1.2) g.stroke(linesOf(W, 0)); g.globalAlpha = 1; }
-    if (s > 60) for (const q of world.towns) { const m = TOWN_KINDS[q.kind].r * 1.4; if (q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const o = getCity(world, q).outline; if (!o) continue; g.beginPath(); o.forEach((p, i) => i ? g.lineTo(X(q.x + p[0]), Y(q.y + p[1])) : g.moveTo(X(q.x + p[0]), Y(q.y + p[1]))); g.closePath(); g.fillStyle = INK.street || INK.paper; g.fill(); }
+    if (s > 60) for (const q of world.towns) { const m = TOWN_KINDS[q.kind].r * 1.4; if (q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const A = getCity(world, q); for (const o of [A.outline, A.port && A.port.ground]) { if (!o) continue; g.beginPath(); o.forEach((p, i) => i ? g.lineTo(X(q.x + p[0]), Y(q.y + p[1])) : g.moveTo(X(q.x + p[0]), Y(q.y + p[1]))); g.closePath(); g.fillStyle = INK.street || INK.paper; g.fill(); } }
     if (wash && wash.snow) spread(wash.snow);
   }
 
@@ -357,7 +357,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
       const open = T.water[cellAt(x, y)] === 1, k = open && h < .035 && s < 60 ? 'ship' : open && h < .055 && s < 12 ? 'serpent' : open && h < .065 && s < 12 ? 'whirl' : 'wave'; g.globalAlpha = k === 'wave' ? .45 : .9; stamp(g, glyph(k, i & 3, k === 'wave' ? 15 : 30, dpr), X(x), Y(y)); g.globalAlpha = 1;
     }
   }
-  if (!anyL) { drawRoads(true); if (!mode3d) { drawBridgesFlat(g, world, s, ox, oy, span); drawSitesFlat(g, world, s, ox, oy, span); } return c; }
+  if (!anyL) { drawRoads(true); if (s > 60) for (const q of world.towns) if (q.port && q.x > ox - 3 && q.y > oy - 3 && q.x < ox + span + 3 && q.y < oy + span + 3) drawCity(g, world, q, X(q.x), Y(q.y), s, dpr, mode3d); if (!mode3d) { drawBridgesFlat(g, world, s, ox, oy, span); drawSitesFlat(g, world, s, ox, oy, span); } return c; }
   riverPass(true);
   // past the shore it is all sea: the same water as around it, over the ripples and the coast line
   if (seaShape && rivers.some(R => R.box[0] < ox + span + 1 && R.box[2] > ox - 1 && R.box[1] < oy + span + 1 && R.box[3] > oy - 1)) {
@@ -369,8 +369,8 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   const list = [], fights = world.fights.size > 0, theme = world.doc.params.theme, old = world.doc.params.age > 62, tseed = T.seed ^ (z * 7919);
   const towns = world.towns.filter(q => { const m = TOWN_KINDS[q.kind].r * 1.4 + 40 / s; return q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m; });
   const sites = s > SOLID_SITE ? world.doc.pois.filter(q => hasSite(q) && q.x > ox - 1 && q.y > oy - 1 && q.x < ox + span + 1 && q.y < oy + span + 1) : [];
-  const yards = s > SOLID_SITE ? towns.filter(q => q.port).map(q => { const Y = getCity(world, q).yard; return Y && [q.x + Y.x - Y.u[0] * .02, q.y + Y.y - Y.u[1] * .02]; }).filter(Boolean) : [];
-  const built = (x, y) => yards.some(q => dist(x, y, q[0], q[1]) < .1) || towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s)) || sites.some(q => dist(x, y, q.x, q.y) < SITE_R * 1.25);
+  const yards = s > SOLID_SITE ? towns.filter(q => q.port).map(q => { const Y = getCity(world, q).yard; return Y && [q.x + Y.x - Y.u[0] * .02, q.y + Y.y - Y.u[1] * .02, .1]; }).concat(towns.filter(q => q.port).map(q => { const Y = getCity(world, q).port; return Y && [q.x + Y.x - Y.u[0] * .05, q.y + Y.y - Y.u[1] * .05, Y.w + .06]; })).filter(Boolean) : [];
+  const built = (x, y) => yards.some(q => dist(x, y, q[0], q[1]) < q[2]) || towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s)) || sites.some(q => dist(x, y, q.x, q.y) < SITE_R * 1.25);
   // Roads, cottages and fields that plants and hills must keep clear of, sorted into 48px squares
   const BK = 48, blocks = new Map(), fields = [];
   const block = (x0, y0, x1, y1, r) => { for (let j = Math.max(-5, Math.floor((Math.min(y0, y1) - r) / BK)); j <= Math.min(13, Math.floor((Math.max(y0, y1) + r) / BK)); j++) for (let i = Math.max(-5, Math.floor((Math.min(x0, x1) - r) / BK)); i <= Math.min(13, Math.floor((Math.max(x0, x1) + r) / BK)); i++) { const k = j * 64 + i, l = blocks.get(k); l ? l.push([x0, y0, x1, y1, r]) : blocks.set(k, [[x0, y0, x1, y1, r]]); } };
@@ -484,6 +484,8 @@ function drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   g.strokeStyle = INK.ink;
   if (s <= SOLID_TOWN) for (const b of C.bridges) { const w = Math.max(3, (b[4] || .024) * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
   g.strokeStyle = INK.ink; g.lineCap = 'round';
+  // the trading port: paved ground behind the quay, and from afar the long docks as well
+  if (C.port) { const Y = C.port, P = (a, c) => [Y.x + Y.u[0] * a - Y.u[1] * c, Y.y + Y.u[1] * a + Y.u[0] * c], box = (a0, a1, c0, c1) => { poly([P(a0, c0), P(a1, c0), P(a1, c1), P(a0, c1)]); g.fillStyle = INK.paper; g.fill(); g.stroke(); }; if (s <= SOLID_TOWN) { g.lineWidth = .8; box(-.03, .026, -Y.w, Y.w); for (const c of Y.docks) box(.026, .15, c - .009, c + .009); box(.026, .125, Y.fish - .005, Y.fish + .005); } }
   // piers and moored ships
   if (s > 60 && s <= SOLID_TOWN) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
     if (p.ship && s > 160) { const a = Math.atan2(p.y2 - p.y, p.x2 - p.x), l = .026 * s; g.save(); g.translate(cx + lerp(p.x, p.x2, .62) * s - Math.sin(a) * .017 * s * p.ship, cy + lerp(p.y, p.y2, .62) * s + Math.cos(a) * .017 * s * p.ship); g.rotate(a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(-l, -l * .3); g.quadraticCurveTo(l * .3, -l * .42, l, 0); g.quadraticCurveTo(l * .3, l * .42, -l, l * .3); g.closePath(); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.beginPath(); g.moveTo(-l * .1, -l * .3); g.lineTo(-l * .1, l * .3); g.moveTo(l * .4, -l * .2); g.lineTo(l * .4, l * .2); g.stroke(); g.restore(); } }

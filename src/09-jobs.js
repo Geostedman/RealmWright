@@ -53,7 +53,7 @@ function boardOf(p, gid) {
   for (let k = 0; k < 3 && near.length; k++) { let i = near.findIndex(o => !kinds.has(o.q.kind)); if (i < 0) i = 0; const { q, d } = near.splice(i, 1)[0]; kinds.add(q.kind); add(isRoad(q.kind) ? r.pick(JOB_ROAD) : lines[k % lines.length], q.id, null, { p: q.name }, d); }
   const other = world.towns.filter(q => q !== p && !q.secret && !q.ruined && hallOf(q, gid)).map(q => ({ q, d: dist(q.x, q.y, p.x, p.y) })).sort((a, b) => a.d - b.d).slice(0, 4);
   if (other.length) { const o = r.pick(other); add(r.pick(set.trip), o.q.id, null, { t: o.q.name }, o.d); }
-  const C = getCity(world, p), spots = [...C.marks.filter(k => k.kind !== 'guild'), ...C.shops.filter(s => !s.guild && !s.harbor && !s.yard)]; if (spots.length) { const b = r.pick(spots); add(r.pick(set.town), p.id, b.id, { b: b.name }, 0); }
+  const C = getCity(world, p), spots = [...C.marks.filter(k => k.kind !== 'guild'), ...C.shops.filter(s => !s.guild && !s.harbor && !s.yard && !s.quay)]; if (spots.length) { const b = r.pick(spots); add(r.pick(set.town), p.id, b.id, { b: b.name }, 0); }
   // and one or two about something new. These have their own random numbers, so the jobs above stay as they were
   const r2 = makeRng(p.seed + hashStr(gid + ':new:' + round)); for (const [n, key] of r2.some(L(NEW_FOR[g.kind] || NEW_FOR.other), p.kind === 'capital' || p.kind === 'city' ? 2 : 1).entries()) {
     const [kind, line, found] = JOB_NEW[key], who = person(theme, r2, p), [title, say] = line.replace(/\{n\}/g, who.name).replace(/\{h\}/g, p.name).split(/: (.*)/s);

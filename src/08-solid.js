@@ -141,7 +141,7 @@ function citySolids(C, poi, theme, T) {
     for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1; for (const d of [-.015, .015]) tower([q[0] - q[1] / l * d, q[1] + q[0] / l * d], .009, .038, false); }
   }
   for (const b of C.bridges) bridgeSolids(add, b, poi);
-  townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add);
+  townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add); portSolids(C, poi, theme, add);
   return out;
 }
 // a bridge: in towns a humped stone one on arches, with pointed piers to part the water, low walls and lamps. Villages make do with timber
@@ -355,6 +355,6 @@ function drawSolidsGL(t3, v) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
     pass(0, 3 + .03 * v.s); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
   }
-  gl.uniform4f(P.tone, ...tone, 1); gl.uniform4f(P.shade, 0, 0, 0, 0); pass(3, 1); pass(0, 5); pass(1, 6.5); if (v.s >= 500) pass(2, 6);
+  gl.uniform4f(P.tone, ...tone, 1); gl.uniform4f(P.shade, 0, 0, 0, 0); pass(3, -3); pass(0, 5); pass(1, 6.5); if (v.s >= 500) pass(2, 6);
   gl.disableVertexAttribArray(P.nrm);
 }

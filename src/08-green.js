@@ -14,6 +14,11 @@ function treeSolid(S, x, y, k, kind, h, few) {    // k: height in miles. h: a nu
   const ring = (r, z) => [ngon(x, y, k * r, few ? 6 : 8, a).map((q, i) => { const w = 1 + .1 * Math.cos(i * 2.36 + h * 9); return [x + (q[0] - x) * w, y + (q[1] - y) * w]; }), k * z], tiers = few ? [ring(.24, .26), ring(.42, .56), ring(.2, .98)] : [ring(.2, .26), ring(.4, .46), ring(.36, .74), ring(.17, .98)], last = tiers.length - 2;
   for (let i = 0; i <= last; i++) solidRise(S, tiers[i][0], tiers[i][1], tiers[i + 1][0], tiers[i + 1][1], leaf, i === last ? leaf : null); soften();
 }
+// a market stall under striped cloth, turned by a
+function stallSolid(add, px, py, a, k) {
+  const Q = add(px, py, .012), at = (u, v) => [px + u * Math.cos(a) - v * Math.sin(a), py + u * Math.sin(a) + v * Math.cos(a)]; solidBlock(Q, slab(px, py, .0065, .0095, a), 0, .0032, 'wood'); for (const u of [-.004, .004]) for (const v of [-.0055, .0055]) { const c = at(u, v); solidBlock(Q, slab(c[0], c[1], .0007, .0007, a), .0032, .0072, 'wood', null); }
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const v0 = -.0065 + i * .00325, e = (u, v, z) => [...at(u, v), z]; solidFace(Q, [e(0, v0, .0102), e(0, v0 + .00325, .0102), e(s * .0052, v0 + .00325, .007), e(s * .0052, v0, .007)], (i + k) % 2 ? 'white' : k % 3 ? 'red' : 'cloth'); }
+}
 const townTree = theme => theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : theme === 'pirate' || theme === 'desert' ? 'palm' : 'leafy';
 function townGreens(C, poi, theme, T, add) {
   const cell = cellAt(poi.x, poi.y);
@@ -44,8 +49,7 @@ function townGreens(C, poi, theme, T, add) {
     // market stalls under striped cloth
     if (!ruined && C.plaza) tiny(() => { for (let k = 0; k < 9; k++) {
       const a = k * .7 + 1, d = .036 + hash01(poi.seed, k, 1) * .012, px = x + Math.cos(a) * d, py = y + Math.sin(a) * d; if (!inPoly(C.plaza, px, py) || !C.dry(px, py) || C.bridges.some(b => segDist(px, py, b[0], b[1], b[2], b[3]) < .024) || C.buildings.some(b => dist(b.m[0], b.m[1], px, py) < .05 && (inPoly(b.p, px, py) || b.p.some((v, i) => { const w = b.p[(i + 1) % b.p.length]; return segDist(px, py, v[0], v[1], w[0], w[1]) < .008; })))) continue;
-      const Q = add(px, py, .012), at = (u, v) => [px + u * Math.cos(a) - v * Math.sin(a), py + u * Math.sin(a) + v * Math.cos(a)]; solidBlock(Q, slab(px, py, .0065, .0095, a), 0, .0032, 'wood'); for (const u of [-.004, .004]) for (const v of [-.0055, .0055]) { const c = at(u, v); solidBlock(Q, slab(c[0], c[1], .0007, .0007, a), .0032, .0072, 'wood', null); }
-      for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const v0 = -.0065 + i * .00325, e = (u, v, z) => [...at(u, v), z]; solidFace(Q, [e(0, v0, .0102), e(0, v0 + .00325, .0102), e(s * .0052, v0 + .00325, .007), e(s * .0052, v0, .007)], (i + k) % 2 ? 'white' : k % 3 ? 'red' : 'cloth'); }
+      stallSolid(add, px, py, a, k);
     } });
   }
 }
@@ -54,7 +58,7 @@ function townGreens(C, poi, theme, T, add) {
 const TREE3D = new Set(['leafy', 'conifer', 'palm', 'dead', 'cactus', 'leafgold', 'leafred', 'bloom', 'snowpine']);
 let grovesOn = true;                             // off where there is no graphics card to draw them tilted
 // q: [y, kind, number, size on screen, x, .., hash], all inside or just around the tile whose corner is ox, oy
-function groveSolids(list, ox, oy, s) { return list.map(q => { const S = solidOf(q[4] - ox, q[0] - oy), k = q[3] * 1.12 / s; S.r = k; treeSolid(S, S.x, S.y, k, q[1], (q[6] & 255) / 255, q[3] < 20); S.rim = 1.4 / s; return S; }); }
+function groveSolids(list, ox, oy, s) { return list.map(q => { const S = solidOf(q[4] - ox, q[0] - oy), k = q[3] * 1.12 / s; S.r = k; treeSolid(S, S.x, S.y, k, q[1], (q[6] & 255) / 255, q[3] < 20); S.rim = 1 / s; return S; }); }
 const groves = new Map();
 function keepGrove(id, list, ox, oy, s) {        // the same trees give the same grove back, so turning the view costs nothing
   const inside = list.filter(q => q[4] >= ox && q[0] >= oy && q[4] < ox + TILE / s && q[0] < oy + TILE / s); if (!inside.length) return null; const sig = SEASON + inside.map(q => q[1] + q[4].toFixed(3) + q[0].toFixed(3) + q[3].toFixed(1)).sort().join();
