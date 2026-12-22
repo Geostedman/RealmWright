@@ -819,6 +819,13 @@ function shoreAt(T, x, y, minWave) {
   while (w > minWave) { v += a * T.detail(x / w + w * 7.3, y / w); w *= .5; a *= .52; }
   return v;
 }
+// The same, for drawing the coast on a grid with points h miles apart: stops adding waves once they cannot bring the shore any nearer
+function shoreNear(T, x, y, minWave, h, v) {      // v: the smooth shore here, before any waves
+  if (v > .03 || v < -.03) return v;
+  let w = 11, a = .016; const near = .05 * h;
+  while (w > minWave) { if (Math.abs(v) > a * 3.2 + near) return v; v += a * T.detail(x / w + w * 7.3, y / w); w *= .5; a *= .52; }
+  return v;
+}
 const cellAt = (x, y) => clamp(Math.floor(y / CELL), 0, GH - 1) * GW + clamp(Math.floor(x / CELL), 0, GW - 1);
 
 // ---------- themes: every word that gives a world its mood ----------
@@ -4000,7 +4007,22 @@ function showSeason(k) {
 // The flat map draws them leaning straight up the page; the 3D view draws the same faces in perspective.
 
 const mixCol = (a, b, t) => { const p = rgbOf(a), q = rgbOf(b); return '#' + p.map((c, i) => Math.round(lerp(c, q[i], t)).toString(16).padStart(2, '0')).join(''); };
-const SOLID_LIGHT = [-.52, .38, .76];            // from the south-west and above, so the walls you see are lit unevenly
+// The sun over the models: which way shadows fall (radians, east is 0 and north is -1.57) and how long, in heights, by the hour.
+// It swings a little ahead of the real one, so that at noon there is still a shadow to see
+const SUN_PATH = [[5, -3.1, 3], [7, -2.75, 1.9], [9, -2, 1.1], [10.5, -1.3, .85], [12, -.45, .75], [15, -.2, 1.05], [17, -.05, 1.8], [19.5, .05, 3]];
+const suns = new Map();
+function sunAt(h) {
+  h = Math.round((h == null ? 12 : h) * 4) / 4; let S = suns.get(h); if (S) return S;
+  const t = clamp(h, 5, 19.5); let i = 1; while (i < SUN_PATH.length - 1 && SUN_PATH[i][0] < t) i++; const a = SUN_PATH[i - 1], b = SUN_PATH[i], u = (t - a[0]) / (b[0] - a[0]), day = smooth(5.2, 6.4, h) * (1 - smooth(18.4, 19.8, h)), moon = Math.max(1 - smooth(4.2, 5.2, h), smooth(19.8, 20.8, h));
+  const ang = day > 0 ? lerp(a[1], b[1], u) : -.8, len = day > 0 ? lerp(a[2], b[2], u) : .8, dx = Math.cos(ang) * len, dy = Math.sin(ang) * len, l = Math.hypot(dx, dy, 1), L = [-dx / l, -dy / l, 1 / l].map((c, k) => lerp([-.52, .24, .82][k], c, day)), n = Math.hypot(...L);
+  S = { dx, dy, dark: Math.max(day, moon * .5), light: L.map(c => c / n) }; S.id = [dx, dy, S.dark, ...S.light].map(c => c.toFixed(2)).join();
+  // hills keep the mapmaker's light from the north-west, except early in the day, when it comes from the north-east
+  const e = lerp(.62, -.62, h < 6 ? 1 - smooth(4, 6, h) : smooth(7, 11.5, h)); S.hills = [e, -Math.sqrt(.698 - e * e), .55];
+  suns.set(h, S); return S;
+}
+let SUN = sunAt(12);                             // the light the flat map is being drawn in
+const litBy = (n, L) => clamp(.58 + .42 * (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]), .3, 1);
+const shadowInk = () => (INK.dark ? .3 : INK.ground ? .27 : .15);
 const SOLID_LEAN = .62;                          // how far up the page a mile of height goes on the flat map
 const SOLID_TOWN = 150, SOLID_SITE = 60;         // tile scale at which models take over from flat shapes
 
@@ -4011,7 +4033,7 @@ function solidFace(S, pts, c, n, win) {
     n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (n[2] < 0) n = n.map(q => -q);
   }
   const l = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(q => q / l);
-  S.faces.push({ p: pts, c, n, k: clamp(.58 + .42 * (n[0] * SOLID_LIGHT[0] + n[1] * SOLID_LIGHT[1] + n[2] * SOLID_LIGHT[2]), .3, 1), win });
+  S.faces.push({ p: pts, c, n, win });
   for (const q of pts) S.h = Math.max(S.h, q[2]);
 }
 const wound = p => polyArea(p) < 0 ? p.slice().reverse() : p;
@@ -4047,9 +4069,10 @@ const solidArch = (S, x, w, y, z0, h, c) => { const p = [[x - w / 2, y, z0], [x 
 
 // colours are names until drawn, so one model suits every palette
 let solidInk = null, solidCols = new Map();
-function solidColor(c, k, poi) {
+const unlit = c => c === 'dark' || c === 'glow' || c === 'rift';
+function solidColor(c, k, poi) {              // without k: the color before light and shade
   if (solidInk !== INK) { solidInk = INK; solidCols.clear(); }
-  const key = c + '|' + k.toFixed(2) + '|' + (c[0] === 'R' && poi && poi.folk || ''); let v = solidCols.get(key); if (v) return v;
+  if (k != null) k = Math.round(k * 50) / 50; const key = c + '|' + k + '|' + (c[0] === 'R' && poi && poi.folk || ''); let v = solidCols.get(key); if (v) return v;
   const col = !!INK.ground; let b;
   if (c === 'dark') b = mixCol(INK.ink, INK.paper, INK.dark ? .15 : .08);
   else if (c === 'gone') b = mixCol(INK.ink, INK.paper, INK.dark ? .25 : .62);
@@ -4058,7 +4081,7 @@ function solidColor(c, k, poi) {
   else if (!col) b = c === 'red' || c[0] === 'R' ? mixCol(INK.paper, INK.ink, .22) : INK.paper;
   else if (c[0] === 'R') b = raceRoof(poi || {}, INK.roofs[+c.slice(1) % INK.roofs.length]);
   else b = { wall: mixCol(INK.paper, INK.street || INK.paper, .55), stone: mixCol(INK.rock[1], INK.paper, .35), rock: mixCol(INK.rock[1], INK.ink, .12), wood: INK.dark ? '#7a5a40' : '#b08358', cloth: mixCol(INK.farm[0], INK.paper, .3), red: INK.mark || INK.roofs[0], white: INK.dark ? '#d8d4c8' : INK.paper, shop: INK.shop || INK.roofs[0] }[c] || INK.paper;
-  v = c === 'dark' || c === 'glow' || c === 'rift' ? b : INK.dark && !col ? mixCol(b, INK.ink, (k - .3) * .3) : mixCol(b, INK.dark ? '#000000' : INK.ink, (1 - k) * (col ? .62 : .42));
+  v = k == null || unlit(c) ? b : INK.dark && !col ? mixCol(b, INK.ink, (k - .3) * .3) : mixCol(b, INK.dark ? '#000000' : INK.ink, (1 - k) * (col ? .62 : .42));
   solidCols.set(key, v); return v;
 }
 // at(x, y, z, S) gives the place on screen; eye is the direction to the viewer
@@ -4066,12 +4089,16 @@ function drawSolids(g, list, at, eye, s, poi) {
   if (!list.length) return; list.sort((a, b) => (a.x - b.x) * eye[0] + (a.y - b.y) * eye[1]);
   g.save(); g.lineJoin = g.lineCap = 'round'; g.setLineDash([]);
   const path = (p, S) => { g.beginPath(); for (let i = 0; i < p.length; i++) { const q = at(p[i][0], p[i][1], p[i][2] || 0, S); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } g.closePath(); };
-  g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = INK.ground ? .16 : .1;
-  for (const S of list) if (S.base) { const h = Math.min(S.h, .09) * .5; path(S.base.map(q => [q[0] + h, q[1] - h * .25]), S); g.fill(); }
-  g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
+  // shadows: every face the sun can see, pressed flat on the ground away from it. All in one path, so none is darker where two meet
+  const L = SUN.light; g.beginPath();
+  if (SUN.dark > .02) for (const S of list) for (const f of S.faces) {
+    if (f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2] <= .001) continue; const p = f.p.map(q => at(q[0] + q[2] * SUN.dx, q[1] + q[2] * SUN.dy, 0, S)); let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; }
+    if (a < 0) p.reverse(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath();
+  }
+  g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = shadowInk() * SUN.dark; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
   for (const S of list) for (const f of S.faces) {
     if (f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] <= .001) continue;
-    path(f.p, S); if (f.ink !== INK || f.folk !== (poi && poi.folk)) { f.ink = INK; f.folk = poi && poi.folk; f.col = solidColor(f.c, f.k, poi); } g.fillStyle = f.col; g.fill(); g.lineWidth = lw; g.stroke();
+    path(f.p, S); if (f.ink !== INK || f.sun !== SUN || f.folk !== (poi && poi.folk)) { f.ink = INK; f.sun = SUN; f.folk = poi && poi.folk; f.col = solidColor(f.c, litBy(f.n, L), poi); } g.fillStyle = f.col; g.fill(); g.lineWidth = lw; g.stroke();
     if (f.win && s > 700 && f.n[1] > .25) {       // windows, and a door in the longest wall
       const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l;
       for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), e = (u, v) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), z0 + h * v]; path([e(t - w, door ? 0 : .4), e(t + w, door ? 0 : .4), e(t + w, door ? .62 : .75), e(t - w, door ? .62 : .75)], S); g.fillStyle = door ? solidColor('wood', .5) : INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink; g.fill(); }
@@ -4096,7 +4123,7 @@ function citySolids(C, poi, theme) {
   const H = k => (MARK_H[k] || .026) * (ruined ? .55 : 1);
   for (const k of C.marks) if (!k.own) {
     const S = add(k.m[0], k.m[1], .16), h = H(k.kind), i = Math.floor(hue(k.m) * 64); solidBlock(S, k.p, 0, h, k.kind === 'barracks' || k.kind === 'prison' || k.kind === 'arena' ? 'stone' : 'wall', 'stone', !ruined); if (ruined) continue;
-    if (k.court) { solidFace(S, k.court.map(q => [q[0], q[1], h]), 'cloth', [0, 0, 1]); continue; }
+    if (k.court) { solidFace(S, k.court.map(q => [q[0], q[1], h + .0008]), 'cloth', [0, 0, 1]); continue; }
     if (k.kind === 'academy') { let r = Math.sqrt(Math.abs(polyArea(k.p))) * .36; solidBlock(S, ngon(k.m[0], k.m[1], r, 12), h, h + .008, 'wall'); for (let j = 0; j < 4; j++) { const a = j / 4 * 1.571, b = (j + 1) / 4 * 1.571; solidRise(S, ngon(k.m[0], k.m[1], r * Math.cos(a), 12), h + .008 + r * .8 * Math.sin(a), ngon(k.m[0], k.m[1], Math.max(.0005, r * Math.cos(b)), 12), h + .008 + r * .8 * Math.sin(b), 'R' + i, null); } }
     else if (k.kind === 'chapel') { solidRoof(S, k.p, h, h + .012, 'R' + i, 'wall'); const p = slab(k.m[0], k.m[1], .008, .008); solidBlock(S, p, h, h + .022, 'wall'); solidSpire(S, p, h + .022, h + .042, 'R' + i); }
     else if (k.kind !== 'prison') { k.p.length === 4 ? solidRoof(S, k.p, h, h + .014, 'R' + i, 'wall', .25) : solidRise(S, k.p, h, shrink(k.p, .55, k.m), h + .012, 'R' + i, 'R' + i); if (k.kind === 'civic') { const p = slab(k.m[0], k.m[1], .013, .013); solidBlock(S, p, h, h + .034, 'wall'); solidSpire(S, p, h + .034, h + .052, 'R' + i); } }
@@ -4169,7 +4196,7 @@ function siteSolids(q, theme) {
 
 // ----- the flat map -----
 function drawSolidsFlat(g, list, cx, cy, s, poi) {
-  const vis = list.filter(S => { const x = cx + S.x * s, y = cy + S.y * s, m = (S.r || .1) * s, up = (S.h * SOLID_LEAN) * s; return x > -m && x < TILE + m && y > -m && y - up < TILE + m; });
+  const vis = list.filter(S => { const x = cx + S.x * s, y = cy + S.y * s, m = ((S.r || .1) + S.h * Math.hypot(SUN.dx, SUN.dy)) * s, up = (S.h * SOLID_LEAN) * s; return x > -m && x < TILE + m && y > -m && y - up < TILE + m; });
   drawSolids(g, vis, (x, y, z) => [cx + x * s, cy + (y - z * SOLID_LEAN) * s], [0, .53, .85], s, poi);
 }
 function drawSitesFlat(g, world, s, ox, oy, span) {
@@ -4189,7 +4216,7 @@ function tiltedPlaces(v) {
 }
 // without a graphics card: the slower way, on the page
 function drawSolidsTilted(v) {
-  const s = v.s, T = v.world.T, rad = v.tilt * Math.PI / 180, es = v.elevScale(), put = tiltedAt(v); v.g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  SUN = sunAt(v.time); const s = v.s, T = v.world.T, rad = v.tilt * Math.PI / 180, es = v.elevScale(), put = tiltedAt(v); v.g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   for (const [q, f] of tiltedPlaces(v)) {
     const lift = new Map(), show = f().filter(S => { const e = elevAt(T, q.x + S.x, q.y + S.y) * es, p = put(q.x + S.x, q.y + S.y, e), m = ((S.r || .1) * 1.6 + S.h) * s; lift.set(S, e); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m; });
     drawSolids(v.g, show, (x, y, z, S) => put(q.x + x, q.y + y, lift.get(S) + z * s), [0, Math.sin(rad), Math.cos(rad)], s, q);
@@ -4209,47 +4236,56 @@ function cutPoly(p) {                            // corners in threes; copes wit
 }
 function solidProgram(t3) {
   if (t3.sol !== undefined) return t3.sol; const gl = t3.gl; t3.sol = null;
-  const vs = `attribute vec4 a_pos; attribute vec4 a_col; uniform vec4 u_view; uniform vec4 u_tilt; uniform vec3 u_off; uniform vec2 u_turn; varying vec4 v_col;
-    void main() { float F = u_view.z; vec2 w = a_pos.xy * u_off.z + u_off.xy, p = vec2(w.x * u_turn.x - w.y * u_turn.y, w.x * u_turn.y + w.y * u_turn.x); float z = a_pos.w * u_view.w + a_pos.z * u_off.z;
+  const vs = `attribute vec4 a_pos; attribute vec4 a_col; attribute vec4 a_nrm; uniform vec3 u_sun; uniform vec4 u_tone; uniform vec2 u_much; uniform vec4 u_shade; uniform vec4 u_view; uniform vec4 u_tilt; uniform vec3 u_off; uniform vec2 u_turn; varying vec4 v_col;
+    void main() { float F = u_view.z; vec4 a = a_pos; if (u_shade.w > 0.0) { a.xy += u_shade.xy * a.z; a.z = 0.0; } vec2 w = a.xy * u_off.z + u_off.xy, p = vec2(w.x * u_turn.x - w.y * u_turn.y, w.x * u_turn.y + w.y * u_turn.x); float z = a.w * u_view.w + a.z * u_off.z;
       float depth = max(F * 0.14, F - p.y * u_tilt.x - z * u_tilt.y), yc = p.y * u_tilt.y - z * u_tilt.x, n = F * 0.12, f = F * 8.0, zd = depth - u_tilt.z;
-      float zn = ((f + n) / (f - n)) + (-2.0 * f * n) / (f - n) / zd; gl_Position = vec4(p.x * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), zn * depth, depth); v_col = a_col; }`;
+      float zn = ((f + n) / (f - n)) + (-2.0 * f * n) / (f - n) / zd; gl_Position = vec4(p.x * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), zn * depth, depth); 
+      float k = clamp(0.58 + 0.42 * dot(a_nrm.xyz, u_sun), 0.3, 1.0); v_col = vec4(mix(a_col.rgb, u_tone.rgb, a_nrm.w > 0.5 ? clamp(u_much.x + u_much.y * k, 0.0, 1.0) : 0.0), 1.0); if (u_shade.w > 0.0) v_col = vec4(u_tone.rgb, u_shade.z); }`;
   const fs = 'precision mediump float; varying vec4 v_col; void main() { gl_FragColor = v_col; }';
   const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null; };
   const a = make(gl.VERTEX_SHADER, vs), b = make(gl.FRAGMENT_SHADER, fs); if (!a || !b) return null;
   const p = gl.createProgram(); gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
-  return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), kept: new Map() };
+  return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), nrm: gl.getAttribLocation(p, 'a_nrm'), sun: gl.getUniformLocation(p, 'u_sun'), tone: gl.getUniformLocation(p, 'u_tone'), much: gl.getUniformLocation(p, 'u_much'), shade: gl.getUniformLocation(p, 'u_shade'), kept: new Map() };
 }
-// one town's or place's models as corner lists: shadows, faces, ink lines, then windows
+// one town's or place's models as corner lists: faces, ink lines, then windows. Each corner is place and ground height, color, and the way its face looks
 function solidBuffers(t3, list, q, T) {
   const gl = t3.gl, P = t3.sol, key = q.id; let B = P.kept.get(key);
   if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); return B; }
   if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
   if (P.kept.size > 40) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
-  const shade = [], face = [], line = [], win = [], rgb = c => rgbOf(c).map(v => v / 255), ink = [...rgb(INK.ink), 1], dim = [...(INK.dark ? [0, 0, 0] : rgb(INK.ink)), INK.ground ? .16 : .1], cols = new Map(), rgbc = c => { let v = cols.get(c); if (!v) cols.set(c, v = [...rgb(c), 1]); return v; };
+  const face = [], line = [], win = [], none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
   for (const S of list) {
-    const e = elevAt(T, q.x + S.x, q.y + S.y), put = (A, p, c) => A.push(p[0], p[1], p[2], e, c[0], c[1], c[2], c[3]);
-    if (S.base) { const h = Math.min(S.h, .09) * .5; for (const t of cutPoly(S.base.map(v => [v[0] + h, v[1] - h * .25, 0]))) for (const v of t) put(shade, v, dim); }
+    const e = elevAt(T, q.x + S.x, q.y + S.y), put = (A, p, c, n) => A.push(p[0], p[1], p[2], e, c, n);
     for (const f of S.faces) {
-      const c = rgbc(solidColor(f.c, f.k, q)); for (const t of cutPoly(f.p)) for (const v of t) put(face, v, c);
-      for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], ink); put(line, f.p[(i + 1) % f.p.length], ink); }
-      if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l, o = .00012, dark = rgbc(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbc(solidColor('wood', .5));
-        for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark); } }
+      const c = base(f.c), nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
+      for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], ink, none); put(line, f.p[(i + 1) % f.p.length], ink, none); }
+      if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l, o = .00012;
+        for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
     }
   }
-  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, parts: [shade, face, line, win].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(A), gl.STATIC_DRAW); return { b, n: A.length / 8 }; }) };
+  const pack = A => { const n = A.length / 6, raw = new ArrayBuffer(n * 24), F = new Float32Array(raw), U = new Uint8Array(raw), I = new Int8Array(raw); for (let i = 0; i < n; i++) { const o = i * 6, k = i * 24, c = A[o + 4], m = A[o + 5]; for (let j = 0; j < 4; j++) { F[o + j] = A[o + j]; I[k + 20 + j] = m[j]; } U[k + 16] = c[0]; U[k + 17] = c[1]; U[k + 18] = c[2]; U[k + 19] = 255; } return raw; };
+  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, parts: [face, line, win].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, pack(A), gl.STATIC_DRAW); return { b, n: A.length / 6 }; }) };
   P.kept.set(key, B); return B;
 }
 function drawSolidsGL(t3, v) {
   const P = solidProgram(t3); if (!P) return; const gl = t3.gl, show = tiltedPlaces(v); if (!show.length) return;
   const rad = v.tilt * Math.PI / 180; gl.useProgram(P.p); gl.uniform4f(P.view, v.w, v.h, v.tiltFocal(), v.elevScale()); gl.uniform2f(P.turn, Math.cos(v.turn), Math.sin(v.turn));
-  gl.enableVertexAttribArray(P.pos); gl.enableVertexAttribArray(P.col); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  const sun = sunAt(v.time), col = !!INK.ground, tone = rgbOf(INK.dark && col ? '#000000' : INK.ink).map(c => c / 255), much = INK.dark && !col ? [-.09, .3] : col ? [.62, -.62] : [.42, -.42];
+  gl.uniform3f(P.sun, ...sun.light); gl.uniform2f(P.much, ...much);
+  for (const a of [P.pos, P.col, P.nrm]) gl.enableVertexAttribArray(a);
   const sets = show.map(([q, f]) => [q, solidBuffers(t3, f(), q, v.world.T)]);
   // each layer sits a hair nearer than the last: ground, shadows, faces, then the ink on their edges
-  [3, 5, 6.5, 6].forEach((lift, i) => {
-    if (i === 3 && v.s < 500) return; gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0); if (i === 0) { gl.enable(gl.BLEND); gl.depthMask(false); }
-    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(P.col, 4, gl.FLOAT, false, 32, 16); gl.drawArrays(i === 2 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
-    if (i === 0) { gl.disable(gl.BLEND); gl.depthMask(true); }
-  });
+  const pass = (i, lift) => {
+    gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0);
+    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(P.col, 4, gl.UNSIGNED_BYTE, true, 24, 16); gl.vertexAttribPointer(P.nrm, 4, gl.BYTE, true, 24, 20); gl.drawArrays(i === 1 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
+  };
+  if (sun.dark > .02) {                          // the same faces pressed flat, away from the sun. The stencil lets each spot darken only once
+    const dim = INK.dark ? [0, 0, 0] : tone; gl.uniform4f(P.tone, ...dim, 1); gl.uniform4f(P.shade, sun.dx, sun.dy, shadowInk() * sun.dark, 1);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+    pass(0, 3 + .03 * v.s); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
+  }
+  gl.uniform4f(P.tone, ...tone, 1); gl.uniform4f(P.shade, 0, 0, 0, 0); pass(0, 5); pass(1, 6.5); if (v.s >= 500) pass(2, 6);
+  gl.disableVertexAttribArray(P.nrm);
 }
 
 // ---------- time of day: the light over the world, and the lamps people put against the dark ----------
@@ -4302,7 +4338,7 @@ const dayHtml = () => `<div id="day" role="group" aria-label="Time of day"><div 
 function rays() { return Array.from({ length: 8 }, (_, i) => { const a = i * .7854, c = Math.cos(a), s = Math.sin(a); return `<path d="M${(20 + c * 12.5).toFixed(1)} ${(20 + s * 12.5).toFixed(1)}L${(20 + c * 17).toFixed(1)} ${(20 + s * 17).toFixed(1)}"/>`; }).join(''); }
 // show an hour on the map and the slider, without saving it
 function showTime(h) {
-  h = Number.isFinite(h) ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.dirty = true; }
+  h = Number.isFinite(h) ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.timeT = performance.now(); map.dirty = true; }
   const b = $('#day'); if (!b) return; const i = $('input', b), t = `${clockText(h)}, ${partOfDay(h)}`; i.value = h; i.setAttribute('aria-valuetext', t);
   b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h);
 }
@@ -4722,6 +4758,18 @@ function plantIn(seed, step, i, j) {               // the one plant in this squa
   return null;
 }
 
+// Fill an n by n grid, M points of margin, from a function that is smooth over 'fine' miles. Close up, that is many points apart:
+// work out every 2nd, 4th or 8th and curve between them. The coarse points sit on the same places in every tile, so tiles still meet
+function smoothField(n, M, h, fine, fn) {
+  let k = 8; while (k > 1 && k * h > fine) k >>= 1; const A = new Float32Array(n * n);
+  if (k === 1) { for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) A[j * n + i] = fn(i - M, j - M); return A; }
+  const lo = Math.floor(-M / k) - 1, m = Math.floor((n - 1 - M) / k) + 3 - lo, C = new Float32Array(m * m), R = new Float32Array(m * n), W = [];
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) C[j * m + i] = fn((i + lo) * k, (j + lo) * k);
+  for (let q = 0; q < k; q++) { const t = q / k, u = t * t, v = u * t; W.push([(-v + 2 * u - t) / 2, (3 * v - 5 * u + 2) / 2, (-3 * v + 4 * u + t) / 2, (v - u) / 2]); }
+  for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const c = Math.floor((i - M) / k), w = W[i - M - c * k], o = j * m + c - lo; R[j * n + i] = w[0] * C[o - 1] + w[1] * C[o] + w[2] * C[o + 1] + w[3] * C[o + 2]; }
+  for (let j = 0; j < n; j++) { const c = Math.floor((j - M) / k), w = W[j - M - c * k], o = (c - lo) * n; for (let i = 0; i < n; i++) A[j * n + i] = w[0] * R[o - n + i] + w[1] * R[o + i] + w[2] * R[o + n + i] + w[3] * R[o + 2 * n + i]; }
+  return A;
+}
 function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr);
   const g = c.getContext('2d'), s = S0 * 2 ** z, T = world.T, ox = tx * TILE / s, oy = ty * TILE / s, span = TILE / s;
@@ -4732,7 +4780,8 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
 
   // --- shoreline field on a 4px lattice with a margin for the ripple lines
   const Q = 4, M = 7, n = TILE / Q + 1 + M * 2, F = new Float32Array(n * n); let anyW = false, anyL = false;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const wx = ox + (i - M) * Q / s, wy = oy + (j - M) * Q / s; const out = wx < 0 || wy < 0 || wx > WW || wy > WH; const v = out ? (world.doc.params.landmass === 'inland' ? sampleGrid(T.shore, wx, wy) : -.05) : shoreAt(T, wx, wy, 5 / s); F[j * n + i] = v; if (v < 0) anyW = true; else anyL = true; }
+  const calm = smoothField(n, M, Q / s, .12, (i, j) => sampleGrid(T.shore, ox + i * Q / s, oy + j * Q / s));
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const wx = ox + (i - M) * Q / s, wy = oy + (j - M) * Q / s; const out = wx < 0 || wy < 0 || wx > WW || wy > WH; const v = out ? (world.doc.params.landmass === 'inland' ? sampleGrid(T.shore, wx, wy) : -.05) : shoreNear(T, wx, wy, 5 / s, Q / s, calm[j * n + i]); F[j * n + i] = v; if (v < 0) anyW = true; else anyL = true; }
   const iso = (A, lev, below, fn) => {          // marching squares on the visible part
     for (let j = M; j < n - M - 1; j++) for (let i = M; i < n - M - 1; i++) {
       const a = A[j * n + i] - lev, b = A[j * n + i + 1] - lev, d = A[(j + 1) * n + i] - lev, e = A[(j + 1) * n + i + 1] - lev;
@@ -4749,8 +4798,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   if (wash && anyL) spread(wash.land);
   // --- woods: a toned patch with a drawn edge, so they read as woods at any zoom
   if (anyL) {
-    const W = new Float32Array(n * n); let any = false;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = .5 - woodAt(T, ox + (i - M) * Q / s, oy + (j - M) * Q / s); W[j * n + i] = v; if (v < 0) any = true; }
+    const W = smoothField(n, M, Q / s, .045, (i, j) => .5 - woodAt(T, ox + i * Q / s, oy + j * Q / s)), any = W.some(v => v < 0);
     if (any) { const p = new Path2D(); iso(W, 0, p, null); g.fillStyle = INK.woods; g.globalAlpha = wash ? .6 : 1; g.fill(p); g.globalAlpha = wash ? .5 : .4; g.strokeStyle = INK.ink; g.lineWidth = s < 2 ? .7 : 1.1; if (s > 1.2) g.stroke(linesOf(W, 0)); g.globalAlpha = 1; }
     if (s > 60) for (const q of world.towns) { const m = TOWN_KINDS[q.kind].r * 1.4; if (q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const o = getCity(world, q).outline; if (!o) continue; g.beginPath(); o.forEach((p, i) => i ? g.lineTo(X(q.x + p[0]), Y(q.y + p[1])) : g.moveTo(X(q.x + p[0]), Y(q.y + p[1]))); g.closePath(); g.fillStyle = INK.street || INK.paper; g.fill(); }
     if (wash && wash.snow) spread(wash.snow);
@@ -4759,17 +4807,26 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   // --- whole-map topographic contour lines: take over early from symbolic mountain icons,
   // with smooth octave fade-in of intermediate intervals as you zoom deeper
   if (!mode3d && s > 5.5 && anyL) {
-    const E = new Float32Array(n * n);
+    const E = smoothField(n, M, Q / s, .09, (i, j) => elevAt(T, ox + i * Q / s, oy + j * Q / s));
     let lo = 1e9, hi = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const idx = j * n + i, v = F[idx] <= 0 ? 0 : elevAt(T, ox + (i - M) * Q / s, oy + (j - M) * Q / s);
+      const idx = j * n + i, v = F[idx] <= 0 ? 0 : Math.max(0, E[idx]);
       E[idx] = v; if (v < lo) lo = v; if (v > hi) hi = v;
     }
     g.strokeStyle = INK.ink;
     const a = smooth(5.5, 6.8, s) * .48;
     const u = clamp(Math.log2(s / 6), 0, 5), oct = Math.floor(u), sub = smooth(.15, .85, u - oct);
     const step = .05 / 2 ** oct;                 // half-step: 250ft at s=6 -> 125ft at s=12 -> 62.5ft at s=24 -> 31ft at s=48 -> 15.5ft at s=96
-    const k0 = Math.max(1, Math.floor(lo / step));
+    const k0 = Math.max(1, Math.floor(lo / step)), lines = [];
+    // one walk over the squares, sorting each piece of line to the height it belongs to
+    for (let j = M; j < n - M - 1; j++) for (let i = M; i < n - M - 1; i++) {
+      const o = j * n + i, a = E[o], b = E[o + 1], d = E[o + n], e = E[o + n + 1], top = Math.max(a, b, d, e), x = (i - M) * Q, y = (j - M) * Q;
+      for (let k = Math.max(k0, Math.floor(Math.min(a, b, d, e) / step)); k * step <= top; k++) {
+        const l = k * step, p = [[x, y, a - l], [x + Q, y, b - l], [x + Q, y + Q, e - l], [x, y + Q, d - l]], cut = [];
+        for (let q = 0; q < 4; q++) { const u = p[q], v = p[(q + 1) % 4]; if ((u[2] < 0) !== (v[2] < 0)) { const t = u[2] / (u[2] - v[2]); cut.push(u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t); } }
+        if (!cut.length) continue; const P = lines[k] || (lines[k] = new Path2D()); for (let q = 0; q + 3 < cut.length; q += 4) { P.moveTo(cut[q], cut[q + 1]); P.lineTo(cut[q + 2], cut[q + 3]); }
+      }
+    }
     for (let k = k0, l = k * step; l < hi; k++, l += step) {
       if (k & 1) {
         if (sub < .02) continue;
@@ -4779,7 +4836,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
       } else {
         g.globalAlpha = a * .58; g.lineWidth = .7;
       }
-      g.stroke(linesOf(E, l));
+      if (lines[k]) g.stroke(lines[k]);
     }
     g.globalAlpha = 1;
   }
@@ -4996,11 +5053,11 @@ class Tilt3D {
     this.gl = null;
     this.prog = null;
     this.cache = null;
-    this.meshCache = null;
+    this.mesh = null;
     this.initGL();
   }
   initGL() {
-    const gl = this.glC.getContext('webgl', { alpha: false, antialias: true, depth: true, preserveDrawingBuffer: true });
+    const gl = this.glC.getContext('webgl', { alpha: false, antialias: true, depth: true, stencil: true, preserveDrawingBuffer: true });
     if (!gl) return;
     const hasDeriv = !!gl.getExtension('OES_standard_derivatives');
     const anisoExt = gl.getExtension('EXT_texture_filter_anisotropic')
@@ -5017,6 +5074,7 @@ class Tilt3D {
       uniform vec4 u_view;
       uniform vec2 u_tilt;
       uniform vec2 u_turn;
+      uniform vec3 u_move;
       varying vec2 v_uv;
       varying vec3 v_norm;
       varying float v_elev;
@@ -5026,7 +5084,8 @@ class Tilt3D {
       void main() {
         float F = u_view.z;
         float z = a_pos.z * u_view.w;
-        vec2 q = vec2(a_pos.x * u_turn.x - a_pos.y * u_turn.y, a_pos.x * u_turn.y + a_pos.y * u_turn.x);
+        vec2 g = a_pos.xy * u_move.z + u_move.xy;
+        vec2 q = vec2(g.x * u_turn.x - g.y * u_turn.y, g.x * u_turn.y + g.y * u_turn.x);
         float depth = max(F * 0.14, F - q.y * u_tilt.x - z * u_tilt.y);
         float xc = q.x;
         float yc = q.y * u_tilt.y - z * u_tilt.x;
@@ -5048,6 +5107,7 @@ class Tilt3D {
       uniform sampler2D u_tex;
       uniform float u_tiltFrac;
       uniform vec2 u_season;
+      uniform vec3 u_sun;
       uniform float u_focal;
       uniform vec3 u_sea;
       uniform vec3 u_ink;
@@ -5078,8 +5138,8 @@ class Tilt3D {
       void main() {
         vec4 tex = texture2D(u_tex, clamp(v_uv, 0.001, 0.999));
         vec3 n = normalize(v_norm);
-        // Warm NW sunlight for classic cartographic hillshading
-        vec3 L = normalize(vec3(-0.62, -0.56, 0.55));
+        // Warm sunlight for classic cartographic hillshading
+        vec3 L = normalize(u_sun);
         float ndl = dot(n, L);
         float delta = ndl - 0.55;
         float slope = clamp(1.0 - n.z, 0.0, 1.0);
@@ -5174,6 +5234,8 @@ class Tilt3D {
       tiltFrac: gl.getUniformLocation(p, 'u_tiltFrac'),
       turn: gl.getUniformLocation(p, 'u_turn'),
       season: gl.getUniformLocation(p, 'u_season'),
+      move: gl.getUniformLocation(p, 'u_move'),
+      sun: gl.getUniformLocation(p, 'u_sun'),
       focal: gl.getUniformLocation(p, 'u_focal'),
       sea: gl.getUniformLocation(p, 'u_sea'),
       ink: gl.getUniformLocation(p, 'u_ink'),
@@ -5225,40 +5287,43 @@ class Tilt3D {
     for (const d of extra ? [-extra, 0, extra] : [0]) { const c = Math.cos(v.turn + d), s = Math.sin(v.turn + d); for (const q of see) { us.push(q[0] * c + q[1] * s); vs.push(q[1] * c - q[0] * s); } }
     return { uMin: Math.min(...us), uMax: Math.max(...us), vMin: Math.min(...vs), vMax: Math.max(...vs) };
   }
-  renderSurface(v, b) {
+  renderSurface(v, b, A, paint) {     // A: the view the ground was built for. Without paint, only draws missing tiles
     const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
     // Power-of-two texture dimensions enable mipmaps + anisotropic filtering in WebGL1
     const pow2 = n => { let p = 512; while (p < n && p < 2048) p <<= 1; return p; };
     const maxTex = this.gl ? Math.min(2048, this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) || 2048) : 1400;
     const tw = this.gl ? Math.min(maxTex, pow2(uSpan * Math.min(v.dpr, 1.5))) : Math.max(64, Math.min(1400, Math.round(uSpan)));
     const th = this.gl ? Math.min(maxTex, pow2(vSpan * Math.min(v.dpr, 1.5))) : Math.max(64, Math.min(1400, Math.round(vSpan)));
-    if (this.texC.width !== tw || this.texC.height !== th) { this.texC.width = tw; this.texC.height = th; }
+    if (paint && (this.texC.width !== tw || this.texC.height !== th)) { this.texC.width = tw; this.texC.height = th; }
     const sx = tw / uSpan, sy = th / vSpan;
-    const g = this.texG, s = v.s;
-    g.setTransform(sx, 0, 0, sy, 0, 0);
-    g.fillStyle = INK.sea;
-    g.fillRect(0, 0, uSpan, vSpan);
+    const g = this.texG, s = A.s;
+    if (paint) { g.setTransform(sx, 0, 0, sy, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, uSpan, vSpan); }
     g.imageSmoothingQuality = 'high';
-    const z = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), ts = S0 * 2 ** z, k = s / ts, size = TILE * k;
-    const lx0 = clamp(v.x + b.uMin / s, 0, WW), ly0 = clamp(v.y + b.vMin / s, 0, WH);
-    const lx1 = clamp(v.x + b.uMax / s, 0, WW), ly1 = clamp(v.y + b.vMax / s, 0, WH);
+    // no finer tiles than this picture has room for, but never crossing the line where houses change from flat shapes to models
+    const zs = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), room = Math.min(1, Math.max(sx, sy) / v.dpr); let z = clamp(Math.ceil(Math.log2(s * room / S0) - .38), 0, zs);
+    for (const line of [SOLID_TOWN, SOLID_SITE]) if (S0 * 2 ** zs > line) while (S0 * 2 ** z <= line) z++;
+    const ts = S0 * 2 ** z, k = s / ts, size = TILE * k;
+    const lx0 = clamp(A.x + b.uMin / s, 0, WW), ly0 = clamp(A.y + b.vMin / s, 0, WH);
+    const lx1 = clamp(A.x + b.uMax / s, 0, WW), ly1 = clamp(A.y + b.vMax / s, 0, WH);
     const maxTX = Math.floor(WW * ts / TILE), maxTY = Math.floor(WH * ts / TILE);
     const x0 = clamp(Math.floor(lx0 * ts / TILE), 0, maxTX), y0 = clamp(Math.floor(ly0 * ts / TILE), 0, maxTY);
     const x1 = clamp(Math.floor(lx1 * ts / TILE), 0, maxTX), y1 = clamp(Math.floor(ly1 * ts / TILE), 0, maxTY);
     const need = []; v.tick = (v.tick || 0) + 1;
-    const toTex = (wx, wy) => [(wx - v.x) * s - b.uMin, (wy - v.y) * s - b.vMin];
+    const toTex = (wx, wy) => [(wx - A.x) * s - b.uMin, (wy - A.y) * s - b.vMin];
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const key = '3d/' + z + '/' + x + '/' + y, t = v.tiles.get(key), a = toTex(x * TILE / ts, y * TILE / ts);
       const px = a[0], py = a[1], qx = a[0] + size, qy = a[1] + size;
       if (!t || t.ver !== v.ver || t.face !== v.face) need.push([dist(a[0] + size / 2, a[1] + size / 2, -b.uMin, -b.vMin), x, y, key]);
-      if (t) { t.used = v.tick; g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
+      if (t) t.used = v.tick; if (!paint) continue;
+      if (t) { g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
       let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = v.tiles.get('3d/' + (z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = v.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
       for (let j = 0; j < 4; j++) { const p = v.tiles.get('3d/' + (z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = v.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
     }
     need.sort((a, b) => a[0] - b[0]); const t0 = performance.now();
     for (const q of need) { v.tiles.set(q[3], { c: renderTile(v.world, z, q[1], q[2], v.dpr, true, v.face), ver: v.ver, face: v.face, used: v.tick, z }); if (performance.now() - t0 > 24) break; }
-    v.pending = need.length > 0;
+    this.left = need.filter(q => { const t = v.tiles.get(q[3]); return !t || t.ver !== v.ver || t.face !== v.face; }).length; this.fresh = need.length > 0; v.pending = this.fresh;
     if (v.tiles.size > 260) { const old = [...v.tiles].filter(t => t[1].z > 1 && t[1].used < v.tick).sort((a, b) => a[1].used - b[1].used).slice(0, v.tiles.size - 210); old.forEach(t => v.tiles.delete(t[0])); }
+    if (!paint) return;
     // Paper edge frame & faction tint draped directly onto the 3D terrain surface
     const a0 = toTex(0, 0), a1 = toTex(WW, WH);
     if (a0[0] > 0 || a0[1] > 0 || a1[0] < uSpan || a1[1] < vSpan) {
@@ -5325,29 +5390,39 @@ class Tilt3D {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, V, gl.DYNAMIC_DRAW);
   }
+  // nothing on screen has changed and tiles are still on the way: draw some, without repainting the view
+  waiting(v) {
+    const m = this.mesh, c = this.cache; if (!this.fresh || !this.left || !m || !c || m.world !== v.world || m.ver !== v.ver || c.ink !== INK || c.face !== v.face || performance.now() - this.paintedAt > this.wait) return false;
+    this.renderSurface(v, m.b, m, false); return true;
+  }
+  // is the view being moved right now?
+  moving(v) { return !!(v._tilting || v.turnTo != null || v.tiltTo != null || v.vel || v.anim || v.zoomTo || v.c.classList.contains('drag')); }
+  // ground made with room to spare for moving is a little soft: make it again, sharp, once the view rests
+  soft(v, now) { return !!(this.mesh && this.mesh.loose && now - this.movedAt > 220 && !this.moving(v)); }
   render(v) {
-    const reqB = this.boundsFor(v, v.tilt);
-    const needDeg = Math.max(v.tilt, v.tiltTo || 0, v._tilting ? TILT_MAX : 40);
-    const c = this.cache, mc = this.meshCache;
-    const sameGeo = mc && mc.world === v.world && mc.ver === v.ver
-      && Math.abs(mc.x - v.x) < 1e-6 && Math.abs(mc.y - v.y) < 1e-6 && Math.abs(mc.s - v.s) < 1e-6
-      && mc.b.uMin <= reqB.uMin && mc.b.uMax >= reqB.uMax && mc.b.vMin <= reqB.vMin && mc.b.vMax >= reqB.vMax;
-    const b = sameGeo ? mc.b : this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .2 : 0);
-    if (this.gl && !sameGeo) {
-      this.buildMesh(v, b);
-      this.meshCache = { world: v.world, ver: v.ver, x: v.x, y: v.y, s: v.s, b };
+    const reqB = this.boundsFor(v, v.tilt), now = performance.now(), here = [v.x, v.y, v.s, v.tilt, v.turn].join(); if (here !== this.here) { this.here = here; this.movedAt = now; }
+    let m = this.mesh; const r = m ? v.s / m.s : 1, inA = (k, at, from) => (k / v.s + at - from) * m.s;
+    const fits = m && (this.gl || m.x === v.x && m.y === v.y && m.s === v.s) && m.world === v.world && m.ver === v.ver && r > .87 && r < 1.15 && !this.soft(v, now)
+      && inA(reqB.uMin, v.x, m.x) >= m.b.uMin && inA(reqB.uMax, v.x, m.x) <= m.b.uMax && inA(reqB.vMin, v.y, m.y) >= m.b.vMin && inA(reqB.vMax, v.y, m.y) <= m.b.vMax;
+    if (!fits) {
+      const go = this.moving(v), needDeg = Math.max(v.tilt, v.tiltTo || 0, v._tilting ? TILT_MAX : 40), b = this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .2 : 0);
+      if (go) { const pu = (b.uMax - b.uMin) * .14, pv = (b.vMax - b.vMin) * .14; b.uMin -= pu; b.uMax += pu; b.vMin -= pv; b.vMax += pv; }
+      if (this.gl) this.buildMesh(v, b);
+      m = this.mesh = { world: v.world, ver: v.ver, x: v.x, y: v.y, s: v.s, b, loose: go };
     }
-    const reuseTex = sameGeo && c && c.ink === INK && c.tint === v.show.tint && !c.pending && c.b === b && c.face === v.face;
-    if (!reuseTex) {
-      this.renderSurface(v, b);
+    const b = m.b, c = this.cache, same = fits && c && c.ink === INK && c.tint === v.show.tint && c.face === v.face;
+    // handing the picture to the graphics card is slow, so show new tiles a few times a second rather than after each one
+    if (!same || this.fresh && (!this.left || now - this.paintedAt > this.wait)) {
+      this.renderSurface(v, b, m, true); this.paintedAt = performance.now();
       if (this.gl) {
         const gl = this.gl;
         gl.bindTexture(gl.TEXTURE_2D, this.tex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.texC);
         gl.generateMipmap(gl.TEXTURE_2D);
       }
-      this.cache = { ink: INK, tint: v.show.tint, face: v.face, b, pending: v.pending };
-    }
+      this.cache = { ink: INK, tint: v.show.tint, face: v.face }; this.wait = clamp((performance.now() - now) * 3, 250, 900);
+    } else if (this.fresh) this.renderSurface(v, b, m, false);
+    else v.pending = false;
     const g = v.g, d = v.dpr;
     if (this.gl) {
       const gl = this.gl, pw = Math.round(v.w * d), ph = Math.round(v.h * d);
@@ -5357,7 +5432,7 @@ class Tilt3D {
       gl.clearColor(sea[0] / 255, sea[1] / 255, sea[2] / 255, 1);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       gl.useProgram(this.prog);
       const rad = v.tilt * Math.PI / 180;
       // Zoom-adaptive octave contour interval: clean & bold from far out, progressively finer zoomed in
@@ -5367,6 +5442,8 @@ class Tilt3D {
       const elevFadeLo = lerp(.14, .018, clamp(uOct / 4.5, 0, 1));
       gl.uniform4f(this.loc.view, v.w, v.h, v.tiltFocal(), v.elevScale());
       gl.uniform2f(this.loc.tilt, Math.sin(rad), Math.cos(rad));
+      gl.uniform3f(this.loc.move, (m.x - v.x) * v.s, (m.y - v.y) * v.s, v.s / m.s);
+      gl.uniform3f(this.loc.sun, ...sunAt(v.time).hills);
       gl.uniform2f(this.loc.season, ...SEASONS[SEASON].sky);
       gl.uniform2f(this.loc.turn, Math.cos(v.turn), Math.sin(v.turn));
       gl.uniform1f(this.loc.tiltFrac, clamp(v.tilt / 30, 0, 1));
@@ -5540,6 +5617,8 @@ class MapView {
     if (this.tiltTo != null) { const k = 1 - Math.exp(-dt * 12); this.tilt = lerp(this.tilt, this.tiltTo, k); if (Math.abs(this.tilt - this.tiltTo) < .08) { this.tilt = this.tiltTo; this.tiltTo = null; } this.on.tilt && this.on.tilt(this.tilt, this.tiltTo); this.dirty = true; }
     if (this.turnTo != null) { let d = this.turnTo - this.turn; d = Math.atan2(Math.sin(d), Math.cos(d)); this.turn += d * (1 - Math.exp(-dt * (this.tiltTo === 0 ? 26 : 12))); if (Math.abs(d) < .004) { this.turn = this.turnTo; this.turnTo = null; } this.turnT = now; this.on.turn && this.on.turn(this.turn); this.dirty = true; }
     if (this.tilt <= .01 && this.turn) { this.turn = 0; this.turnTo = null; this.on.turn && this.on.turn(0); this.dirty = true; }
+    if (this.hour !== this.time && now - (this.timeT || 0) > 140) { this.hour = this.time; this.dirty = true; }   // move the shadows on the flat map when the slider rests
+    if (this.t3d && this.tilt > .01 && this.t3d.soft(this, now)) this.dirty = true;
     // once the view stops turning, stand the trees up again
     if (this.tilt > .01 && this.turnTo == null && !this._tilting && now - this.turnT > 160) { const f = Math.round(this.turn * 24) / 24; if (f !== this.face) { this.face = f; this.dirty = true; } }
     if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } const w2 = this.toWorld(z.px, z.py); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; this.dirty = true; }
@@ -5548,19 +5627,20 @@ class MapView {
     if (this.dirty || this.pending) this.draw();
   }
   draw() {
+    if (!this.dirty && this.tilt > .01 && this.t3d && this.t3d.waiting(this)) return;
     this.dirty = false; this.limit();
     if (this.tilt > .01) { if (!this.t3d) this.t3d = new Tilt3D(); this.t3d.render(this); if (!this.t3d.gl) drawSolidsTilted(this); this.overlay(this.g, true); return; }
     const g = this.g, d = this.dpr, s = this.s; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, this.w, this.h);
     const z = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), ts = S0 * 2 ** z, k = s / ts, size = TILE * k, [lx, ly] = this.toWorld(0, 0), x0 = Math.floor(lx * ts / TILE), y0 = Math.floor(ly * ts / TILE), x1 = Math.floor((lx + this.w / s) * ts / TILE), y1 = Math.floor((ly + this.h / s) * ts / TILE);
-    const need = []; this.tick = (this.tick || 0) + 1; g.imageSmoothingQuality = 'high';
+    const need = []; this.tick = (this.tick || 0) + 1; g.imageSmoothingQuality = 'high'; SUN = sunAt(this.hour); const sun = ts > SOLID_SITE ? SUN.id : '';
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const key = z + '/' + x + '/' + y, t = this.tiles.get(key), a = this.toScreen(x * TILE / ts, y * TILE / ts), px = Math.round(a[0] * d) / d, py = Math.round(a[1] * d) / d, qx = Math.round((a[0] + size) * d) / d, qy = Math.round((a[1] + size) * d) / d;
-      if (!t || t.ver !== this.ver) need.push([dist(a[0] + size / 2, a[1] + size / 2, this.w / 2, this.h / 2), x, y, key]);
+      if (!t || t.ver !== this.ver || t.sun !== sun) need.push([dist(a[0] + size / 2, a[1] + size / 2, this.w / 2, this.h / 2), x, y, key]);
       if (t) { t.used = this.tick; g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
       let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = this.tiles.get((z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = this.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
       for (let j = 0; j < 4; j++) { const p = this.tiles.get((z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = this.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
     }
-    need.sort((a, b) => a[0] - b[0]); const t0 = performance.now(); for (const q of need) { this.tiles.set(q[3], { c: renderTile(this.world, z, q[1], q[2], d), ver: this.ver, used: this.tick, z }); if (performance.now() - t0 > 14) break; } this.pending = need.length > 0;
+    need.sort((a, b) => a[0] - b[0]); const t0 = performance.now(); for (const q of need) { this.tiles.set(q[3], { c: renderTile(this.world, z, q[1], q[2], d), ver: this.ver, sun, used: this.tick, z }); if (performance.now() - t0 > 14) break; } this.pending = need.length > 0;
     if (this.tiles.size > 170) { const old = [...this.tiles].filter(t => t[1].z > 1 && t[1].used < this.tick).sort((a, b) => a[1].used - b[1].used).slice(0, this.tiles.size - 140); old.forEach(t => this.tiles.delete(t[0])); }
     this.overlay(g);
   }

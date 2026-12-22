@@ -449,4 +449,11 @@ function shoreAt(T, x, y, minWave) {
   while (w > minWave) { v += a * T.detail(x / w + w * 7.3, y / w); w *= .5; a *= .52; }
   return v;
 }
+// The same, for drawing the coast on a grid with points h miles apart: stops adding waves once they cannot bring the shore any nearer
+function shoreNear(T, x, y, minWave, h, v) {      // v: the smooth shore here, before any waves
+  if (v > .03 || v < -.03) return v;
+  let w = 11, a = .016; const near = .05 * h;
+  while (w > minWave) { if (Math.abs(v) > a * 3.2 + near) return v; v += a * T.detail(x / w + w * 7.3, y / w); w *= .5; a *= .52; }
+  return v;
+}
 const cellAt = (x, y) => clamp(Math.floor(y / CELL), 0, GH - 1) * GW + clamp(Math.floor(x / CELL), 0, GW - 1);

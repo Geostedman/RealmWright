@@ -3,7 +3,22 @@
 // The flat map draws them leaning straight up the page; the 3D view draws the same faces in perspective.
 
 const mixCol = (a, b, t) => { const p = rgbOf(a), q = rgbOf(b); return '#' + p.map((c, i) => Math.round(lerp(c, q[i], t)).toString(16).padStart(2, '0')).join(''); };
-const SOLID_LIGHT = [-.52, .38, .76];            // from the south-west and above, so the walls you see are lit unevenly
+// The sun over the models: which way shadows fall (radians, east is 0 and north is -1.57) and how long, in heights, by the hour.
+// It swings a little ahead of the real one, so that at noon there is still a shadow to see
+const SUN_PATH = [[5, -3.1, 3], [7, -2.75, 1.9], [9, -2, 1.1], [10.5, -1.3, .85], [12, -.45, .75], [15, -.2, 1.05], [17, -.05, 1.8], [19.5, .05, 3]];
+const suns = new Map();
+function sunAt(h) {
+  h = Math.round((h == null ? 12 : h) * 4) / 4; let S = suns.get(h); if (S) return S;
+  const t = clamp(h, 5, 19.5); let i = 1; while (i < SUN_PATH.length - 1 && SUN_PATH[i][0] < t) i++; const a = SUN_PATH[i - 1], b = SUN_PATH[i], u = (t - a[0]) / (b[0] - a[0]), day = smooth(5.2, 6.4, h) * (1 - smooth(18.4, 19.8, h)), moon = Math.max(1 - smooth(4.2, 5.2, h), smooth(19.8, 20.8, h));
+  const ang = day > 0 ? lerp(a[1], b[1], u) : -.8, len = day > 0 ? lerp(a[2], b[2], u) : .8, dx = Math.cos(ang) * len, dy = Math.sin(ang) * len, l = Math.hypot(dx, dy, 1), L = [-dx / l, -dy / l, 1 / l].map((c, k) => lerp([-.52, .24, .82][k], c, day)), n = Math.hypot(...L);
+  S = { dx, dy, dark: Math.max(day, moon * .5), light: L.map(c => c / n) }; S.id = [dx, dy, S.dark, ...S.light].map(c => c.toFixed(2)).join();
+  // hills keep the mapmaker's light from the north-west, except early in the day, when it comes from the north-east
+  const e = lerp(.62, -.62, h < 6 ? 1 - smooth(4, 6, h) : smooth(7, 11.5, h)); S.hills = [e, -Math.sqrt(.698 - e * e), .55];
+  suns.set(h, S); return S;
+}
+let SUN = sunAt(12);                             // the light the flat map is being drawn in
+const litBy = (n, L) => clamp(.58 + .42 * (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]), .3, 1);
+const shadowInk = () => (INK.dark ? .3 : INK.ground ? .27 : .15);
 const SOLID_LEAN = .62;                          // how far up the page a mile of height goes on the flat map
 const SOLID_TOWN = 150, SOLID_SITE = 60;         // tile scale at which models take over from flat shapes
 
@@ -14,7 +29,7 @@ function solidFace(S, pts, c, n, win) {
     n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (n[2] < 0) n = n.map(q => -q);
   }
   const l = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(q => q / l);
-  S.faces.push({ p: pts, c, n, k: clamp(.58 + .42 * (n[0] * SOLID_LIGHT[0] + n[1] * SOLID_LIGHT[1] + n[2] * SOLID_LIGHT[2]), .3, 1), win });
+  S.faces.push({ p: pts, c, n, win });
   for (const q of pts) S.h = Math.max(S.h, q[2]);
 }
 const wound = p => polyArea(p) < 0 ? p.slice().reverse() : p;
@@ -50,9 +65,10 @@ const solidArch = (S, x, w, y, z0, h, c) => { const p = [[x - w / 2, y, z0], [x 
 
 // colours are names until drawn, so one model suits every palette
 let solidInk = null, solidCols = new Map();
-function solidColor(c, k, poi) {
+const unlit = c => c === 'dark' || c === 'glow' || c === 'rift';
+function solidColor(c, k, poi) {              // without k: the color before light and shade
   if (solidInk !== INK) { solidInk = INK; solidCols.clear(); }
-  const key = c + '|' + k.toFixed(2) + '|' + (c[0] === 'R' && poi && poi.folk || ''); let v = solidCols.get(key); if (v) return v;
+  if (k != null) k = Math.round(k * 50) / 50; const key = c + '|' + k + '|' + (c[0] === 'R' && poi && poi.folk || ''); let v = solidCols.get(key); if (v) return v;
   const col = !!INK.ground; let b;
   if (c === 'dark') b = mixCol(INK.ink, INK.paper, INK.dark ? .15 : .08);
   else if (c === 'gone') b = mixCol(INK.ink, INK.paper, INK.dark ? .25 : .62);
@@ -61,7 +77,7 @@ function solidColor(c, k, poi) {
   else if (!col) b = c === 'red' || c[0] === 'R' ? mixCol(INK.paper, INK.ink, .22) : INK.paper;
   else if (c[0] === 'R') b = raceRoof(poi || {}, INK.roofs[+c.slice(1) % INK.roofs.length]);
   else b = { wall: mixCol(INK.paper, INK.street || INK.paper, .55), stone: mixCol(INK.rock[1], INK.paper, .35), rock: mixCol(INK.rock[1], INK.ink, .12), wood: INK.dark ? '#7a5a40' : '#b08358', cloth: mixCol(INK.farm[0], INK.paper, .3), red: INK.mark || INK.roofs[0], white: INK.dark ? '#d8d4c8' : INK.paper, shop: INK.shop || INK.roofs[0] }[c] || INK.paper;
-  v = c === 'dark' || c === 'glow' || c === 'rift' ? b : INK.dark && !col ? mixCol(b, INK.ink, (k - .3) * .3) : mixCol(b, INK.dark ? '#000000' : INK.ink, (1 - k) * (col ? .62 : .42));
+  v = k == null || unlit(c) ? b : INK.dark && !col ? mixCol(b, INK.ink, (k - .3) * .3) : mixCol(b, INK.dark ? '#000000' : INK.ink, (1 - k) * (col ? .62 : .42));
   solidCols.set(key, v); return v;
 }
 // at(x, y, z, S) gives the place on screen; eye is the direction to the viewer
@@ -69,12 +85,16 @@ function drawSolids(g, list, at, eye, s, poi) {
   if (!list.length) return; list.sort((a, b) => (a.x - b.x) * eye[0] + (a.y - b.y) * eye[1]);
   g.save(); g.lineJoin = g.lineCap = 'round'; g.setLineDash([]);
   const path = (p, S) => { g.beginPath(); for (let i = 0; i < p.length; i++) { const q = at(p[i][0], p[i][1], p[i][2] || 0, S); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } g.closePath(); };
-  g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = INK.ground ? .16 : .1;
-  for (const S of list) if (S.base) { const h = Math.min(S.h, .09) * .5; path(S.base.map(q => [q[0] + h, q[1] - h * .25]), S); g.fill(); }
-  g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
+  // shadows: every face the sun can see, pressed flat on the ground away from it. All in one path, so none is darker where two meet
+  const L = SUN.light; g.beginPath();
+  if (SUN.dark > .02) for (const S of list) for (const f of S.faces) {
+    if (f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2] <= .001) continue; const p = f.p.map(q => at(q[0] + q[2] * SUN.dx, q[1] + q[2] * SUN.dy, 0, S)); let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; }
+    if (a < 0) p.reverse(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath();
+  }
+  g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = shadowInk() * SUN.dark; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
   for (const S of list) for (const f of S.faces) {
     if (f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] <= .001) continue;
-    path(f.p, S); if (f.ink !== INK || f.folk !== (poi && poi.folk)) { f.ink = INK; f.folk = poi && poi.folk; f.col = solidColor(f.c, f.k, poi); } g.fillStyle = f.col; g.fill(); g.lineWidth = lw; g.stroke();
+    path(f.p, S); if (f.ink !== INK || f.sun !== SUN || f.folk !== (poi && poi.folk)) { f.ink = INK; f.sun = SUN; f.folk = poi && poi.folk; f.col = solidColor(f.c, litBy(f.n, L), poi); } g.fillStyle = f.col; g.fill(); g.lineWidth = lw; g.stroke();
     if (f.win && s > 700 && f.n[1] > .25) {       // windows, and a door in the longest wall
       const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l;
       for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), e = (u, v) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), z0 + h * v]; path([e(t - w, door ? 0 : .4), e(t + w, door ? 0 : .4), e(t + w, door ? .62 : .75), e(t - w, door ? .62 : .75)], S); g.fillStyle = door ? solidColor('wood', .5) : INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink; g.fill(); }
@@ -99,7 +119,7 @@ function citySolids(C, poi, theme) {
   const H = k => (MARK_H[k] || .026) * (ruined ? .55 : 1);
   for (const k of C.marks) if (!k.own) {
     const S = add(k.m[0], k.m[1], .16), h = H(k.kind), i = Math.floor(hue(k.m) * 64); solidBlock(S, k.p, 0, h, k.kind === 'barracks' || k.kind === 'prison' || k.kind === 'arena' ? 'stone' : 'wall', 'stone', !ruined); if (ruined) continue;
-    if (k.court) { solidFace(S, k.court.map(q => [q[0], q[1], h]), 'cloth', [0, 0, 1]); continue; }
+    if (k.court) { solidFace(S, k.court.map(q => [q[0], q[1], h + .0008]), 'cloth', [0, 0, 1]); continue; }
     if (k.kind === 'academy') { let r = Math.sqrt(Math.abs(polyArea(k.p))) * .36; solidBlock(S, ngon(k.m[0], k.m[1], r, 12), h, h + .008, 'wall'); for (let j = 0; j < 4; j++) { const a = j / 4 * 1.571, b = (j + 1) / 4 * 1.571; solidRise(S, ngon(k.m[0], k.m[1], r * Math.cos(a), 12), h + .008 + r * .8 * Math.sin(a), ngon(k.m[0], k.m[1], Math.max(.0005, r * Math.cos(b)), 12), h + .008 + r * .8 * Math.sin(b), 'R' + i, null); } }
     else if (k.kind === 'chapel') { solidRoof(S, k.p, h, h + .012, 'R' + i, 'wall'); const p = slab(k.m[0], k.m[1], .008, .008); solidBlock(S, p, h, h + .022, 'wall'); solidSpire(S, p, h + .022, h + .042, 'R' + i); }
     else if (k.kind !== 'prison') { k.p.length === 4 ? solidRoof(S, k.p, h, h + .014, 'R' + i, 'wall', .25) : solidRise(S, k.p, h, shrink(k.p, .55, k.m), h + .012, 'R' + i, 'R' + i); if (k.kind === 'civic') { const p = slab(k.m[0], k.m[1], .013, .013); solidBlock(S, p, h, h + .034, 'wall'); solidSpire(S, p, h + .034, h + .052, 'R' + i); } }
@@ -172,7 +192,7 @@ function siteSolids(q, theme) {
 
 // ----- the flat map -----
 function drawSolidsFlat(g, list, cx, cy, s, poi) {
-  const vis = list.filter(S => { const x = cx + S.x * s, y = cy + S.y * s, m = (S.r || .1) * s, up = (S.h * SOLID_LEAN) * s; return x > -m && x < TILE + m && y > -m && y - up < TILE + m; });
+  const vis = list.filter(S => { const x = cx + S.x * s, y = cy + S.y * s, m = ((S.r || .1) + S.h * Math.hypot(SUN.dx, SUN.dy)) * s, up = (S.h * SOLID_LEAN) * s; return x > -m && x < TILE + m && y > -m && y - up < TILE + m; });
   drawSolids(g, vis, (x, y, z) => [cx + x * s, cy + (y - z * SOLID_LEAN) * s], [0, .53, .85], s, poi);
 }
 function drawSitesFlat(g, world, s, ox, oy, span) {
@@ -192,7 +212,7 @@ function tiltedPlaces(v) {
 }
 // without a graphics card: the slower way, on the page
 function drawSolidsTilted(v) {
-  const s = v.s, T = v.world.T, rad = v.tilt * Math.PI / 180, es = v.elevScale(), put = tiltedAt(v); v.g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  SUN = sunAt(v.time); const s = v.s, T = v.world.T, rad = v.tilt * Math.PI / 180, es = v.elevScale(), put = tiltedAt(v); v.g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
   for (const [q, f] of tiltedPlaces(v)) {
     const lift = new Map(), show = f().filter(S => { const e = elevAt(T, q.x + S.x, q.y + S.y) * es, p = put(q.x + S.x, q.y + S.y, e), m = ((S.r || .1) * 1.6 + S.h) * s; lift.set(S, e); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m; });
     drawSolids(v.g, show, (x, y, z, S) => put(q.x + x, q.y + y, lift.get(S) + z * s), [0, Math.sin(rad), Math.cos(rad)], s, q);
@@ -212,45 +232,54 @@ function cutPoly(p) {                            // corners in threes; copes wit
 }
 function solidProgram(t3) {
   if (t3.sol !== undefined) return t3.sol; const gl = t3.gl; t3.sol = null;
-  const vs = `attribute vec4 a_pos; attribute vec4 a_col; uniform vec4 u_view; uniform vec4 u_tilt; uniform vec3 u_off; uniform vec2 u_turn; varying vec4 v_col;
-    void main() { float F = u_view.z; vec2 w = a_pos.xy * u_off.z + u_off.xy, p = vec2(w.x * u_turn.x - w.y * u_turn.y, w.x * u_turn.y + w.y * u_turn.x); float z = a_pos.w * u_view.w + a_pos.z * u_off.z;
+  const vs = `attribute vec4 a_pos; attribute vec4 a_col; attribute vec4 a_nrm; uniform vec3 u_sun; uniform vec4 u_tone; uniform vec2 u_much; uniform vec4 u_shade; uniform vec4 u_view; uniform vec4 u_tilt; uniform vec3 u_off; uniform vec2 u_turn; varying vec4 v_col;
+    void main() { float F = u_view.z; vec4 a = a_pos; if (u_shade.w > 0.0) { a.xy += u_shade.xy * a.z; a.z = 0.0; } vec2 w = a.xy * u_off.z + u_off.xy, p = vec2(w.x * u_turn.x - w.y * u_turn.y, w.x * u_turn.y + w.y * u_turn.x); float z = a.w * u_view.w + a.z * u_off.z;
       float depth = max(F * 0.14, F - p.y * u_tilt.x - z * u_tilt.y), yc = p.y * u_tilt.y - z * u_tilt.x, n = F * 0.12, f = F * 8.0, zd = depth - u_tilt.z;
-      float zn = ((f + n) / (f - n)) + (-2.0 * f * n) / (f - n) / zd; gl_Position = vec4(p.x * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), zn * depth, depth); v_col = a_col; }`;
+      float zn = ((f + n) / (f - n)) + (-2.0 * f * n) / (f - n) / zd; gl_Position = vec4(p.x * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), zn * depth, depth); 
+      float k = clamp(0.58 + 0.42 * dot(a_nrm.xyz, u_sun), 0.3, 1.0); v_col = vec4(mix(a_col.rgb, u_tone.rgb, a_nrm.w > 0.5 ? clamp(u_much.x + u_much.y * k, 0.0, 1.0) : 0.0), 1.0); if (u_shade.w > 0.0) v_col = vec4(u_tone.rgb, u_shade.z); }`;
   const fs = 'precision mediump float; varying vec4 v_col; void main() { gl_FragColor = v_col; }';
   const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null; };
   const a = make(gl.VERTEX_SHADER, vs), b = make(gl.FRAGMENT_SHADER, fs); if (!a || !b) return null;
   const p = gl.createProgram(); gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
-  return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), kept: new Map() };
+  return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), nrm: gl.getAttribLocation(p, 'a_nrm'), sun: gl.getUniformLocation(p, 'u_sun'), tone: gl.getUniformLocation(p, 'u_tone'), much: gl.getUniformLocation(p, 'u_much'), shade: gl.getUniformLocation(p, 'u_shade'), kept: new Map() };
 }
-// one town's or place's models as corner lists: shadows, faces, ink lines, then windows
+// one town's or place's models as corner lists: faces, ink lines, then windows. Each corner is place and ground height, color, and the way its face looks
 function solidBuffers(t3, list, q, T) {
   const gl = t3.gl, P = t3.sol, key = q.id; let B = P.kept.get(key);
   if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); return B; }
   if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
   if (P.kept.size > 40) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
-  const shade = [], face = [], line = [], win = [], rgb = c => rgbOf(c).map(v => v / 255), ink = [...rgb(INK.ink), 1], dim = [...(INK.dark ? [0, 0, 0] : rgb(INK.ink)), INK.ground ? .16 : .1], cols = new Map(), rgbc = c => { let v = cols.get(c); if (!v) cols.set(c, v = [...rgb(c), 1]); return v; };
+  const face = [], line = [], win = [], none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
   for (const S of list) {
-    const e = elevAt(T, q.x + S.x, q.y + S.y), put = (A, p, c) => A.push(p[0], p[1], p[2], e, c[0], c[1], c[2], c[3]);
-    if (S.base) { const h = Math.min(S.h, .09) * .5; for (const t of cutPoly(S.base.map(v => [v[0] + h, v[1] - h * .25, 0]))) for (const v of t) put(shade, v, dim); }
+    const e = elevAt(T, q.x + S.x, q.y + S.y), put = (A, p, c, n) => A.push(p[0], p[1], p[2], e, c, n);
     for (const f of S.faces) {
-      const c = rgbc(solidColor(f.c, f.k, q)); for (const t of cutPoly(f.p)) for (const v of t) put(face, v, c);
-      for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], ink); put(line, f.p[(i + 1) % f.p.length], ink); }
-      if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l, o = .00012, dark = rgbc(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbc(solidColor('wood', .5));
-        for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark); } }
+      const c = base(f.c), nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
+      for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], ink, none); put(line, f.p[(i + 1) % f.p.length], ink, none); }
+      if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l, o = .00012;
+        for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
     }
   }
-  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, parts: [shade, face, line, win].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(A), gl.STATIC_DRAW); return { b, n: A.length / 8 }; }) };
+  const pack = A => { const n = A.length / 6, raw = new ArrayBuffer(n * 24), F = new Float32Array(raw), U = new Uint8Array(raw), I = new Int8Array(raw); for (let i = 0; i < n; i++) { const o = i * 6, k = i * 24, c = A[o + 4], m = A[o + 5]; for (let j = 0; j < 4; j++) { F[o + j] = A[o + j]; I[k + 20 + j] = m[j]; } U[k + 16] = c[0]; U[k + 17] = c[1]; U[k + 18] = c[2]; U[k + 19] = 255; } return raw; };
+  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, parts: [face, line, win].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, pack(A), gl.STATIC_DRAW); return { b, n: A.length / 6 }; }) };
   P.kept.set(key, B); return B;
 }
 function drawSolidsGL(t3, v) {
   const P = solidProgram(t3); if (!P) return; const gl = t3.gl, show = tiltedPlaces(v); if (!show.length) return;
   const rad = v.tilt * Math.PI / 180; gl.useProgram(P.p); gl.uniform4f(P.view, v.w, v.h, v.tiltFocal(), v.elevScale()); gl.uniform2f(P.turn, Math.cos(v.turn), Math.sin(v.turn));
-  gl.enableVertexAttribArray(P.pos); gl.enableVertexAttribArray(P.col); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  const sun = sunAt(v.time), col = !!INK.ground, tone = rgbOf(INK.dark && col ? '#000000' : INK.ink).map(c => c / 255), much = INK.dark && !col ? [-.09, .3] : col ? [.62, -.62] : [.42, -.42];
+  gl.uniform3f(P.sun, ...sun.light); gl.uniform2f(P.much, ...much);
+  for (const a of [P.pos, P.col, P.nrm]) gl.enableVertexAttribArray(a);
   const sets = show.map(([q, f]) => [q, solidBuffers(t3, f(), q, v.world.T)]);
   // each layer sits a hair nearer than the last: ground, shadows, faces, then the ink on their edges
-  [3, 5, 6.5, 6].forEach((lift, i) => {
-    if (i === 3 && v.s < 500) return; gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0); if (i === 0) { gl.enable(gl.BLEND); gl.depthMask(false); }
-    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(P.col, 4, gl.FLOAT, false, 32, 16); gl.drawArrays(i === 2 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
-    if (i === 0) { gl.disable(gl.BLEND); gl.depthMask(true); }
-  });
+  const pass = (i, lift) => {
+    gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0);
+    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(P.col, 4, gl.UNSIGNED_BYTE, true, 24, 16); gl.vertexAttribPointer(P.nrm, 4, gl.BYTE, true, 24, 20); gl.drawArrays(i === 1 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
+  };
+  if (sun.dark > .02) {                          // the same faces pressed flat, away from the sun. The stencil lets each spot darken only once
+    const dim = INK.dark ? [0, 0, 0] : tone; gl.uniform4f(P.tone, ...dim, 1); gl.uniform4f(P.shade, sun.dx, sun.dy, shadowInk() * sun.dark, 1);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+    pass(0, 3 + .03 * v.s); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
+  }
+  gl.uniform4f(P.tone, ...tone, 1); gl.uniform4f(P.shade, 0, 0, 0, 0); pass(0, 5); pass(1, 6.5); if (v.s >= 500) pass(2, 6);
+  gl.disableVertexAttribArray(P.nrm);
 }

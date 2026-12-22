@@ -223,6 +223,18 @@ function plantIn(seed, step, i, j) {               // the one plant in this squa
   return null;
 }
 
+// Fill an n by n grid, M points of margin, from a function that is smooth over 'fine' miles. Close up, that is many points apart:
+// work out every 2nd, 4th or 8th and curve between them. The coarse points sit on the same places in every tile, so tiles still meet
+function smoothField(n, M, h, fine, fn) {
+  let k = 8; while (k > 1 && k * h > fine) k >>= 1; const A = new Float32Array(n * n);
+  if (k === 1) { for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) A[j * n + i] = fn(i - M, j - M); return A; }
+  const lo = Math.floor(-M / k) - 1, m = Math.floor((n - 1 - M) / k) + 3 - lo, C = new Float32Array(m * m), R = new Float32Array(m * n), W = [];
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) C[j * m + i] = fn((i + lo) * k, (j + lo) * k);
+  for (let q = 0; q < k; q++) { const t = q / k, u = t * t, v = u * t; W.push([(-v + 2 * u - t) / 2, (3 * v - 5 * u + 2) / 2, (-3 * v + 4 * u + t) / 2, (v - u) / 2]); }
+  for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { const c = Math.floor((i - M) / k), w = W[i - M - c * k], o = j * m + c - lo; R[j * n + i] = w[0] * C[o - 1] + w[1] * C[o] + w[2] * C[o + 1] + w[3] * C[o + 2]; }
+  for (let j = 0; j < n; j++) { const c = Math.floor((j - M) / k), w = W[j - M - c * k], o = (c - lo) * n; for (let i = 0; i < n; i++) A[j * n + i] = w[0] * R[o - n + i] + w[1] * R[o + i] + w[2] * R[o + n + i] + w[3] * R[o + 2 * n + i]; }
+  return A;
+}
 function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr);
   const g = c.getContext('2d'), s = S0 * 2 ** z, T = world.T, ox = tx * TILE / s, oy = ty * TILE / s, span = TILE / s;
@@ -233,7 +245,8 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
 
   // --- shoreline field on a 4px lattice with a margin for the ripple lines
   const Q = 4, M = 7, n = TILE / Q + 1 + M * 2, F = new Float32Array(n * n); let anyW = false, anyL = false;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const wx = ox + (i - M) * Q / s, wy = oy + (j - M) * Q / s; const out = wx < 0 || wy < 0 || wx > WW || wy > WH; const v = out ? (world.doc.params.landmass === 'inland' ? sampleGrid(T.shore, wx, wy) : -.05) : shoreAt(T, wx, wy, 5 / s); F[j * n + i] = v; if (v < 0) anyW = true; else anyL = true; }
+  const calm = smoothField(n, M, Q / s, .12, (i, j) => sampleGrid(T.shore, ox + i * Q / s, oy + j * Q / s));
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const wx = ox + (i - M) * Q / s, wy = oy + (j - M) * Q / s; const out = wx < 0 || wy < 0 || wx > WW || wy > WH; const v = out ? (world.doc.params.landmass === 'inland' ? sampleGrid(T.shore, wx, wy) : -.05) : shoreNear(T, wx, wy, 5 / s, Q / s, calm[j * n + i]); F[j * n + i] = v; if (v < 0) anyW = true; else anyL = true; }
   const iso = (A, lev, below, fn) => {          // marching squares on the visible part
     for (let j = M; j < n - M - 1; j++) for (let i = M; i < n - M - 1; i++) {
       const a = A[j * n + i] - lev, b = A[j * n + i + 1] - lev, d = A[(j + 1) * n + i] - lev, e = A[(j + 1) * n + i + 1] - lev;
@@ -250,8 +263,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   if (wash && anyL) spread(wash.land);
   // --- woods: a toned patch with a drawn edge, so they read as woods at any zoom
   if (anyL) {
-    const W = new Float32Array(n * n); let any = false;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = .5 - woodAt(T, ox + (i - M) * Q / s, oy + (j - M) * Q / s); W[j * n + i] = v; if (v < 0) any = true; }
+    const W = smoothField(n, M, Q / s, .045, (i, j) => .5 - woodAt(T, ox + i * Q / s, oy + j * Q / s)), any = W.some(v => v < 0);
     if (any) { const p = new Path2D(); iso(W, 0, p, null); g.fillStyle = INK.woods; g.globalAlpha = wash ? .6 : 1; g.fill(p); g.globalAlpha = wash ? .5 : .4; g.strokeStyle = INK.ink; g.lineWidth = s < 2 ? .7 : 1.1; if (s > 1.2) g.stroke(linesOf(W, 0)); g.globalAlpha = 1; }
     if (s > 60) for (const q of world.towns) { const m = TOWN_KINDS[q.kind].r * 1.4; if (q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const o = getCity(world, q).outline; if (!o) continue; g.beginPath(); o.forEach((p, i) => i ? g.lineTo(X(q.x + p[0]), Y(q.y + p[1])) : g.moveTo(X(q.x + p[0]), Y(q.y + p[1]))); g.closePath(); g.fillStyle = INK.street || INK.paper; g.fill(); }
     if (wash && wash.snow) spread(wash.snow);
@@ -260,17 +272,26 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   // --- whole-map topographic contour lines: take over early from symbolic mountain icons,
   // with smooth octave fade-in of intermediate intervals as you zoom deeper
   if (!mode3d && s > 5.5 && anyL) {
-    const E = new Float32Array(n * n);
+    const E = smoothField(n, M, Q / s, .09, (i, j) => elevAt(T, ox + i * Q / s, oy + j * Q / s));
     let lo = 1e9, hi = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const idx = j * n + i, v = F[idx] <= 0 ? 0 : elevAt(T, ox + (i - M) * Q / s, oy + (j - M) * Q / s);
+      const idx = j * n + i, v = F[idx] <= 0 ? 0 : Math.max(0, E[idx]);
       E[idx] = v; if (v < lo) lo = v; if (v > hi) hi = v;
     }
     g.strokeStyle = INK.ink;
     const a = smooth(5.5, 6.8, s) * .48;
     const u = clamp(Math.log2(s / 6), 0, 5), oct = Math.floor(u), sub = smooth(.15, .85, u - oct);
     const step = .05 / 2 ** oct;                 // half-step: 250ft at s=6 -> 125ft at s=12 -> 62.5ft at s=24 -> 31ft at s=48 -> 15.5ft at s=96
-    const k0 = Math.max(1, Math.floor(lo / step));
+    const k0 = Math.max(1, Math.floor(lo / step)), lines = [];
+    // one walk over the squares, sorting each piece of line to the height it belongs to
+    for (let j = M; j < n - M - 1; j++) for (let i = M; i < n - M - 1; i++) {
+      const o = j * n + i, a = E[o], b = E[o + 1], d = E[o + n], e = E[o + n + 1], top = Math.max(a, b, d, e), x = (i - M) * Q, y = (j - M) * Q;
+      for (let k = Math.max(k0, Math.floor(Math.min(a, b, d, e) / step)); k * step <= top; k++) {
+        const l = k * step, p = [[x, y, a - l], [x + Q, y, b - l], [x + Q, y + Q, e - l], [x, y + Q, d - l]], cut = [];
+        for (let q = 0; q < 4; q++) { const u = p[q], v = p[(q + 1) % 4]; if ((u[2] < 0) !== (v[2] < 0)) { const t = u[2] / (u[2] - v[2]); cut.push(u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t); } }
+        if (!cut.length) continue; const P = lines[k] || (lines[k] = new Path2D()); for (let q = 0; q + 3 < cut.length; q += 4) { P.moveTo(cut[q], cut[q + 1]); P.lineTo(cut[q + 2], cut[q + 3]); }
+      }
+    }
     for (let k = k0, l = k * step; l < hi; k++, l += step) {
       if (k & 1) {
         if (sub < .02) continue;
@@ -280,7 +301,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
       } else {
         g.globalAlpha = a * .58; g.lineWidth = .7;
       }
-      g.stroke(linesOf(E, l));
+      if (lines[k]) g.stroke(lines[k]);
     }
     g.globalAlpha = 1;
   }
@@ -497,11 +518,11 @@ class Tilt3D {
     this.gl = null;
     this.prog = null;
     this.cache = null;
-    this.meshCache = null;
+    this.mesh = null;
     this.initGL();
   }
   initGL() {
-    const gl = this.glC.getContext('webgl', { alpha: false, antialias: true, depth: true, preserveDrawingBuffer: true });
+    const gl = this.glC.getContext('webgl', { alpha: false, antialias: true, depth: true, stencil: true, preserveDrawingBuffer: true });
     if (!gl) return;
     const hasDeriv = !!gl.getExtension('OES_standard_derivatives');
     const anisoExt = gl.getExtension('EXT_texture_filter_anisotropic')
@@ -518,6 +539,7 @@ class Tilt3D {
       uniform vec4 u_view;
       uniform vec2 u_tilt;
       uniform vec2 u_turn;
+      uniform vec3 u_move;
       varying vec2 v_uv;
       varying vec3 v_norm;
       varying float v_elev;
@@ -527,7 +549,8 @@ class Tilt3D {
       void main() {
         float F = u_view.z;
         float z = a_pos.z * u_view.w;
-        vec2 q = vec2(a_pos.x * u_turn.x - a_pos.y * u_turn.y, a_pos.x * u_turn.y + a_pos.y * u_turn.x);
+        vec2 g = a_pos.xy * u_move.z + u_move.xy;
+        vec2 q = vec2(g.x * u_turn.x - g.y * u_turn.y, g.x * u_turn.y + g.y * u_turn.x);
         float depth = max(F * 0.14, F - q.y * u_tilt.x - z * u_tilt.y);
         float xc = q.x;
         float yc = q.y * u_tilt.y - z * u_tilt.x;
@@ -549,6 +572,7 @@ class Tilt3D {
       uniform sampler2D u_tex;
       uniform float u_tiltFrac;
       uniform vec2 u_season;
+      uniform vec3 u_sun;
       uniform float u_focal;
       uniform vec3 u_sea;
       uniform vec3 u_ink;
@@ -579,8 +603,8 @@ class Tilt3D {
       void main() {
         vec4 tex = texture2D(u_tex, clamp(v_uv, 0.001, 0.999));
         vec3 n = normalize(v_norm);
-        // Warm NW sunlight for classic cartographic hillshading
-        vec3 L = normalize(vec3(-0.62, -0.56, 0.55));
+        // Warm sunlight for classic cartographic hillshading
+        vec3 L = normalize(u_sun);
         float ndl = dot(n, L);
         float delta = ndl - 0.55;
         float slope = clamp(1.0 - n.z, 0.0, 1.0);
@@ -675,6 +699,8 @@ class Tilt3D {
       tiltFrac: gl.getUniformLocation(p, 'u_tiltFrac'),
       turn: gl.getUniformLocation(p, 'u_turn'),
       season: gl.getUniformLocation(p, 'u_season'),
+      move: gl.getUniformLocation(p, 'u_move'),
+      sun: gl.getUniformLocation(p, 'u_sun'),
       focal: gl.getUniformLocation(p, 'u_focal'),
       sea: gl.getUniformLocation(p, 'u_sea'),
       ink: gl.getUniformLocation(p, 'u_ink'),
@@ -726,40 +752,43 @@ class Tilt3D {
     for (const d of extra ? [-extra, 0, extra] : [0]) { const c = Math.cos(v.turn + d), s = Math.sin(v.turn + d); for (const q of see) { us.push(q[0] * c + q[1] * s); vs.push(q[1] * c - q[0] * s); } }
     return { uMin: Math.min(...us), uMax: Math.max(...us), vMin: Math.min(...vs), vMax: Math.max(...vs) };
   }
-  renderSurface(v, b) {
+  renderSurface(v, b, A, paint) {     // A: the view the ground was built for. Without paint, only draws missing tiles
     const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
     // Power-of-two texture dimensions enable mipmaps + anisotropic filtering in WebGL1
     const pow2 = n => { let p = 512; while (p < n && p < 2048) p <<= 1; return p; };
     const maxTex = this.gl ? Math.min(2048, this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) || 2048) : 1400;
     const tw = this.gl ? Math.min(maxTex, pow2(uSpan * Math.min(v.dpr, 1.5))) : Math.max(64, Math.min(1400, Math.round(uSpan)));
     const th = this.gl ? Math.min(maxTex, pow2(vSpan * Math.min(v.dpr, 1.5))) : Math.max(64, Math.min(1400, Math.round(vSpan)));
-    if (this.texC.width !== tw || this.texC.height !== th) { this.texC.width = tw; this.texC.height = th; }
+    if (paint && (this.texC.width !== tw || this.texC.height !== th)) { this.texC.width = tw; this.texC.height = th; }
     const sx = tw / uSpan, sy = th / vSpan;
-    const g = this.texG, s = v.s;
-    g.setTransform(sx, 0, 0, sy, 0, 0);
-    g.fillStyle = INK.sea;
-    g.fillRect(0, 0, uSpan, vSpan);
+    const g = this.texG, s = A.s;
+    if (paint) { g.setTransform(sx, 0, 0, sy, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, uSpan, vSpan); }
     g.imageSmoothingQuality = 'high';
-    const z = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), ts = S0 * 2 ** z, k = s / ts, size = TILE * k;
-    const lx0 = clamp(v.x + b.uMin / s, 0, WW), ly0 = clamp(v.y + b.vMin / s, 0, WH);
-    const lx1 = clamp(v.x + b.uMax / s, 0, WW), ly1 = clamp(v.y + b.vMax / s, 0, WH);
+    // no finer tiles than this picture has room for, but never crossing the line where houses change from flat shapes to models
+    const zs = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), room = Math.min(1, Math.max(sx, sy) / v.dpr); let z = clamp(Math.ceil(Math.log2(s * room / S0) - .38), 0, zs);
+    for (const line of [SOLID_TOWN, SOLID_SITE]) if (S0 * 2 ** zs > line) while (S0 * 2 ** z <= line) z++;
+    const ts = S0 * 2 ** z, k = s / ts, size = TILE * k;
+    const lx0 = clamp(A.x + b.uMin / s, 0, WW), ly0 = clamp(A.y + b.vMin / s, 0, WH);
+    const lx1 = clamp(A.x + b.uMax / s, 0, WW), ly1 = clamp(A.y + b.vMax / s, 0, WH);
     const maxTX = Math.floor(WW * ts / TILE), maxTY = Math.floor(WH * ts / TILE);
     const x0 = clamp(Math.floor(lx0 * ts / TILE), 0, maxTX), y0 = clamp(Math.floor(ly0 * ts / TILE), 0, maxTY);
     const x1 = clamp(Math.floor(lx1 * ts / TILE), 0, maxTX), y1 = clamp(Math.floor(ly1 * ts / TILE), 0, maxTY);
     const need = []; v.tick = (v.tick || 0) + 1;
-    const toTex = (wx, wy) => [(wx - v.x) * s - b.uMin, (wy - v.y) * s - b.vMin];
+    const toTex = (wx, wy) => [(wx - A.x) * s - b.uMin, (wy - A.y) * s - b.vMin];
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const key = '3d/' + z + '/' + x + '/' + y, t = v.tiles.get(key), a = toTex(x * TILE / ts, y * TILE / ts);
       const px = a[0], py = a[1], qx = a[0] + size, qy = a[1] + size;
       if (!t || t.ver !== v.ver || t.face !== v.face) need.push([dist(a[0] + size / 2, a[1] + size / 2, -b.uMin, -b.vMin), x, y, key]);
-      if (t) { t.used = v.tick; g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
+      if (t) t.used = v.tick; if (!paint) continue;
+      if (t) { g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
       let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = v.tiles.get('3d/' + (z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = v.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
       for (let j = 0; j < 4; j++) { const p = v.tiles.get('3d/' + (z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = v.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
     }
     need.sort((a, b) => a[0] - b[0]); const t0 = performance.now();
     for (const q of need) { v.tiles.set(q[3], { c: renderTile(v.world, z, q[1], q[2], v.dpr, true, v.face), ver: v.ver, face: v.face, used: v.tick, z }); if (performance.now() - t0 > 24) break; }
-    v.pending = need.length > 0;
+    this.left = need.filter(q => { const t = v.tiles.get(q[3]); return !t || t.ver !== v.ver || t.face !== v.face; }).length; this.fresh = need.length > 0; v.pending = this.fresh;
     if (v.tiles.size > 260) { const old = [...v.tiles].filter(t => t[1].z > 1 && t[1].used < v.tick).sort((a, b) => a[1].used - b[1].used).slice(0, v.tiles.size - 210); old.forEach(t => v.tiles.delete(t[0])); }
+    if (!paint) return;
     // Paper edge frame & faction tint draped directly onto the 3D terrain surface
     const a0 = toTex(0, 0), a1 = toTex(WW, WH);
     if (a0[0] > 0 || a0[1] > 0 || a1[0] < uSpan || a1[1] < vSpan) {
@@ -826,29 +855,39 @@ class Tilt3D {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferData(gl.ARRAY_BUFFER, V, gl.DYNAMIC_DRAW);
   }
+  // nothing on screen has changed and tiles are still on the way: draw some, without repainting the view
+  waiting(v) {
+    const m = this.mesh, c = this.cache; if (!this.fresh || !this.left || !m || !c || m.world !== v.world || m.ver !== v.ver || c.ink !== INK || c.face !== v.face || performance.now() - this.paintedAt > this.wait) return false;
+    this.renderSurface(v, m.b, m, false); return true;
+  }
+  // is the view being moved right now?
+  moving(v) { return !!(v._tilting || v.turnTo != null || v.tiltTo != null || v.vel || v.anim || v.zoomTo || v.c.classList.contains('drag')); }
+  // ground made with room to spare for moving is a little soft: make it again, sharp, once the view rests
+  soft(v, now) { return !!(this.mesh && this.mesh.loose && now - this.movedAt > 220 && !this.moving(v)); }
   render(v) {
-    const reqB = this.boundsFor(v, v.tilt);
-    const needDeg = Math.max(v.tilt, v.tiltTo || 0, v._tilting ? TILT_MAX : 40);
-    const c = this.cache, mc = this.meshCache;
-    const sameGeo = mc && mc.world === v.world && mc.ver === v.ver
-      && Math.abs(mc.x - v.x) < 1e-6 && Math.abs(mc.y - v.y) < 1e-6 && Math.abs(mc.s - v.s) < 1e-6
-      && mc.b.uMin <= reqB.uMin && mc.b.uMax >= reqB.uMax && mc.b.vMin <= reqB.vMin && mc.b.vMax >= reqB.vMax;
-    const b = sameGeo ? mc.b : this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .2 : 0);
-    if (this.gl && !sameGeo) {
-      this.buildMesh(v, b);
-      this.meshCache = { world: v.world, ver: v.ver, x: v.x, y: v.y, s: v.s, b };
+    const reqB = this.boundsFor(v, v.tilt), now = performance.now(), here = [v.x, v.y, v.s, v.tilt, v.turn].join(); if (here !== this.here) { this.here = here; this.movedAt = now; }
+    let m = this.mesh; const r = m ? v.s / m.s : 1, inA = (k, at, from) => (k / v.s + at - from) * m.s;
+    const fits = m && (this.gl || m.x === v.x && m.y === v.y && m.s === v.s) && m.world === v.world && m.ver === v.ver && r > .87 && r < 1.15 && !this.soft(v, now)
+      && inA(reqB.uMin, v.x, m.x) >= m.b.uMin && inA(reqB.uMax, v.x, m.x) <= m.b.uMax && inA(reqB.vMin, v.y, m.y) >= m.b.vMin && inA(reqB.vMax, v.y, m.y) <= m.b.vMax;
+    if (!fits) {
+      const go = this.moving(v), needDeg = Math.max(v.tilt, v.tiltTo || 0, v._tilting ? TILT_MAX : 40), b = this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .2 : 0);
+      if (go) { const pu = (b.uMax - b.uMin) * .14, pv = (b.vMax - b.vMin) * .14; b.uMin -= pu; b.uMax += pu; b.vMin -= pv; b.vMax += pv; }
+      if (this.gl) this.buildMesh(v, b);
+      m = this.mesh = { world: v.world, ver: v.ver, x: v.x, y: v.y, s: v.s, b, loose: go };
     }
-    const reuseTex = sameGeo && c && c.ink === INK && c.tint === v.show.tint && !c.pending && c.b === b && c.face === v.face;
-    if (!reuseTex) {
-      this.renderSurface(v, b);
+    const b = m.b, c = this.cache, same = fits && c && c.ink === INK && c.tint === v.show.tint && c.face === v.face;
+    // handing the picture to the graphics card is slow, so show new tiles a few times a second rather than after each one
+    if (!same || this.fresh && (!this.left || now - this.paintedAt > this.wait)) {
+      this.renderSurface(v, b, m, true); this.paintedAt = performance.now();
       if (this.gl) {
         const gl = this.gl;
         gl.bindTexture(gl.TEXTURE_2D, this.tex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.texC);
         gl.generateMipmap(gl.TEXTURE_2D);
       }
-      this.cache = { ink: INK, tint: v.show.tint, face: v.face, b, pending: v.pending };
-    }
+      this.cache = { ink: INK, tint: v.show.tint, face: v.face }; this.wait = clamp((performance.now() - now) * 3, 250, 900);
+    } else if (this.fresh) this.renderSurface(v, b, m, false);
+    else v.pending = false;
     const g = v.g, d = v.dpr;
     if (this.gl) {
       const gl = this.gl, pw = Math.round(v.w * d), ph = Math.round(v.h * d);
@@ -858,7 +897,7 @@ class Tilt3D {
       gl.clearColor(sea[0] / 255, sea[1] / 255, sea[2] / 255, 1);
       gl.enable(gl.DEPTH_TEST);
       gl.depthFunc(gl.LEQUAL);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       gl.useProgram(this.prog);
       const rad = v.tilt * Math.PI / 180;
       // Zoom-adaptive octave contour interval: clean & bold from far out, progressively finer zoomed in
@@ -868,6 +907,8 @@ class Tilt3D {
       const elevFadeLo = lerp(.14, .018, clamp(uOct / 4.5, 0, 1));
       gl.uniform4f(this.loc.view, v.w, v.h, v.tiltFocal(), v.elevScale());
       gl.uniform2f(this.loc.tilt, Math.sin(rad), Math.cos(rad));
+      gl.uniform3f(this.loc.move, (m.x - v.x) * v.s, (m.y - v.y) * v.s, v.s / m.s);
+      gl.uniform3f(this.loc.sun, ...sunAt(v.time).hills);
       gl.uniform2f(this.loc.season, ...SEASONS[SEASON].sky);
       gl.uniform2f(this.loc.turn, Math.cos(v.turn), Math.sin(v.turn));
       gl.uniform1f(this.loc.tiltFrac, clamp(v.tilt / 30, 0, 1));
@@ -1041,6 +1082,8 @@ class MapView {
     if (this.tiltTo != null) { const k = 1 - Math.exp(-dt * 12); this.tilt = lerp(this.tilt, this.tiltTo, k); if (Math.abs(this.tilt - this.tiltTo) < .08) { this.tilt = this.tiltTo; this.tiltTo = null; } this.on.tilt && this.on.tilt(this.tilt, this.tiltTo); this.dirty = true; }
     if (this.turnTo != null) { let d = this.turnTo - this.turn; d = Math.atan2(Math.sin(d), Math.cos(d)); this.turn += d * (1 - Math.exp(-dt * (this.tiltTo === 0 ? 26 : 12))); if (Math.abs(d) < .004) { this.turn = this.turnTo; this.turnTo = null; } this.turnT = now; this.on.turn && this.on.turn(this.turn); this.dirty = true; }
     if (this.tilt <= .01 && this.turn) { this.turn = 0; this.turnTo = null; this.on.turn && this.on.turn(0); this.dirty = true; }
+    if (this.hour !== this.time && now - (this.timeT || 0) > 140) { this.hour = this.time; this.dirty = true; }   // move the shadows on the flat map when the slider rests
+    if (this.t3d && this.tilt > .01 && this.t3d.soft(this, now)) this.dirty = true;
     // once the view stops turning, stand the trees up again
     if (this.tilt > .01 && this.turnTo == null && !this._tilting && now - this.turnT > 160) { const f = Math.round(this.turn * 24) / 24; if (f !== this.face) { this.face = f; this.dirty = true; } }
     if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } const w2 = this.toWorld(z.px, z.py); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; this.dirty = true; }
@@ -1049,19 +1092,20 @@ class MapView {
     if (this.dirty || this.pending) this.draw();
   }
   draw() {
+    if (!this.dirty && this.tilt > .01 && this.t3d && this.t3d.waiting(this)) return;
     this.dirty = false; this.limit();
     if (this.tilt > .01) { if (!this.t3d) this.t3d = new Tilt3D(); this.t3d.render(this); if (!this.t3d.gl) drawSolidsTilted(this); this.overlay(this.g, true); return; }
     const g = this.g, d = this.dpr, s = this.s; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, this.w, this.h);
     const z = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), ts = S0 * 2 ** z, k = s / ts, size = TILE * k, [lx, ly] = this.toWorld(0, 0), x0 = Math.floor(lx * ts / TILE), y0 = Math.floor(ly * ts / TILE), x1 = Math.floor((lx + this.w / s) * ts / TILE), y1 = Math.floor((ly + this.h / s) * ts / TILE);
-    const need = []; this.tick = (this.tick || 0) + 1; g.imageSmoothingQuality = 'high';
+    const need = []; this.tick = (this.tick || 0) + 1; g.imageSmoothingQuality = 'high'; SUN = sunAt(this.hour); const sun = ts > SOLID_SITE ? SUN.id : '';
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const key = z + '/' + x + '/' + y, t = this.tiles.get(key), a = this.toScreen(x * TILE / ts, y * TILE / ts), px = Math.round(a[0] * d) / d, py = Math.round(a[1] * d) / d, qx = Math.round((a[0] + size) * d) / d, qy = Math.round((a[1] + size) * d) / d;
-      if (!t || t.ver !== this.ver) need.push([dist(a[0] + size / 2, a[1] + size / 2, this.w / 2, this.h / 2), x, y, key]);
+      if (!t || t.ver !== this.ver || t.sun !== sun) need.push([dist(a[0] + size / 2, a[1] + size / 2, this.w / 2, this.h / 2), x, y, key]);
       if (t) { t.used = this.tick; g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
       let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = this.tiles.get((z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = this.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
       for (let j = 0; j < 4; j++) { const p = this.tiles.get((z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = this.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
     }
-    need.sort((a, b) => a[0] - b[0]); const t0 = performance.now(); for (const q of need) { this.tiles.set(q[3], { c: renderTile(this.world, z, q[1], q[2], d), ver: this.ver, used: this.tick, z }); if (performance.now() - t0 > 14) break; } this.pending = need.length > 0;
+    need.sort((a, b) => a[0] - b[0]); const t0 = performance.now(); for (const q of need) { this.tiles.set(q[3], { c: renderTile(this.world, z, q[1], q[2], d), ver: this.ver, sun, used: this.tick, z }); if (performance.now() - t0 > 14) break; } this.pending = need.length > 0;
     if (this.tiles.size > 170) { const old = [...this.tiles].filter(t => t[1].z > 1 && t[1].used < this.tick).sort((a, b) => a[1].used - b[1].used).slice(0, this.tiles.size - 140); old.forEach(t => this.tiles.delete(t[0])); }
     this.overlay(g);
   }
