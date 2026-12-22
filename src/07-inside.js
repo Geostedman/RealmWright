@@ -177,7 +177,7 @@ function genInside(doc, site, level) {
   if (!level) floors.forEach((q, i) => { if (i) addStair(stair(i)[0], q[0] === 'Cellar' ? 'down' : 'up', i); }); else addStair(stair(level).at(-1), D.cellar ? 'up' : 'down', 0);
   fitOut(D, r, keep, theme, poi); stockInside(D, doc, site, party, makeRng(base + level * 271 + 3), makeRng(base + 77));
   if (!D.trouble && !D.ruined) fillRooms(D, site, makeRng(base + level * 977 + 13));
-  D.folkPool = RACES[poi.folk] || poi.folk ? [...Array(7).fill(raceOf(poi.folk).one), THEMES[theme].folk[poi.seed % THEMES[theme].folk.length]] : THEMES[theme].folk; D.seed = base + level; addExtras(D, doc, site); return D;
+  D.folkPool = RACES[poi.folk] || poi.folk ? [...Array(7).fill(raceOf(poi.folk).one), THEMES[theme].folk[poi.seed % THEMES[theme].folk.length]] : THEMES[theme].folk; D.seed = base + level; addExtras(D, doc, site); addQuests(D, doc, site); return D;
 }
 const cellsOf = o => { const l = []; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) l.push([x, y]); return l; };
 
