@@ -176,7 +176,8 @@ function genInside(doc, site, level) {
   const c2 = (x, w) => x + w / 2, addStair = (c, dir, to) => { let q = c; if (keep.has(q[1] * D.w + q[0]) || D.stairs.some(s => s.x === q[0] && s.y === q[1])) q = rooms[0].cells.filter(p => !keep.has(p[1] * D.w + p[0]) && !D.stairs.some(s => Math.abs(s.x - p[0]) + Math.abs(s.y - p[1]) < 2)).sort((a, b) => dist(a[0], a[1], c[0], c[1]) - dist(b[0], b[1], c[0], c[1]))[0] || c; D.stairs.push({ x: q[0], y: q[1], dir, to }); D.items.push({ t: 'stairs', x: q[0], y: q[1], dir, rot: 0, v: 0 }); hold(q[0], q[1]); };
   if (!level) floors.forEach((q, i) => { if (i) addStair(stair(i)[0], q[0] === 'Cellar' ? 'down' : 'up', i); }); else addStair(stair(level).at(-1), D.cellar ? 'up' : 'down', 0);
   fitOut(D, r, keep, theme, poi); stockInside(D, doc, site, party, makeRng(base + level * 271 + 3), makeRng(base + 77));
-  addExtras(D, doc, site); return D;
+  if (!D.trouble && !D.ruined) fillRooms(D, site, makeRng(base + level * 977 + 13));
+  D.seed = base + level; addExtras(D, doc, site); return D;
 }
 const cellsOf = o => { const l = []; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) l.push([x, y]); return l; };
 
@@ -225,9 +226,9 @@ function stockInside(D, doc, site, party, r, w) {
   const free = o => { const l = (o.free || o.cells).filter(c => dist(c[0], c[1], o.lab[0], o.lab[1]) > 1 && !(o.mark && o.mark[0] === c[0] && o.mark[1] === c[1]) && !D.items.some(i => i.t === 'trap' && i.x === c[0] && i.y === c[1])); return l.length ? r.pick(l) : o.lab; }, gold = () => Math.round(r.range(8, 30) * (1 + party.level * 1.1));
   D.rooms.forEach((o, i) => { o.sight = folk && i === Math.min(1, D.rooms.length - 1) ? folk : (i + D.level) % 2 || ruin ? plain[(i + D.level * 3) % plain.length] : sights[((i >> 1) + D.level) % sights.length] || plain[i % plain.length]; });
   const hub = D.rooms[0], safe = { ...PEOPLE_STATS.plain, attacks: [{ ...PEOPLE_STATS.plain.attacks[0], name: 'Whatever is to hand' }] };
-  if (!D.level && a.who) { hub.folks.push({ text: `${a.who.name}${a.who.folk ? ', ' + a.who.folk : ''}, who ${a.who.job}${a.who.does ? ' and ' + a.who.does : ''}`, c: 1, b: tr && { ...safe, name: a.who.name } }); if (GUARDED[a.plan]) { const c = Math.max(2, Math.round(party.size * (D.big ? .8 : .5))); hub.folks.push({ text: `${c} ${GUARDED[a.plan]}s on duty`, c, b: tr && { ...statBlock({ n: 'guard captain', t: tier }, party), name: GUARDED[a.plan] } }); } }
+  if (!D.level && a.who) { hub.folks.push({ text: `${a.who.name}${a.who.folk ? ', ' + a.who.folk : ''}, who ${a.who.job}${a.who.does ? ' and ' + a.who.does : ''}`, who: 'keeper', name: a.who.name, c: 1, b: tr && { ...safe, name: a.who.name } }); if (GUARDED[a.plan]) { const c = Math.max(2, Math.round(party.size * (D.big ? .8 : .5))); hub.folks.push({ text: `${c} ${GUARDED[a.plan]}s on duty`, who: 'guard', job: GUARDED[a.plan], c, b: tr && { ...statBlock({ n: 'guard captain', t: tier }, party), name: GUARDED[a.plan] } }); } }
   if (!tr) D.scene = ruin ? 'Nobody is here, and it is quiet' : pickAny([...L(SCENES[a.plan] || ''), ...L(SCENES[a.plan] || ''), ...L(SCENES[a.plan === 'house' ? 'house' : 'any'])].filter(Boolean));
-  if (!tr && !ruin && !D.level) { const g = makeRng(site.seed + 4242 + (site.reroll || 0)), n = VISITORS[a.plan] == null ? 2 : VISITORS[a.plan], why = g.shuffle(VISIT_WHY.slice()); for (let i = 0; i < n; i++) { const p = person(theme, g, poi); hub.folks.push({ text: `${p.name}, ${p.folk}, who ${why[i]}` }); } }
+  if (!tr && !ruin && !D.level) { const g = makeRng(site.seed + 4242 + (site.reroll || 0)), n = VISITORS[a.plan] == null ? 2 : VISITORS[a.plan], why = g.shuffle(VISIT_WHY.slice()); for (let i = 0; i < n; i++) { const p = person(theme, g, poi); hub.folks.push({ text: `${p.name}, ${p.folk}, who ${why[i]}`, who: 'visitor', name: p.name, c: 1 }); } }
   if (a.secret) { const lv = FLOOR_OF[a.hint || hintOf(a.secret)], here = lv && D.names.includes(lv) ? D.names[D.level] === lv : !D.level; if (here) D.rooms[lv ? 0 : D.rooms.length - 1].secret = a.secret; }
   if (tr) {
     const [text, who, where] = tr, lv = Math.max(0, D.names.indexOf(FLOOR_OF[where])); D.trouble = text; D.troubleOn = lv;
@@ -241,6 +242,39 @@ function stockInside(D, doc, site, party, r, w) {
   D.rooms.forEach((rm, rk) => { if (/vault|treasury|reliquary|strongroom/i.test(rm.name) && !rm.loot) { const c = free(rm); rm.loot = r.pick(TREASURE).replace('{g}', gold()).replace('{c}', t.coin); D.items.push({ t: 'chest', x: c[0], y: c[1], rot: 0, v: 0, room: rk, big: true }); } });
   const risky = D.rooms.filter(q => /vault|strong|treasury|locked|sealed|tunnel|hidden|restricted/i.test(q.name)); if ((tr || ruin) && risky.length && r.chance(.6)) { const q = r.pick(risky), c = free(q), rk = D.rooms.indexOf(q), tn = r.pick(TRAPS.filter(n => !/trench|Pit under|Ceiling/.test(n))); q.trap = trapFor(tn, 10 + r.int(0, 3) + Math.floor(party.level / 4), party.level); D.items.push({ t: 'trap', gm: 1, x: c[0], y: c[1], rot: 0, v: 0, room: rk, trapKind: trapKindOf(tn) }); }
   stageEvents(D, r, 'dungeon');
+}
+
+// ----- everybody else: the people who fill each building on an ordinary day, and what they are doing -----
+const CROWD = { tavern: 'patron*6 eating and drinking|server*1 carrying plates', cafe: 'patron*4 having something hot', bakery: 'customer*2 in the queue', butcher: 'customer*2 in the queue', smith: 'apprentice*1 working the bellows', workshop: 'customer*1 looking around', works: 'worker*3 at the machines', potions: 'customer*1 reading labels', still: 'worker*2 watching the still', crystals: 'cutter*2 at work', stable: 'stable hand*2 with the animals', pets: 'customer*1 making friends with something', books: 'reader*2 with their heads down', bank: 'customer*2 waiting', cloth: 'customer*1 comparing two colors', undertaker: 'mourner*2 speaking quietly', ship: 'shipwright*3 at work on the hull', powder: 'porter*2 moving stock', stage: 'player*2 rehearsing|listener*5 in the seats', guild: 'member*4 at the tables', general: 'customer*2 browsing', shrine: 'worshipper*3 in prayer', house: 'family member*2 at home', mill: 'farmer*2 waiting for flour', castle: 'courtier*4 waiting to be heard|servant*2 clearing up', temple: 'worshipper*7 in prayer|acolyte*2 lighting candles', chapel: 'villager*5 on the benches', civic: 'petitioner*4 in the queue', market: 'stallholder*4 behind the stalls|shopper*6 looking for a bargain', barracks: 'recruit*4 between drills', academy: 'student*6 taking notes', arena: 'fighter*2 training|spectator*5 watching' };
+const ROOM_CROWD = [[/kitchen|bakehouse/i, 'cook*1 busy at the oven'], [/guest room|best room|guest chamber/i, 'guest*1 resting', .6], [/^cell$|^solitary|^holding|^flooded cell/i, 'prisoner*1 sitting against the wall', .65], [/infirmary|treatment|surgeon|healer/i, 'patient*2 being looked after'], [/dormitory/i, 'student*2 meant to be studying'], [/bunk/i, 'sleeper*2 off duty'], [/guard room|gaoler/i, 'guard*2 playing cards'], [/office|study|copying|records/i, 'clerk*1 writing', .6], [/work floor|workshop|sewing|cutting room|still room|laborator|grinding/i, 'worker*1 at work'], [/library/i, 'reader*2 looking something up'], [/fighters|dressing/i, 'performer*2 getting ready'], [/chapel|vestry/i, 'acolyte*1 tidying up', .7], [/porters/i, 'porter*2 on a break'], [/chandlery|tasting|counter/i, 'customer*1 choosing', .7], [/family room|living room/i, 'family member*1 at home', .6]];
+function fillRooms(D, site, r) {
+  D.rooms.forEach((o, i) => {
+    const own = i || D.level ? ROOM_CROWD.find(q => q[0].test(o.name)) : null, list = !i && !D.level ? CROWD[site.about.plan] : own && r() < (own[2] || 1) ? own[1] : ''; if (!list) return;
+    let room = Math.max(1, Math.floor((o.free || o.cells).length / 5) - o.folks.reduce((n, q) => n + (q.c || 1), 0));
+    for (const q of list.split('|')) { const [, job, n, doing] = q.match(/^(.+)\*(\d+) (.+)$/), c = Math.min(room, n < 2 ? 1 : Math.max(1, Math.round(n * r.range(.7, 1.25)))); if (c < 1) continue; room -= c; o.folks.push({ text: `${c === 1 ? (/^[aeiou]/i.test(job) ? 'an ' : 'a ') + job : c + ' ' + plural(job, c)}, ${doing}`, who: 'crowd', job, c }); }
+  });
+}
+// a marker for each of them: owners behind the counter, guards by the doors, everyone else near a seat
+function spawnPeople(D, taken) {
+  if (!D.house) return []; const out = [], r = makeRng(D.seed + 31), key = (x, y) => x + ',' + y, used = new Set(taken.map(t => key(Math.floor(t.x), Math.floor(t.y)))), SEAT = /^(rtable|table|longtable|pew|bench|stool|desk|workbench|mstall|bed|oven)$/;
+  for (const i of D.items) if (/^(chest|trap|stairs)$/.test(i.t)) used.add(key(i.x, i.y));
+  D.rooms.forEach((o, k) => {
+    const inside = i => i.x >= o.x && i.y >= o.y && i.x < o.x + o.w && i.y < o.y + o.h, seats = D.items.filter(i => SEAT.test(i.t) && inside(i)), stools = seats.filter(i => i.t === 'stool').map(i => [i.x, i.y]), near = (c, i) => Math.max(Math.max(0, Math.abs(c[0] - i.x) - ((i.w || 1) - 1) / 2), Math.max(0, Math.abs(c[1] - i.y) - ((i.h || 1) - 1) / 2)), doors = D.doors.filter(d => o.cells.some(c => c[0] === d.x && c[1] === d.y));
+    (o.folks || []).forEach((f, fi) => {
+      if (!f.who) return; const name = f.name || cap1(f.job), n = f.c || 1;
+      for (let m = 0; m < n; m++) {
+        const cand = [...(o.free || o.cells), ...(f.who === 'crowd' || f.who === 'visitor' ? stools : [])].filter(c => !used.has(key(c[0], c[1]))); if (!cand.length) return;
+        const score = c => {
+          let v = r() * 1.5; const door = doors.length ? Math.min(...doors.map(d => dist(c[0], c[1], d.x, d.y))) : 9; if (out.some(t => t.room === k && dist(t.x - .5, t.y - .5, c[0], c[1]) < 1.2)) v -= 1;
+          if (f.who === 'keeper') return v - 3 * (o.staff ? dist(c[0], c[1], o.staff[0], o.staff[1]) : dist(c[0], c[1], o.lab[0], o.lab[1])); if (f.who === 'guard') return v - Math.abs(door - 1.5) * 1.5;
+          if (door < 2) v -= 3; return v + (seats.some(i => near(c, i) <= 1) ? 2.5 : 0);
+        };
+        const c = cand.map(c => [score(c), c]).sort((a, b) => b[0] - a[0])[0][1]; used.add(key(c[0], c[1]));
+        const b = f.who === 'guard' && f.b, hp = b ? b.hp : 4; out.push({ id: `npc_${k}_${fi}_${m}`, group: `npc_${k}_${fi}`, init: 0, room: k, name, named: !!f.name, note: cap1(f.text), role: 'npc', short: '', num: n > 1 ? m + 1 : 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp, maxHp: hp, ac: b ? b.ac : f.who === 'guard' ? 14 : 10, dead: false });
+      }
+    });
+  });
+  return out;
 }
 
 // ----- drawing: floors, then walls with their windows. Doors and furniture use the same code as everywhere else -----

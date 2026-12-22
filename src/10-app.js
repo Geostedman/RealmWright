@@ -278,18 +278,21 @@ function openDungeon(poi, level = 0) {
   const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = !(dun && dun.grid === false);
   const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = !(dun && dun.anim === false), light = !(dun && dun.light === false), weather = D.field && WEATHERS[poi.weather] ? poi.weather : 'clear', skies = D.field ? weatherFor(poi) : [];
   const party = world.doc.party || { level: 3, size: 4 }; level = D.level;
-  const tokens = spawnEnemyTokens(D, party); tokens.push(...heroTokens(D, tokens));
+  const tokens = spawnEnemyTokens(D, party); tokens.push(...spawnPeople(D, tokens)); tokens.push(...heroTokens(D, tokens));
   dun = { poi, D, gm, grid, showEnemies, anim, light, fogTool: null, fogVer: 0, sel: new Set(), box: null, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
   fogLoad(); if (!dun.fog && gm && !PLAYER && pres && !pres.closed) fogStart();
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
   el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
-  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${skies.concat(skies.includes(weather) ? [] : [weather]).map(k => `<option value="${k}" ${k === weather ? 'selected' : ''}>${WEATHERS[k].name}</option>`).join('')}</select></label>` : ''}${darknessOf(D) ? `<label class="check" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" title="Automatically place draggable tokens where enemies spawn"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> Enemy markers</label>${gm && tokens.length ? `<button class="btn small" data-d="respawn" title="Reset enemy tokens to spawn points" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="present" aria-pressed="${!!(pres && !pres.closed)}" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
+  <label class="check"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${skies.concat(skies.includes(weather) ? [] : [weather]).map(k => `<option value="${k}" ${k === weather ? 'selected' : ''}>${WEATHERS[k].name}</option>`).join('')}</select></label>` : ''}${darknessOf(D) ? `<label class="check" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" title="${D.house ? 'Show markers for everyone in the building' : 'Automatically place draggable tokens where enemies spawn'}"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> ${D.house ? 'People' : 'Enemy markers'}</label>${gm && tokens.length ? `<button class="btn small" data-d="respawn" title="Put everyone but the adventurers back where they started" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="present" aria-pressed="${!!(pres && !pres.closed)}" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button></header>
   <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside>${fogBar()}${heroesHtml()}<div class="initiative">${initHtml()}</div><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${[...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])].map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
-  el.hidden = false; paintDungeon(); fitDungeon(); startDunAnim(); $('[data-d=close]', el).focus({ preventScroll: true });
+  el.hidden = false; paintDungeon(); fitDungeon(); startDunAnim();
+  // the bar above can change height by itself, and the map must keep the size that clicks are measured by
+  new ResizeObserver(() => { const c = $('#dun .stage canvas'); if (c && !el.hidden && dun && dun.img && (Math.abs(c.height - c.clientHeight * dun.d) > 2 || Math.abs(c.width - c.clientWidth * dun.d) > 2)) fitDungeon(); }).observe($('.stage', el));
+  $('[data-d=close]', el).focus({ preventScroll: true });
 }
 const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
-function paintDungeon() { dun.pimg = null; dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi), liveAnim: true, hideMarks: dun.showEnemies }); }
+function paintDungeon() { dun.pimg = null; dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi), liveAnim: true, hideMarks: dun.showEnemies, keys: dun.gm }); }   // room numbers are for the storyteller's notes
 function fitDungeon() { const st = $('#dun .stage'), c = $('canvas', st), d = devicePixelRatio || 1, r = st.getBoundingClientRect(); c.width = r.width * d; c.height = r.height * d; dun.d = d; dun.s = Math.min(r.width / dun.img.c.width, r.height / dun.img.c.height) * .97; dun.x = (r.width - dun.img.c.width * dun.s) / 2; dun.y = (r.height - dun.img.c.height * dun.s) / 2; dunDraw(); }
 function dunDraw() {
   const c = $('#dun canvas'); if (!c || !dun || !dun.img) return;
@@ -304,7 +307,8 @@ function dunDraw() {
   drawFog(g);
   if (dun.focus != null && dun.D.rooms[dun.focus]) { const b = roomBox(dun.D.rooms[dun.focus]), P = dun.img.P, p = dun.img.pad; g.save(); g.strokeStyle = INK.ink; g.lineWidth = 3 / Math.max(.4, dun.s); g.setLineDash([12, 8]); g.strokeRect(p + (b[0] - .6) * P, p + (b[1] - .6) * P, (b[2] - b[0] + 1.2) * P, (b[3] - b[1] + 1.2) * P); g.restore(); }
   drawPresenter();
-  const vt = visTokens(); if (vt.length) drawDungeonTokens(g, dun.D, dun.img, vt, { hoverId: dun.hoverTok && dun.hoverTok.id, dragId: dun.dragTok && dun.dragTok.id, sel: dun.sel, turn: turnIds() });
+  const vt = visTokens(); if (vt.length) drawDungeonTokens(g, dun.D, dun.img, vt, { hoverId: dun.hoverTok && dun.hoverTok.id, dragId: dun.dragTok && dun.dragTok.id, held: dun.held, names: dun.gm, sel: dun.sel, turn: turnIds() });
+  if (dun.held && dun.hoverCell && G(dun.D, ...dun.hoverCell)) { const P = dun.img.P, p = dun.img.pad, [x, y] = dun.hoverCell; g.save(); g.fillStyle = 'rgba(244,201,93,.35)'; g.strokeStyle = INK.ink; g.lineWidth = 2; g.fillRect(p + x * P, p + y * P, P, P); g.strokeRect(p + x * P, p + y * P, P, P); g.restore(); }
   if (dun.grid) drawRulers(g, dun.D, dun.img, k, dun.s, dun.x, dun.y, dun.hoverCell);
   initPanel();
   if (dun.box) { const P = dun.img.P, p = dun.img.pad, b = dun.box; g.save(); g.strokeStyle = INK.ink; g.lineWidth = 2 / Math.max(.4, dun.s); g.setLineDash([8, 6]); g.fillStyle = 'rgba(244,201,93,.14)'; const x = p + Math.min(b[0], b[2]) * P, y = p + Math.min(b[1], b[3]) * P, w = Math.abs(b[2] - b[0]) * P, h = Math.abs(b[3] - b[1]) * P; g.fillRect(x, y, w, h); g.strokeRect(x, y, w, h); g.restore(); }
@@ -357,13 +361,15 @@ function fogLayer() {
 // ---------- the adventurers: kept on the world, so their hit points carry from one encounter to the next ----------
 // up to two letters for a marker: 'Brakka' gives BR, 'Ilsa Vane' gives IV
 const initials = n => { const w = n.trim().split(/\s+/).filter(Boolean); return (w.length > 1 ? w[0][0] + w[w.length - 1][0] : (w[0] || '?').slice(0, 2)).toUpperCase(); };
-const visTokens = () => dun && dun.tokens ? dun.tokens.filter(t => t.role === 'hero' || dun.gm && dun.showEnemies) : [];
+const visTokens = () => dun && dun.tokens ? dun.tokens.filter(t => t.role === 'hero' || dun.showEnemies && dun.gm || t.role === 'npc' && npcSeen(t)) : [];
+// players see townsfolk wherever there is no fog
+const npcSeen = t => (PLAYER || dun.showEnemies) && (!dun.fog || !!dun.fog[Math.floor(t.y) * dun.D.w + Math.floor(t.x)]);
 function heroTokens(D, taken) {
   const hs = root.heroes || []; if (!hs.length) return [];
   // they start by the way in, or at the start of the road, filling the nearest free squares
-  const s = D.stairs.find(q => q.dir === 'in'), o = D.rooms[0], start = s ? [s.x, s.y] : D.road != null ? [1, Math.floor(roadY(D, 1))] : [Math.floor(o.cx), Math.floor(o.cy)];
-  const used = new Set(taken.map(t => Math.floor(t.x) + ',' + Math.floor(t.y))), seen = new Set([start.join()]), q = [start], spots = [];
-  while (q.length && spots.length < hs.length) { const [x, y] = q.shift(); if (G(D, x, y) === 1 && !used.has(x + ',' + y) && !(s && x === s.x && y === s.y) && !D.items.some(i => i.x === x && i.y === y && i.t !== 'rug')) spots.push([x, y]); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (x + dx) + ',' + (y + dy); if (!seen.has(k) && G(D, x + dx, y + dy)) { seen.add(k); q.push([x + dx, y + dy]); } } }
+  const s = D.stairs.find(q => q.dir === 'in'), o = D.rooms[0], up = D.house && D.stairs[0], start = s ? [s.x, s.y] : D.entry ? D.entry : up ? [up.x, up.y] : D.road != null ? [1, Math.floor(roadY(D, 1))] : [Math.floor(o.cx), Math.floor(o.cy)];
+  const room = D.house && new Set(D.rooms.flatMap(o => o.free || o.cells).map(c => c.join())), used = new Set(taken.map(t => Math.floor(t.x) + ',' + Math.floor(t.y))), seen = new Set([start.join()]), q = [start], spots = [];
+  while (q.length && spots.length < hs.length) { const [x, y] = q.shift(); if (G(D, x, y) === 1 && (!room || room.has(x + ',' + y)) && !used.has(x + ',' + y) && !(s && x === s.x && y === s.y) && !D.items.some(i => i.x === x && i.y === y && i.t !== 'rug')) spots.push([x, y]); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (x + dx) + ',' + (y + dy); if (!seen.has(k) && G(D, x + dx, y + dy)) { seen.add(k); q.push([x + dx, y + dy]); } } }
   return hs.map((h, i) => { const c = spots[i] || start; return { id: 'hero_' + h.id, hero: h.id, role: 'hero', name: h.name, short: initials(h.name), num: 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp: h.hp, maxHp: h.max, ac: h.ac, dead: h.hp <= 0 }; });
 }
 // copy adventurers' hit points back onto the world, so they are saved
@@ -431,7 +437,7 @@ function initStart() {
   const scopes = [...(fo ? [['room', `Enemies in ${esc(fo.name)}`]] : []), ...(f ? [['seen', 'Enemies the players can see']] : []), ['all', 'Every enemy on this level']];
   dialog(`<h2>Roll initiative</h2>${hs.length ? `<p>Type each adventurer's roll, or leave it empty to roll a d20 for them.</p><div class="row">${hs.map(t => `<label>${esc(t.name)}<input name="h_${t.hero}" type="number" min="-10" max="60" inputmode="numeric"></label>`).join('')}</div>` : '<p>Add adventurers to put them in the turn order too.</p>'}<label>Who is fighting<select name="scope">${scopes.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label><p class="note">Enemies roll a d20 plus their initiative bonus. Foes of the same kind in the same room act together.</p>${dlgEnd('Start combat')}`, v => {
     const fights = t => !t.dead && (v.scope === 'all' || v.scope === 'room' ? (v.scope === 'all' || t.room === dun.focus) : f[Math.floor(t.y) * dun.D.w + Math.floor(t.x)]);
-    const groups = new Map(); for (const t of dun.tokens) if (t.role !== 'hero' && fights(t)) { const g = groups.get(t.group) || groups.set(t.group, { name: t.name, ids: [], bonus: t.init }).get(t.group); g.ids.push(t.id); }
+    const groups = new Map(); for (const t of dun.tokens) if (t.role !== 'hero' && t.role !== 'npc' && fights(t)) { const g = groups.get(t.group) || groups.set(t.group, { name: t.name, ids: [], bonus: t.init }).get(t.group); g.ids.push(t.id); }
     const list = [...hs.map(t => { const n = parseInt(v['h_' + t.hero]); return { key: t.id, name: t.name, ids: [t.id], hero: true, bonus: 0, roll: isNaN(n) ? d20() : n }; }),
       ...[...groups.entries()].map(([k, g]) => ({ key: k, name: g.ids.length > 1 ? `${g.name} ×${g.ids.length}` : g.name, ids: g.ids, bonus: g.bonus, roll: d20() + g.bonus }))];
     if (!list.length) { toast('Nobody to put in the turn order yet'); return; }
@@ -534,7 +540,7 @@ function drawPresenter() {
   const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
   if (!on) return;
   const D = dun.D;
-  if (!dun.pimg) dun.pimg = drawDungeon(D, { gm: false, grid: true, ground: groundOf(dun.poi), liveAnim: true, hideMarks: true });
+  if (!dun.pimg) dun.pimg = drawDungeon(D, { gm: false, grid: true, ground: groundOf(dun.poi), liveAnim: true, hideMarks: true, keys: false });
   const img = dun.pimg, P = img.P, f = dun.fog;
   // frame what has been revealed, or the whole map without fog
   let x0 = 0, y0 = 0, x1 = D.w, y1 = D.h;
@@ -553,7 +559,7 @@ function drawPresenter() {
   drawFog(g, false, true);
   // enemy markers only where the players can see
   // the party is always shown; enemy markers only where the players can see
-  if (dun.tokens) { const seen = dun.tokens.filter(t => t.role === 'hero' || f && dun.showEnemies && f[Math.floor(t.y) * D.w + Math.floor(t.x)]); if (seen.length) drawDungeonTokens(g, D, img, seen, { turn: turnIds() }); }
+  if (dun.tokens) { const seen = dun.tokens.filter(t => t.role === 'hero' || t.role === 'npc' && npcSeen(t) || t.role !== 'npc' && f && dun.showEnemies && f[Math.floor(t.y) * D.w + Math.floor(t.x)]); if (seen.length) drawDungeonTokens(g, D, img, seen, { turn: turnIds() }); }
   drawRulers(g, D, img, k, v.s, v.x, v.y);
   drawInitStrip(g, k);
 }
@@ -584,9 +590,10 @@ function dunGridPos(e) {
   return { gx: ((e.clientX - r.left - dun.x) / dun.s - dun.img.pad) / P, gy: ((e.clientY - r.top - dun.y) / dun.s - dun.img.pad) / P, sx: e.clientX - r.left, sy: e.clientY - r.top };
 }
 function hitDunToken(gx, gy) {
-  if (!dun || !dun.tokens) return null; const l = visTokens();
-  for (let i = l.length - 1; i >= 0; i--) { const t = l[i]; if (dist(gx, gy, t.x, t.y) <= (t.role === 'boss' ? .58 : .5)) return t; }
-  return null;
+  // the nearest marker, with some room for error when the map is small on screen. Adventurers win a close call
+  if (!dun || !dun.tokens) return null; const slack = Math.min(.75, 15 / (dun.s * dun.img.P)); let best = null, bd = 1e9;
+  for (const t of visTokens()) { const d = dist(gx, gy, t.x, t.y), v = d - (t.role === 'hero' ? .12 : 0); if (d <= Math.max(t.role === 'boss' ? .58 : .5, slack) && v < bd) { bd = v; best = t; } }
+  return best;
 }
 function hitDunProp(list, gx, gy) {
   if (!list) return null;
@@ -594,7 +601,9 @@ function hitDunProp(list, gx, gy) {
   return null;
 }
 function wireDungeon() {
-  const el = $('#dun'); let drag = null, tokDrag = null, fogDrag = false;
+  const el = $('#dun'); let drag = null, tokDrag = null, fogDrag = false, lastTap = null, told = false;
+  const SHAKE = 7;                                // a press that moves less than this is a tap: touchpads wobble
+  const hold = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch {} };
   const redo = l => { const k = dun; openDungeon(k.poi, l); };
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
   const focusRoom = idx => { if (idx < 0 || idx >= dun.D.rooms.length) return; dun.hot = idx; mark(); const li = $('li[data-r="' + idx + '"]', el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
@@ -624,7 +633,7 @@ function wireDungeon() {
     if (b.dataset.iroll != null && dun.init) { const e = dun.init.list[+b.dataset.iroll]; dialog(`<h2>Initiative for ${esc(e.name)}</h2><label>Roll<input name="n" type="number" min="-10" max="60" value="${e.roll}" required autofocus></label>${dlgEnd('Save')}`, v => { const cur = dun.init.list[dun.init.turn]; e.roll = parseInt(v.n) || 0; initSort(cur); initPanel(true); dunDraw(); }); }
     if (k === 'hrest') { change(() => { for (const h of root.heroes || []) h.hp = h.max; }, { light: true, soft: true }); heroRefresh(); toast('The party is rested and back to full health'); }
     if (b.dataset.hedit) heroEdit(b.dataset.hedit);
-    if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { if (t.role === 'hero') continue; t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; } dunDraw(); toast('Enemy markers reset to spawn positions'); }
+    if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { if (t.role === 'hero') continue; t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; } dunDraw(); toast('Everyone but the adventurers is back where they started'); }
   });
   el.addEventListener('change', e => {
     const k = e.target.dataset.d;
@@ -637,10 +646,11 @@ function wireDungeon() {
     if (k === 'gm') { dun.gm = e.target.checked; redo(dun.level); }
     if (k === 'plevel' || k === 'psize') { const v = clamp(parseInt(e.target.value) || 1, 1, k === 'plevel' ? 20 : 10), par = { level: 3, size: 4, ...(world.doc.party || {}) }; par[k === 'plevel' ? 'level' : 'size'] = v; change(() => allDocs().forEach(d => d.party = { ...par }), { light: true, soft: true }); redo(dun.level); }
   });
-  el.addEventListener('wheel', e => { if (!e.target.closest('.stage')) return; e.preventDefault(); const r = $('.stage', el).getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = clamp(dun.s * Math.exp(-clamp(e.deltaY, -200, 200) * .002), .12, 4), k = s / dun.s; dun.x = x - (x - dun.x) * k; dun.y = y - (y - dun.y) * k; dun.s = s; dunDraw(); }, { passive: false });
+  el.addEventListener('wheel', e => { if (!e.target.closest('.stage')) return; e.preventDefault(); if (tokDrag) return;   // a second finger on the touchpad
+    const r = $('.stage', el).getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = clamp(dun.s * Math.exp(-clamp(e.deltaY, -200, 200) * .002), .12, 4), k = s / dun.s; dun.x = x - (x - dun.x) * k; dun.y = y - (y - dun.y) * k; dun.s = s; dunDraw(); }, { passive: false });
   el.addEventListener('contextmenu', e => {
     if (e.target.tagName !== 'CANVAS' || !dun.gm) return;
-    e.preventDefault(); drag = null; tokDrag = null;
+    e.preventDefault(); drag = null; tokDrag = null; dun.dragTok = null; dun.held = null; dun.box = null;
     const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy);
     if (tok) {
       if (tok.room != null) focusRoom(tok.room);
@@ -649,7 +659,7 @@ function wireDungeon() {
       const list = dun.sel.size > 1 ? dun.tokens.filter(t => dun.sel.has(t.id)) : [tok], many = list.length > 1, hero = !many && tok.role === 'hero';
       dunDraw();
       const title = many ? `${list.length} markers selected` : esc(tok.name) + (tok.num ? ' #' + tok.num : '') + ' (' + tok.hp + '/' + tok.maxHp + ' HP)';
-      showMenu(e.clientX, e.clientY, many ? 'Markers' : hero ? 'Adventurer' : 'Enemy marker', '<b>' + title + '</b><button role="menuitem" data-a="hp">Damage or heal…</button><button role="menuitem" data-a="dead">' + (list.every(t => t.dead) ? (hero ? 'Back on their feet' : 'Revive') : (hero ? 'Mark as down' : 'Mark defeated')) + '</button>' + (hero ? '<button role="menuitem" data-a="edit">Edit adventurer</button>' : list.some(t => t.role !== 'hero') ? '<button role="menuitem" data-a="reset">Reset to spawn</button>' : ''), b => {
+      showMenu(e.clientX, e.clientY, many ? 'Markers' : hero ? 'Adventurer' : tok.role === 'npc' ? 'Townsfolk' : 'Enemy marker', '<b>' + title + '</b><button role="menuitem" data-a="hp">Damage or heal…</button><button role="menuitem" data-a="dead">' + (list.every(t => t.dead) ? (hero ? 'Back on their feet' : 'Revive') : (hero ? 'Mark as down' : 'Mark defeated')) + '</button>' + (hero ? '<button role="menuitem" data-a="edit">Edit adventurer</button>' : list.some(t => t.role !== 'hero') ? '<button role="menuitem" data-a="reset">Reset to spawn</button>' : ''), b => {
         const a = b.dataset.a;
         if (a === 'hp') return hpDialog(list);
         if (a === 'edit') return heroEdit(tok.hero);
@@ -668,29 +678,31 @@ function wireDungeon() {
   });
   el.addEventListener('pointerdown', e => {
     if (e.target.tagName !== 'CANVAS' || e.button) return;
-    if (dun.fogTool && dun.fog && dun.gm) { const { gx, gy } = dunGridPos(e); fogDrag = true; try { e.target.setPointerCapture(e.pointerId); } catch {} fogBrush(gx, gy, dun.fogTool === 'show'); return; }
-    const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy);
-    if (tok) { tokDrag = { tok, sx: e.clientX, sy: e.clientY, dist: 0, ox: tok.x - gx, oy: tok.y - gy, multi: e.shiftKey || e.ctrlKey || e.metaKey }; dun.dragTok = tok; showTip(null); try { e.target.setPointerCapture(e.pointerId); } catch {} dunDraw(); return; }
-    if (e.shiftKey || e.ctrlKey || e.metaKey) { dun.box = [gx, gy, gx, gy]; try { e.target.setPointerCapture(e.pointerId); } catch {} return; }
-    drag = [e.clientX, e.clientY, 0]; try { e.target.setPointerCapture(e.pointerId); } catch {}
+    const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy); hold(e.target, e);
+    // a fog brush paints over everything except adventurers, who can still be moved
+    if (dun.fogTool && dun.fog && dun.gm && !(tok && tok.role === 'hero')) { fogDrag = true; fogBrush(gx, gy, dun.fogTool === 'show'); return; }
+    if (tok) { tokDrag = { tok, x0: e.clientX, y0: e.clientY, far: 0, ox: tok.x - gx, oy: tok.y - gy, multi: e.shiftKey || e.ctrlKey || e.metaKey, tap: lastTap && lastTap.tok === tok && performance.now() - lastTap.t < 600 }; dun.dragTok = tok; showTip(null); dunDraw(); return; }
+    if (e.shiftKey || e.ctrlKey || e.metaKey) { dun.box = [gx, gy, gx, gy]; return; }
+    drag = [e.clientX, e.clientY, 0, e.clientX, e.clientY];
   });
   el.addEventListener('pointermove', e => {
     if (dun && dun.box) { const { gx, gy } = dunGridPos(e); dun.box[2] = gx; dun.box[3] = gy; dunDraw(); return; }
     if (fogDrag) { const { gx, gy } = dunGridPos(e); fogBrush(gx, gy, dun.fogTool === 'show'); return; }
     if (tokDrag) {
-      const { gx, gy } = dunGridPos(e);
-      tokDrag.dist += Math.abs(e.clientX - tokDrag.sx) + Math.abs(e.clientY - tokDrag.sy);
-      tokDrag.sx = e.clientX; tokDrag.sy = e.clientY;
+      if (!e.buttons && e.pointerType === 'mouse') return letGo(e);   // the release was missed
+      const { gx, gy } = dunGridPos(e); tokDrag.far = Math.max(tokDrag.far, dist(e.clientX, e.clientY, tokDrag.x0, tokDrag.y0));
+      if (tokDrag.far < SHAKE) return;
       tokDrag.tok.x = clamp(gx + tokDrag.ox, .4, dun.D.w - .4);
       tokDrag.tok.y = clamp(gy + tokDrag.oy, .4, dun.D.h - .4);
       dunDraw(); return;
     }
-    if (drag) { dun.x += e.clientX - drag[0]; dun.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY, drag[2] + Math.abs(e.clientX - drag[0]) + Math.abs(e.clientY - drag[1])]; showTip(null); dunDraw(); return; }
+    if (drag) { dun.x += e.clientX - drag[0]; dun.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY, Math.max(drag[2], dist(e.clientX, e.clientY, drag[3], drag[4])), drag[3], drag[4]]; showTip(null); dunDraw(); return; }
     if (e.target.tagName === 'CANVAS' && dun && dun.img) {
       const { gx, gy, sx, sy } = dunGridPos(e), tok = hitDunToken(gx, gy), prevHover = dun.hoverTok;
       dun.hoverTok = tok;
-      { const cx = Math.floor(gx), cy = Math.floor(gy), on = cx >= 0 && cy >= 0 && cx < dun.D.w && cy < dun.D.h ? [cx, cy] : null; if (String(on) !== String(dun.hoverCell)) { dun.hoverCell = on; if (dun.grid && !dunAnimTimer) dunDraw(); } }
-      if (tok) { e.target.style.cursor = 'pointer'; showTip(tok.name + (tok.num ? ' #' + tok.num : '') + ' • ' + cellName(Math.floor(tok.x), Math.floor(tok.y)) + ' • AC ' + tok.ac + ' • HP ' + tok.hp + '/' + tok.maxHp + (tok.dead ? ' (Defeated)' : '') + ' — Drag to move. Click to mark ' + (tok.role === 'hero' ? 'down' : 'defeated') + '. Shift-click to select several.', sx, sy); if (prevHover !== tok) dunDraw(); return; }
+      { const cx = Math.floor(gx), cy = Math.floor(gy), on = cx >= 0 && cy >= 0 && cx < dun.D.w && cy < dun.D.h ? [cx, cy] : null; if (String(on) !== String(dun.hoverCell)) { dun.hoverCell = on; if ((dun.grid || dun.held) && !dunAnimTimer) dunDraw(); } }
+      if (tok && tok.role === 'npc') { e.target.style.cursor = 'pointer'; showTip(dun.gm ? tok.note + ' — Drag to move, or tap and then tap a square.' : null, sx, sy); if (prevHover !== tok) dunDraw(); return; }
+      if (tok) { e.target.style.cursor = 'pointer'; showTip(tok.name + (tok.num ? ' #' + tok.num : '') + ' • ' + cellName(Math.floor(tok.x), Math.floor(tok.y)) + ' • AC ' + tok.ac + ' • HP ' + tok.hp + '/' + tok.maxHp + (tok.dead ? (tok.role === 'hero' ? ' (Down)' : ' (Defeated)') : '') + (tok.role === 'hero' ? ' — Drag to move, or tap and then tap a square. Right-click for more.' : ' — Drag to move. Click to mark defeated. Shift-click to select several.'), sx, sy); if (prevHover !== tok) dunDraw(); return; }
       const ch = hitDunProp(dun.img.anim && dun.img.anim.chests, gx, gy);
       if (ch) { e.target.style.cursor = 'pointer'; const rm = ch.room != null ? dun.D.rooms[ch.room] : null; showTip('Treasure chest (' + (ch.opened ? 'Open' : 'Closed') + ')' + (rm && rm.loot ? ': ' + rm.loot : '') + ' — Click to ' + (ch.opened ? 'close' : 'open'), sx, sy); if (prevHover) dunDraw(); return; }
       const tr = dun.gm ? hitDunProp(dun.img.anim && dun.img.anim.traps, gx, gy) : null;
@@ -698,18 +710,32 @@ function wireDungeon() {
       e.target.style.cursor = 'grab'; showTip(null); if (prevHover) dunDraw();
     }
   });
+  // let go of a marker: a tap picks it up or selects it, a drag drops it on the square
+  const letGo = e => {
+    const td = tokDrag, t = td.tok; tokDrag = null; dun.dragTok = null;
+    if (td.far < SHAKE) {
+      if (e.type === 'pointercancel') { dunDraw(); return; }
+      if (td.multi) { dun.held = null; dun.sel.has(t.id) ? dun.sel.delete(t.id) : dun.sel.add(t.id); if (dun.sel.size) toast(`${dun.sel.size} selected. Right-click one of them to damage or heal them all.`); }
+      else if (dun.sel.size) dun.sel.clear();
+      else if (t.role === 'hero' || t.role === 'npc') { dun.held = dun.held === t.id ? null : t.id; if (dun.held && !told) { told = true; toast('Now tap a square to move them there'); } }
+      else { t.dead = !t.dead; dun.held = null; lastTap = { tok: t, t: performance.now() }; }
+      if (t.room != null) focusRoom(t.room);
+    } else {
+      if (td.tap && t.role !== 'hero' && t.role !== 'npc') t.dead = !t.dead;   // tap, then hold and drag: the tap was only the start of the drag
+      dun.held = null; const cx = Math.floor(t.x), cy = Math.floor(t.y); if (dun.grid && G(dun.D, cx, cy) > 0) { t.x = cx + .5; t.y = cy + .5; }
+    }
+    dunDraw();
+  };
+  // the system can take a press away part-way through: finish it tidily
+  const lost = e => { if (tokDrag) letGo({ type: 'pointercancel' }); if (fogDrag) { fogDrag = false; fogSave(); } if (dun && dun.box) { dun.box = null; dunDraw(); } drag = null; };
+  el.addEventListener('pointercancel', lost); el.addEventListener('lostpointercapture', lost);
   el.addEventListener('pointerup', e => {
     if (dun && dun.box) { const b = dun.box, [x0, x1] = [Math.min(b[0], b[2]), Math.max(b[0], b[2])], [y0, y1] = [Math.min(b[1], b[3]), Math.max(b[1], b[3])]; for (const t of visTokens()) if (t.x >= x0 && t.x <= x1 && t.y >= y0 && t.y <= y1) dun.sel.add(t.id); dun.box = null; if (dun.sel.size) toast(`${dun.sel.size} selected. Right-click one of them to damage or heal them all.`); dunDraw(); return; }
     if (fogDrag) { fogDrag = false; fogSave(); return; }
-    if (tokDrag) {
-      const td = tokDrag; tokDrag = null; dun.dragTok = null;
-      if (td.dist < 5 && td.multi) { dun.sel.has(td.tok.id) ? dun.sel.delete(td.tok.id) : dun.sel.add(td.tok.id); }
-      else if (td.dist < 5) { if (dun.sel.size) dun.sel.clear(); else { td.tok.dead = !td.tok.dead; heroSave([td.tok]); } if (td.tok.room != null) focusRoom(td.tok.room); }
-      else if (dun.grid) { const cx = Math.floor(td.tok.x), cy = Math.floor(td.tok.y); if (G(dun.D, cx, cy) > 0) { td.tok.x = cx + .5; td.tok.y = cy + .5; } }
-      dunDraw(); return;
-    }
-    if (drag && drag[2] < 5) {
+    if (tokDrag) return letGo(e);
+    if (drag && drag[2] < SHAKE) {
       const { gx, gy } = dunGridPos(e), x = Math.floor(gx), y = Math.floor(gy);
+      if (dun.held) { const t = dun.tokens.find(q => q.id === dun.held); dun.held = null; drag = null; if (t && G(dun.D, x, y) > 0) { t.x = x + .5; t.y = y + .5; } dunDraw(); return; }
       const st = dun.D.stairs.find(q => q.x === x && q.y === y && q.dir !== 'in');
       drag = null; if (dun.sel.size) { dun.sel.clear(); dunDraw(); }
       if (st && st.to != null) { redo(st.to); return; }
@@ -787,7 +813,7 @@ function wire() {
   document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; });
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
   addEventListener('keydown', e => { if ((e.key === 'n' || e.key === 'N') && dun && dun.init && !$('#dun').hidden && !$('#dlg').open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { initStep(1); return; }
-  if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && dun.sel && dun.sel.size) { dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
+  if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && (dun.held || dun.sel && dun.sel.size)) { dun.held = null; dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
   on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
