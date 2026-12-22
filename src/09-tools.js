@@ -740,7 +740,7 @@ function changeRoom(fn) {
   openDungeon(poi, k.level, k.level); Object.assign(dun, { x: k.x, y: k.y, s: k.s, hot: k.hot }); dunDraw(); const li = $(`#dun li[data-r="${k.hot}"]`); if (li) { li.classList.add('on'); li.scrollIntoView({ block: 'nearest' }); }
 }
 function addToRoom(q) { const l = dun.level; changeRoom(p => { p.extras = { ...(p.extras || {}) }; p.extras[l] = [...(p.extras[l] || []), { ...q, id: 'e' + world.doc.nextId++ }]; }); }
-function dropExtra(id) { const l = dun.level; changeRoom(p => { p.extras = { ...p.extras, [l]: p.extras[l].filter(q => q.id !== id) }; }); toast('Removed. Undo brings it back.'); }
+function dropExtra(id) { const l = dun.level; changeRoom(p => { if (id.startsWith('q:')) { p.quests = p.quests.filter(q => 'q:' + q.job !== id); return; } p.extras = { ...p.extras, [l]: p.extras[l].filter(q => q.id !== id) }; }); toast('Removed. Undo brings it back.'); }
 function roomMenu(x, y, sx, sy) {
   const D = dun.D, i = roomAt(D, x, y); if (i < 0) return; const o = D.rooms[i], field = D.layout === 'field', at = { room: i, x, y }; dun.hot = i; $$('#dun li[data-r]').forEach((l, k) => l.classList.toggle('on', k === i)); dunDraw();
   const fogged = dun.fog && o.cells.some(c => !dun.fog[c[1] * D.w + c[0]]);

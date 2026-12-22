@@ -55,7 +55,7 @@ function genDungeon(doc, poi, level) {
   const D = { kind, layout, depth, level, size: plan.size || 'medium', busy: plan.busy == null ? 1 : plan.busy, rooms: [], doors: [], items: [], shapes: [], stairs: [] };
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
-  stock(D, doc, poi, r, kind); addExtras(D, doc, poi);
+  stock(D, doc, poi, r, kind); addExtras(D, doc, poi); addQuests(D, doc, poi);
   stageEvents(D, r, kind); lightUp(D, kind);
   // whatever lives nearby, the one in the middle of a troll bridge is the troll
   if (kind === 'trollbridge') for (const o of D.rooms) if (o.boss || o.name === ROAD.trollbridge.centre) for (const f of o.foes) { f.n = 'bridge troll'; f.c = 1; }
@@ -474,7 +474,7 @@ const plural = (n, c) => c === 1 ? n : /swarm$|pack$|flock$|crew$/.test(n) ? n +
 // ---------- how long a place takes to play, as 1-5 clocks ----------
 const LENGTHS = ['', 'A quick stop, about an hour', 'Half an evening, about 2 hours', 'A full evening, 3 to 4 hours', 'A long one, about 2 evenings', 'An expedition, 3 evenings or more'];
 const lengthCache = new Map();
-const lengthKey = (doc, poi) => [poi.seed, poi.reroll || 0, poi.kind, doc.params.theme, JSON.stringify(poi.plan || 0), JSON.stringify(poi.extras || 0)].join();
+const lengthKey = (doc, poi) => [poi.seed, poi.reroll || 0, poi.kind, doc.params.theme, JSON.stringify(poi.plan || 0), JSON.stringify(poi.extras || 0), JSON.stringify(poi.quests || 0)].join();
 const lengthKnown = (doc, poi) => !!poi.clocks || lengthCache.has(lengthKey(doc, poi));
 function placeClocks(doc, poi) {
   if (!PLACE_KINDS[poi.kind]) return 0;

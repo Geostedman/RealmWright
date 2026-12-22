@@ -256,7 +256,7 @@ function fillRooms(D, site, r) {
 }
 // a marker for each of them: owners behind the counter, guards by the doors, everyone else near a seat
 function spawnPeople(D, taken) {
-  if (!D.house) return []; const out = [], r = makeRng(D.seed + 31), rf = makeRng(D.seed + 57), key = (x, y) => x + ',' + y, used = new Set(taken.map(t => key(Math.floor(t.x), Math.floor(t.y)))), SEAT = /^(rtable|table|longtable|pew|bench|stool|desk|workbench|mstall|bed|oven)$/;
+  if (!D.house) return spawnGuests(D, taken); const out = [], r = makeRng(D.seed + 31), rf = makeRng(D.seed + 57), key = (x, y) => x + ',' + y, used = new Set(taken.map(t => key(Math.floor(t.x), Math.floor(t.y)))), SEAT = /^(rtable|table|longtable|pew|bench|stool|desk|workbench|mstall|bed|oven)$/;
   for (const i of D.items) if (/^(chest|trap|stairs)$/.test(i.t)) used.add(key(i.x, i.y));
   D.rooms.forEach((o, k) => {
     const inside = i => i.x >= o.x && i.y >= o.y && i.x < o.x + o.w && i.y < o.y + o.h, seats = D.items.filter(i => SEAT.test(i.t) && inside(i)), stools = seats.filter(i => i.t === 'stool').map(i => [i.x, i.y]), near = (c, i) => Math.max(Math.max(0, Math.abs(c[0] - i.x) - ((i.w || 1) - 1) / 2), Math.max(0, Math.abs(c[1] - i.y) - ((i.h || 1) - 1) / 2)), doors = D.doors.filter(d => o.cells.some(c => c[0] === d.x && c[1] === d.y));
