@@ -1177,7 +1177,7 @@ class MapView {
       g.save(); g.translate(p[0], p[1]); g.rotate(la); this.text(g, str, 0, off, { size: fs, weight: nat ? 700 : 500, style: nat ? '' : 'italic', space, halo: l.kind === 'sea' || l.kind === 'bay' ? INK.sea : INK.paper, hw: 5, alpha: nat ? .82 : .92 }); g.restore();
     }
     for (let i = jobs.length - 1; i >= 0; i--) jobs[i]();
-    if (!this.viewer) drawMemos(this, g, hits); drawMeasure(this, g); if (this.brush) this.brush.draw(this, g);
+    drawJobMarks(this, g); if (!this.viewer) drawMemos(this, g, hits); drawMeasure(this, g); if (this.brush) this.brush.draw(this, g);
     this.hits = hits; this.scaleBar(g);
   }
   measure(g, t, fs, w) { const k = t + '|' + w; this.mw = this.mw || new Map(); let v = this.mw.get(k); if (!v) { g.font = `${w} 20px ${SERIF}`; v = g.measureText(t).width / 20; this.mw.set(k, v); } return v * fs; }

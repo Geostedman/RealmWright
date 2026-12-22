@@ -62,7 +62,7 @@ function editGuild(g, at) {
       if (isNew) next.id = 'g' + doc.nextId++; doc.guilds = isNew ? [...(doc.guilds || []), next] : doc.guilds.map(q => q.id === next.id ? next : q); if (!isNew) tellHalls(doc, next, was);
       for (const p of towns) { const has = hallOf(p, next.id), want = ids.has(p.id); if (want && !has) foundHall(doc, p, next, at && p === at.poi ? at.spot : null); if (!want && has) closeHall(p, next.id); }
     });
-    guildsChanged(); if (at) { const s = hallOf(at.poi, next.id); if (s) return openHall(at.poi, next.id); } openGuild(next.id); toast(`${next.name} has ${ids.size} hall${ids.size === 1 ? '' : 's'}`); };
+    guildsChanged(); jobsChanged(); if (at) { const s = hallOf(at.poi, next.id); if (s) return openHall(at.poi, next.id); } openGuild(next.id); toast(`${next.name} has ${ids.size} hall${ids.size === 1 ? '' : 's'}`); };
     ids.size > 5 ? busy(go, 'Opening guild halls') : go();   // laying out many towns takes a moment
   });
   const count = () => { $('[data-count]', d).textContent = `${$$('[name=hall]:checked', d).length} of ${towns.length}`; }; count(); d.onchange = e => {
@@ -82,22 +82,23 @@ function guildsChanged() { if ($('#forge') && !$('#forge').hidden && !facs && !t
 function openGuild(gid) {
   const g = guildById(gid); if (!g) return; map.sel = map.selShop = null; const halls = hallsOf(gid);
   const e = panel(`<div class="head"><span class="badge">${svg('person', 26)}</span><div><h2>${esc(g.name)}</h2><p>${esc(GUILDS[g.kind][1])}</p></div><button class="btn icon bare" data-x aria-label="Close details">${svg('close')}</button></div><div class="scroll">${g.secret && !PLAYER ? `<span class="tag">${svg('hide', 14)} Hidden from players</span>` : ''}<p>${esc(g.what)}.</p>${PLAYER || !g.notes ? '' : `<h3>Storyteller notes</h3><p class="notes">${esc(g.notes)}</p>`}
-  <h3>Halls</h3>${halls.length ? `<div class="facs">${halls.map(p => `<button data-hall="${gid}" data-town="${p.id}"><b>${esc(p.name)}</b><span>${esc(TOWN_KINDS[p.kind].label)}</span></button>`).join('')}</div>` : '<p class="note">No halls yet. Choose Edit to pick towns.</p>'}
+  ${jobsBox('guild|' + gid)}<h3>Halls</h3>${halls.length ? `<div class="facs">${halls.map(p => `<button data-hall="${gid}" data-town="${p.id}"><b>${esc(p.name)}</b><span>${esc(TOWN_KINDS[p.kind].label)}</span></button>`).join('')}</div>` : '<p class="note">No halls yet. Choose Edit to pick towns.</p>'}
   ${PLAYER ? '' : `<div class="acts"><button class="btn" data-g="edit">${svg('edit', 18)}Edit</button><button class="btn" data-g="del">${svg('trash', 18)}Delete</button></div>`}</div>`);
   e.onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if (b.hasAttribute('data-x')) return closeInfo(); if (guildClick(b)) return; if (b.dataset.g === 'edit') editGuild(g);
-    if (b.dataset.g === 'del') { change(d => { d.pois.forEach(p => closeHall(p, gid)); d.guilds = d.guilds.filter(q => q.id !== gid); }); guildsChanged(); closeInfo(); toast(`${g.name} and its halls are gone. Undo brings them back.`); } };
+    if (b.dataset.g === 'del') { change(d => { d.pois.forEach(p => closeHall(p, gid)); d.guilds = d.guilds.filter(q => q.id !== gid); if (d.jobs) d.jobs = d.jobs.filter(j => j.guild !== gid); }); guildsChanged(); closeInfo(); toast(`${g.name} and its halls are gone. Undo brings them back.`); } };
 }
 // in a hall's details: the guild it belongs to, and where else it is
 function guildLinks(gid, poi) {
   const g = gid && guildById(gid); if (!g) return ''; const l = hallsOf(gid).filter(p => p !== poi);
-  return `<p>${l.length ? `Also has a hall in ${l.slice(0, 4).map(p => `<button class="btn small" data-hall="${gid}" data-town="${p.id}">${esc(p.name)}</button>`).join(' ')}${l.length > 4 ? ` and ${l.length - 4} more` : ''}.` : 'This is its only hall.'}</p><div class="acts"><button class="btn small" data-guild="${gid}">About the guild</button></div>`;
+  return `<p>${l.length ? `Also has a hall in ${l.slice(0, 4).map(p => `<button class="btn small" data-hall="${gid}" data-town="${p.id}">${esc(p.name)}</button>`).join(' ')}${l.length > 4 ? ` and ${l.length - 4} more` : ''}.` : 'This is its only hall.'}</p><div class="acts"><button class="btn small" data-guild="${gid}">About the guild</button></div>${jobsBox(`hall|${gid}|${poi.id}`)}`;
 }
 function guildClick(b) {
+  if (jobClick(b)) return true;
   if (b.dataset.guild) { openGuild(b.dataset.guild); return true; }
   if (b.dataset.hall) { const p = world.byId.get(b.dataset.town), ref = p && hallOf(p, b.dataset.hall); if (ref) { openHall(p, b.dataset.hall); const s = siteOf(world, p, ref); if (s) map.flyTo(s.x, s.y, 900); } return true; }
   if (b.dataset.newguild != null) { editGuild(null); return true; } return false;
 }
-const guildsHtml = () => `<div class="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${(world.doc.guilds || []).length ? `<div class="facs">${world.doc.guilds.map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button></div>`;
+const guildsHtml = () => `<div class="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${(world.doc.guilds || []).length ? `<div class="facs">${world.doc.guilds.map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${jobsBox('log')}</div>`;
 // for player copies: a hidden guild leaves no trace, and nobody gets the notes
 function hideGuilds(d) {
   if (!d.guilds) return; for (const g of d.guilds) if (g.secret) for (const p of d.pois) { for (const s of p.extraShops || []) if (s.guild === g.id && p.insides) delete p.insides[s.id]; closeHall(p, g.id); }
