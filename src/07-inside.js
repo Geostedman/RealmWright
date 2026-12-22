@@ -270,7 +270,7 @@ function spawnPeople(D, taken) {
           if (door < 2) v -= 3; return v + (seats.some(i => near(c, i) <= 1) ? 2.5 : 0);
         };
         const c = cand.map(c => [score(c), c]).sort((a, b) => b[0] - a[0])[0][1]; used.add(key(c[0], c[1]));
-        const folk = f.folk || rf.pick(D.folkPool), b = f.who === 'guard' && f.b, hp = b ? b.hp : 4; out.push({ id: `npc_${k}_${fi}_${m}`, group: `npc_${k}_${fi}`, init: 0, room: k, name, named: !!f.name, folk, face: hashStr(D.seed + name + fi + '.' + m), note: f.name ? cap1(f.text) : `${name}, ${folk}, ${f.who === 'guard' ? 'on duty' : f.text.split(', ').slice(1).join(', ')}`, role: 'npc', short: '', num: n > 1 ? m + 1 : 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp, maxHp: hp, ac: b ? b.ac : f.who === 'guard' ? 14 : 10, dead: false });
+        const folk = f.folk || rf.pick(D.folkPool), b = f.who === 'guard' && f.b, hp = b ? b.hp : 4; out.push({ id: `npc_${k}_${fi}_${m}`, group: `npc_${k}_${fi}`, init: 0, room: k, name, named: !!f.name, folk, face: hashStr(D.seed + name + fi + '.' + m), note: f.name ? cap1(f.text) : `${name}, ${folk}, ${f.who === 'guard' ? 'on duty' : f.text.split(', ').slice(1).join(', ')}`, role: 'npc', keeper: f.who === 'keeper', short: '', num: n > 1 ? m + 1 : 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp, maxHp: hp, ac: b ? b.ac : f.who === 'guard' ? 14 : 10, dead: false });
       }
     });
   });

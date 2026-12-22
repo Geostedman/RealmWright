@@ -222,3 +222,9 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 .guilds > .btn + .btn { margin-top: 8px; }
 .boats th { text-align: left; font-weight: 600; padding: 4px 6px 4px 0; } .boats td, .boats th { vertical-align: top; } .boats td .note { display: block; margin: 0; } details .job { border-left: 3px solid var(--ink); padding: 2px 0 2px 12px; margin: 10px 0 14px; }
 .quests { padding: 4px 18px 12px; border-bottom: 1.5px solid var(--ink); } .quests h4 { font-size: 19px; }
+.shopbar { padding: 12px 18px; border-bottom: 1.5px solid var(--ink); }
+dialog:has(.wares) { width: 600px; overflow: hidden; } .wares .row { display: flex; gap: 8px; } .wares .row input { flex: 1 1 0; min-width: 0; } .wares .row select { flex: 0 1 190px; min-width: 0; } .wares .end { align-items: center; flex-wrap: wrap; }
+.say { font-style: italic; margin: 0; } .say b { font-style: normal; } .found { margin: 0; font-weight: 600; }
+.warelist { height: min(52vh, 520px); overflow-y: auto; border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); padding-right: 8px; } .warelist h3 { margin: 14px 0 4px; } .warelist table { width: 100%; border-collapse: collapse; }
+.warelist td { padding: 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); vertical-align: top; } .warelist td:last-child { text-align: right; white-space: nowrap; padding-left: 14px; } .warelist small { display: block; font-size: 14px; color: var(--mute); }
+.wareboard { position: absolute; inset: 5vh max(5vw, calc(50vw - 480px)); display: flex; flex-direction: column; gap: 10px; padding: 22px 28px; background: var(--paper); color: var(--ink); border: 3px solid var(--ink); border-radius: 14px 18px 13px 19px; font-size: 19px; } .wareboard h2 { margin: 0; } .wareboard .warelist { flex: 1; height: auto; min-height: 0; scrollbar-width: none; }

@@ -19,6 +19,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - The same menu adds a **storyteller note**, or **measures a journey** along the roads with travel time on foot and riding. Right-click a place to reveal or hide it
 - **Towns** have different street plans (winding, grid, rings, mixed or one long street) and named big buildings. Edit a town to choose its street plan
 - **Go inside any building**: shops, big buildings and houses open as small encounter maps, furnished for their trade, the world's mood and the people who live there, with a small everyday scene and markers for the owner, staff, guests and regulars. Add trouble when you want a fight
+- **Go shopping**: enter a shop and tap the shopkeeper to see everything they sell, with prices. Search for an item, and if they do not have it they say who in town does. The list shows on the players' screen too
 - **Move markers** on an encounter map by dragging them, or tap an adventurer and then tap a square. Shift-click selects several, and right-click deals damage or marks someone down. Players never see the room numbers
 - **Right-click a room** on an encounter map to add a monster, trap or treasure
 - **Encounters** list each trap's rolls and a simple stat block for every creature, scaled to the party level you set
@@ -54,6 +55,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `04-races.js`, `09-factions.js` | peoples, and faction land and relations |
 | `06-harbor.js` | harbor offices, trading ports, shipyards, sea routes and boats for hire or sale |
 | `09-guilds.js`, `09-jobs.js` | guilds with halls in several towns, and their job boards |
+| `09-shops.js` | what every kind of shop sells, and talking to the shopkeeper |
 | `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |
 | `08-solid.js` | the 3D buildings and bridges |
