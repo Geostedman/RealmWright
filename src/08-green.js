@@ -1,5 +1,5 @@
 // ---------- what stands in the squares and parks of a town: the fountain or well, market stalls, and trees ----------
-function treeSolid(S, x, y, k, kind, h) {         // k: height in miles. h: a number from 0 to 1 that belongs to the tree
+function treeSolid(S, x, y, k, kind, h, few) {    // k: height in miles. h: a number from 0 to 1 that belongs to the tree. few: fewer sides, for small ones
   const leaf = { leafy: 'L0', conifer: 'L1', palm: 'L2', leafgold: 'T0', leafred: 'T1', bloom: 'T2', snowpine: 'T3' }[kind] || 'L0', a = h * 6.28;
   if (kind === 'dead') { solidSpire(S, ngon(x, y, k * .09, 5), 0, k * .95, 'dark'); for (let i = 0; i < 4; i++) { const b = a + i * 1.7, l = k * .34, z = k * (.3 + i * .12), c = Math.cos(b), s = Math.sin(b); solidFace(S, [[x, y, z], [x + c * l, y + s * l, z + k * .26], [x, y, z + k * .09]], 'dark', [s, -c, 0]); solidFace(S, [[x, y, z], [x + c * l, y + s * l, z + k * .26], [x, y, z + k * .09]], 'dark', [-s, c, 0]); } return; }
   if (kind === 'palm') {
@@ -7,11 +7,12 @@ function treeSolid(S, x, y, k, kind, h) {         // k: height in miles. h: a nu
     for (let i = 0; i < 7; i++) { const b = a + i * .898, c = Math.cos(b), s = Math.sin(b), w = k * .1, m = k * .28, e = k * .5; solidFace(S, [[tx, ty, k * .8], [tx + c * m - s * w, ty + s * m + c * w, k * .86], [tx + c * e, ty + s * e, k * .66], [tx + c * m + s * w, ty + s * m - c * w, k * .86]], leaf, [c * .35, s * .35, 1]); } return;
   }
   if (kind === 'cactus') { solidRise(S, ngon(x, y, k * .1, 6), 0, ngon(x, y, k * .085, 6), k * .82, 'L1', 'L1'); for (const d of [-1, 1]) { const c = Math.cos(a) * d, s = Math.sin(a) * d * .5, z = k * (d > 0 ? .3 : .42), q = slab(x + c * k * .17, y + s * k * .17, k * .2, k * .1, Math.atan2(s, c)), e = slab(x + c * k * .24, y + s * k * .24, k * .1, k * .1, Math.atan2(s, c)); solidBlock(S, q, z, z + k * .1, 'L1'); solidBlock(S, e, z + k * .1, z + k * .32, 'L1'); } return; }
-  solidRise(S, ngon(x, y, k * .065, 4), 0, ngon(x, y, k * .055, 4), k * .34, 'wood', null);
-  if (kind === 'conifer' || kind === 'snowpine') { for (const [z, r, t] of [[.2, .34, .74], [.48, .25, 1.12]]) solidSpire(S, ngon(x, y, k * r, 6, a), k * z, k * t, leaf); return; }
-  // a lumpy round crown, inked around the outside only
-  const from = S.faces.length, ring = (r, z) => [ngon(x, y, k * r, 8, a).map((q, i) => { const w = 1 + .1 * Math.cos(i * 2.36 + h * 9); return [x + (q[0] - x) * w, y + (q[1] - y) * w]; }), k * z], tiers = [ring(.2, .26), ring(.4, .46), ring(.36, .74), ring(.17, .98)];
-  for (let i = 0; i < 3; i++) solidRise(S, tiers[i][0], tiers[i][1], tiers[i + 1][0], tiers[i + 1][1], leaf, i === 2 ? leaf : null); for (let i = from; i < S.faces.length; i++) S.faces[i].soft = true; S.rim = k * .035; S.mid = [x, y, k * .6];
+  const soften = () => { for (const f of S.faces) if (f.c === leaf) f.soft = true; S.rim = k * .035; S.mid = [x, y, k * .6]; };   // inked around the outside only
+  solidRise(S, ngon(x, y, k * .065, few ? 3 : 4), 0, ngon(x, y, k * .055, few ? 3 : 4), k * .34, 'wood', null);
+  if (kind === 'conifer' || kind === 'snowpine') { for (const [z, r, t] of [[.2, .34, .74], [.48, .25, 1.12]]) solidSpire(S, ngon(x, y, k * r, few ? 5 : 6, a), k * z, k * t, leaf); if (few) soften(); return; }
+  // a lumpy round crown
+  const ring = (r, z) => [ngon(x, y, k * r, few ? 6 : 8, a).map((q, i) => { const w = 1 + .1 * Math.cos(i * 2.36 + h * 9); return [x + (q[0] - x) * w, y + (q[1] - y) * w]; }), k * z], tiers = few ? [ring(.24, .26), ring(.42, .56), ring(.2, .98)] : [ring(.2, .26), ring(.4, .46), ring(.36, .74), ring(.17, .98)], last = tiers.length - 2;
+  for (let i = 0; i <= last; i++) solidRise(S, tiers[i][0], tiers[i][1], tiers[i + 1][0], tiers[i + 1][1], leaf, i === last ? leaf : null); soften();
 }
 const townTree = theme => theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : theme === 'pirate' || theme === 'desert' ? 'palm' : 'leafy';
 function townGreens(C, poi, theme, T, add) {
@@ -53,11 +54,11 @@ function townGreens(C, poi, theme, T, add) {
 const TREE3D = new Set(['leafy', 'conifer', 'palm', 'dead', 'cactus', 'leafgold', 'leafred', 'bloom', 'snowpine']);
 let grovesOn = true;                             // off where there is no graphics card to draw them tilted
 // q: [y, kind, number, size on screen, x, .., hash], all inside or just around the tile whose corner is ox, oy
-function groveSolids(list, ox, oy, s) { return list.map(q => { const S = solidOf(q[4] - ox, q[0] - oy), k = q[3] * 1.12 / s; S.r = k; treeSolid(S, S.x, S.y, k, q[1], (q[6] & 255) / 255); S.rim = 1.4 / s; return S; }); }
+function groveSolids(list, ox, oy, s) { return list.map(q => { const S = solidOf(q[4] - ox, q[0] - oy), k = q[3] * 1.12 / s; S.r = k; treeSolid(S, S.x, S.y, k, q[1], (q[6] & 255) / 255, q[3] < 20); S.rim = 1.4 / s; return S; }); }
 const groves = new Map();
 function keepGrove(id, list, ox, oy, s) {        // the same trees give the same grove back, so turning the view costs nothing
   const inside = list.filter(q => q[4] >= ox && q[0] >= oy && q[4] < ox + TILE / s && q[0] < oy + TILE / s); if (!inside.length) return null; const sig = SEASON + inside.map(q => q[1] + q[4].toFixed(3) + q[0].toFixed(3) + q[3].toFixed(1)).sort().join();
-  let G = groves.get(id); if (!G || G.sig !== sig) G = { sig, id: 'grove:' + id, x: ox, y: oy, r: TILE / s, list: groveSolids(inside, ox, oy, s) }; groves.delete(id); groves.set(id, G); if (groves.size > 300) groves.delete(groves.keys().next().value); return G;
+  let G = groves.get(id); if (!G || G.sig !== sig) G = { sig, id: 'grove:' + id, x: ox, y: oy, r: TILE / s, list: [], n: inside.length, make: () => groveSolids(inside, ox, oy, s) }; groves.delete(id); groves.set(id, G); if (groves.size > 300) groves.delete(groves.keys().next().value); return G;
 }
 // the flat map stamps its trees: each shape is modelled once for the light and colors of the moment, then copied
 const treeStamps = new Map(); let stampLight = '';

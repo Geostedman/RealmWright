@@ -210,9 +210,11 @@ function elevAt(T, wx, wy) {
 
 // Plants keep their place while you zoom. Each step in may halve the spacing: every old plant stays
 // and new ones fill the gaps. Where the step is held instead, the plants simply grow.
-const PLANT_STEP = [0, 1, 2, 3, 3, 4, 5, 5, 6, 7, 8, 9, 10, 10, 11, 11], PLANT_PX = 11.5, plantStep = z => PLANT_STEP[clamp(z, 0, 15)];
+const PLANT_STEP = [0, 1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11, 11, 11], PLANT_PX = 11.5, plantStep = z => PLANT_STEP[clamp(z, 0, 15)];
 const plantGap = z => PLANT_PX / S0 / 2 ** plantStep(z);   // miles between plants
-const plantSize = gap => clamp(gap * (gap < 14 ? 1.22 : gap < 30 ? 1 : .84), 13, 150);
+// Far out a tree is a symbol. As towns come into view it shrinks to fit the houses, and from there on it grows with them
+const PLANT_TALL = { 7: 23, 8: 20, 9: 17, 10: 14, 11: 15, 12: 22, 13: 42, 14: 80, 15: 150 };
+const plantSize = (gap, z) => PLANT_TALL[z] || clamp(gap * (gap < 14 ? 1.22 : 1), 13, 150);
 function plantIn(seed, step, i, j) {               // the one plant in this square, as [x, y, chance, hash]
   const st = PLANT_PX / S0;
   for (let l = 0; l <= step; l++) {                // the oldest plant standing in the square wins
@@ -405,7 +407,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
     scatter(mg, mg * 4.4, msalt, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 2 || mine(i) || !land(x, y, .006)) return; const big = peakBig(T, x, y, p); if (s > 3 && clash(x, y, mg * 1.15 * big, .2)) return; list.push([y, 'peak', h & 3, mg * 1.15 * big, x, fade]); });
     const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || mine(i) || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
-  const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s), pm = tz * (1.4 + (s > SOLID_SITE && !mode3d ? Math.hypot(SUN.dx, SUN.dy) * 1.2 : 0)) / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
+  const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s, z), pm = tz * (1.4 + (s > SOLID_SITE && !mode3d ? Math.hypot(SUN.dx, SUN.dy) * 1.2 : 0)) / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
   for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {
     const q = plantIn(T.seed + 70, step, I, J) || [(I + .5) * gap, (J + .5) * gap, hash01(T.seed + 69, I, J), hash3(T.seed + 68, I, J)], [x, y, p, h] = q; if (x < 0 || y < 0 || x >= WW || y >= WH) continue;
     const c = cellAt(x, y), i = fuzzy(x, y, h), r = T.relief[c]; let b = T.biome[i]; if (T.water[i]) b = T.biome[c]; if (b < 2) continue; let k = null, sz = tz; const v = h >>> 5;
