@@ -74,6 +74,7 @@ function newDoc(params, keep, land) {
 // Rebuild everything derivable after loading or editing a doc
 function openDoc(doc, land = doc.land) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }, land) }); }
 function finishWorld(world) {
+  if (!world.doc.lit && !PLAYER) addLighthouses(world);
   refreshWorld(world);
   return world;
 }

@@ -12,7 +12,7 @@ body { font: 16px/1.45 var(--serif); color: var(--ink); background: var(--paper)
 #map { position: fixed; inset: 0; }
 canvas.map { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
 canvas.map.drag { cursor: grabbing !important; }
-canvas.map.tilting { cursor: ns-resize !important; }
+canvas.map.tilting { cursor: move !important; }
 canvas.map:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
 h1, h2, h3, p { margin: 0; }
 h2 { font-size: 23px; line-height: 1.15; text-wrap: balance; }
@@ -204,6 +204,24 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 .initiative li span { font-size: .85em; white-space: nowrap; } .iroll { width: 34px; font: inherit; font-weight: 700; background: none; border: 1.5px solid currentColor; border-radius: 6px; color: inherit; cursor: pointer; padding: 1px 0; } .iname { flex: 1; text-align: left; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; padding: 2px 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .initiative li.pc .iname { font-weight: 700; }
 .initiative .row { display: flex; flex-wrap: wrap; gap: 6px; }
 .iname small { font-weight: 400; opacity: .7; }
+.keeper { border-left: 3px solid var(--ink); padding: 2px 0 2px 12px; margin: 8px 0 10px; } .keeper p { margin: 4px 0; } .keeper .job + .job { margin-top: 12px; }
+#almanac { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); width: min(540px, calc(100vw - 400px)); display: flex; gap: 10px; align-items: flex-end; z-index: 3; }
+#cal { flex: none; display: grid; grid-template-columns: 1fr 1fr; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-top-width: 6px; border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; overflow: hidden; }
+#cal label { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 6px; font: 600 13px/1.35 var(--serif); cursor: pointer; } #cal label:hover { background: var(--shade); } #cal label:has(:checked) { background: var(--ink); color: var(--paper); } #cal label:has(:focus-visible) { outline: 2px solid var(--mute); outline-offset: -3px; }
+#cal input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#day { --at: .5; position: relative; flex: 1; min-width: 0; height: 58px; }
+#day .sky { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; }
+#day .orb { position: absolute; left: calc(18px + var(--at) * (100% - 36px)); top: 0; width: 36px; height: 36px; margin-left: -18px; pointer-events: none; }
+#day svg { position: absolute; inset: 0; fill: none; } #day .edge { stroke: #2b2520; fill: #2b2520; } #day .fill { stroke: #ffd23f; fill: #ffd23f; } #day .moon { display: none; fill: #f1ecd6; stroke: #2b2520; stroke-width: 2; }
+#day.night .sun { display: none; } #day.night .moon { display: block; }
+#day output { position: absolute; left: 42px; top: 6px; white-space: nowrap; font: 600 14px/1.2 var(--serif); padding: 2px 7px; background: var(--paper); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 7px; } #day.late output { left: auto; right: 42px; }
+#day input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: grab; } #day input:active { cursor: grabbing; } #day input::-webkit-slider-thumb { width: 36px; height: 58px; } #day input::-moz-range-thumb { width: 36px; height: 58px; }
+#day:has(input:focus-visible) .sky { outline: 3px solid var(--ink); outline-offset: 2px; }
+.has-realms #almanac { bottom: 64px; } #toast { bottom: 88px; } .has-realms #toast { bottom: 138px; }
+@media (min-width: 1100px) { .forge-open #almanac { left: calc(50% + 165px); } .info-open #almanac { left: calc(50% - 185px); } .forge-open.info-open #almanac { left: calc(50% - 20px); width: min(540px, calc(100vw - 960px)); } }
+@media (max-width: 1299px) { .forge-open.info-open #almanac { display: none; } }
+@media (max-width: 1099px) { .info-open #almanac, .forge-open #almanac { display: none; } }
+@media (max-width: 760px) { #almanac { left: 136px; right: 68px; width: auto; transform: none; flex-direction: column; align-items: stretch; gap: 6px; } #day { flex: none; } #cal label { padding-right: 2px; } }
 </style>
 </head>
 <body>
@@ -1160,7 +1178,7 @@ function placeFacts(world, poi) {
     `${who.name} went in last month and is now oddly cheerful about it.`,
     `Whoever rules there has started sending polite letters to ${near ? near.name : 'travellers'}.`
   ];
-  return { desc: r.pick(L(PLACE_DESC[poi.kind] || PLACE_DESC.custom)), hooks: poi.kind === 'custom' ? [] : [r.pick(rumours)], near };
+  return { desc: r.pick(L(PLACE_DESC[poi.kind] || PLACE_DESC.custom)), hooks: poi.kind === 'custom' || poi.kind === 'lighthouse' ? [] : [r.pick(rumours)], near };
 }
 function nearestTown(doc, x, y, skip) {
   let b = null, bd = 1e9;
@@ -1298,6 +1316,7 @@ function newDoc(params, keep, land) {
 // Rebuild everything derivable after loading or editing a doc
 function openDoc(doc, land = doc.land) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }, land) }); }
 function finishWorld(world) {
+  if (!world.doc.lit && !PLAYER) addLighthouses(world);
   refreshWorld(world);
   return world;
 }
@@ -2967,6 +2986,7 @@ const stamp = (ctx, s, x, y) => ctx.drawImage(s.c, x - s.ox, y - s.oy, s.w, s.h)
 const ICONS = {
   capital: 'M3 21V9l2.5 1.5V6L8 7.5V4l4-2 4 2v3.500L18.500 6v4.500L21 9v12h-6v-5a3 3 0 0 0-6 0v5z', city: 'M3 21V10h3V7h2v3h2V5l2-2 2 2v5h2V7h2v3h3v11h-6v-4a3 3 0 0 0-6 0v4z', town: 'M2 21v-8l5-4 5 4 5-7 5 7v8z M6 21v-4h2v4 M16 21v-4h2v4', village: 'M4 21v-8l8-7 8 7v8z M10 21v-5h4v5',
   dungeon: 'M5 21V11a7 7 0 0 1 14 0v10z M9 21V8 M12 21V7 M15 21V8 M5 14h14', crypt: 'M8 2h8l3 6-3 14H8L5 8z M12 6v8 M9.500 9h5', cave: 'M2 21c1-9 4-16 10-16s9 7 10 16z M8 21c0-5 1-8 4-8s4 3 4 8', ruin: 'M3 21h18 M5 21V8h3v13 M11 21v-9l3 2v7 M17 21V5h3v16 M4 8h5 M16 5h5',
+  lighthouse: 'M8 21l1-12h6l1 12z M9 9V5h6v4 M9 5l3-3 3 3 M2 4l4 2 M22 4l-4 2 M8.500 15h7',
   tower: 'M7 21l1-11H6V4h2.500v2h2V4h3v2h2V4H18v6h-2l1 11z M11 15h2v3h-2z', temple: 'M2 9l10-6 10 6z M4 20h16 M6 9v11 M10 9v11 M14 9v11 M18 9v11', mine: 'M4 20L15 9 M6 6c5-3 11 0 13 7 M13 7l4 4', lair: 'M4 4c1 7 2 12 5 16 M10 3c0 7 1 12 3 17 M17 4c-1 6-1 11 0 16', camp: 'M2 20L12 4l10 16z M12 4v0 M9 20l3-6 3 6 M12 4l-2-2 M12 4l2-2',
   stones: 'M3 21V9l4-1v13z M10 21V5h4v16z M17 21v-11l4-1v12z M8 5h8', wreck: 'M2 14l19-4-3 8-12 3z M10 12L7 3 M8 5l8 3-5 3', battlefield: 'M4 3l14 15 M20 3L6 18 M3 15l6 6 M21 15l-6 6', portal: 'M12 2a7 10 0 1 0 0 20 7 10 0 1 0 0-20z M12 6a4 6 0 1 0 1 12 M12 9a2 3 0 1 0 1 5',
   custom: 'M12 2l3 7 7 .6-5.300 4.700L18.300 22 12 18l-6.300 4 1.600-7.700L2 9.600 9 9z', shop: 'M3 9l2-6h14l2 6z M5 9v12h14V9 M9 21v-7h6v7 M3 9c0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0',
@@ -3745,6 +3765,59 @@ ICON_SETS.fey = {
 };
 for (const set of Object.values(ICON_SETS)) for (const k in set) set[k] = set[k].replace(/\((\S+) (\S+) (\S+)\)/g, (_, x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0 ${r} ${r} 0 1 0 ${-2 * r} 0z`);
 
+// ---------- lighthouses, and the keepers who know what is going on nearby ----------
+for (const t of Object.values(THEMES)) t.places.lighthouse = 'Lighthouse';
+PLACE_DESC.lighthouse = 'The lamp has not gone out in living memory, and the keeper means to keep it so.|Ships steer by it. So do smugglers, storms and one very old whale.|A striped tower, a cold cottage, and a kettle that is always on.|Gulls own the roof. The keeper has stopped arguing.';
+
+// Added once to each world, old or new. Taking one away is final: the mark on the world stops them coming back
+function addLighthouses(world) {
+  const { doc, T } = world; doc.lit = true;
+  const r = makeRng('lights:' + doc.params.seed + ':' + doc.params.theme + ':' + (doc.realm || '')), used = new Set(doc.pois.map(p => p.name)), ports = doc.pois.filter(p => p.port), made = [], shore = [];
+  for (let y = 5; y < GH - 5; y++) for (let x = 5; x < GW - 5; x++) { const i = y * GW + x; if (!T.water[i] && (T.water[i - 1] === 1 || T.water[i + 1] === 1 || T.water[i - GW] === 1 || T.water[i + GW] === 1)) shore.push(i); }
+  if (!shore.length) return; const want = clamp(Math.round(shore.length / 260), 2, 14), at = (x, y) => shoreAt(T, x, y, .05);
+  for (let k = 0; k < want * 60 && made.length < want; k++) {
+    let i = r.pick(shore), [x, y] = cellPos(T, i);
+    // the first few watch over harbours, the rest stand on lonely coasts
+    if (made.length < want / 2 && ports.length && k < want * 30) { const p = r.pick(ports); let bd = 1e9; for (let q = 0; q < 200; q++) { const j = r.pick(shore), c = cellPos(T, j), d = dist(c[0], c[1], p.x, p.y); if (d > 5 && d < bd) { bd = d; [x, y] = c; } } if (bd > 40) continue; }
+    // walk to the edge of the land
+    for (let n = 0; n < 160; n++) { const v = at(x, y), off = Math.abs(v - .0009); if (off < .0003) break; const h = .25, gx = at(x + h, y) - at(x - h, y), gy = at(x, y + h) - at(x, y - h), m = Math.hypot(gx, gy) || 1, d = (v > .0009 ? -1 : 1) * clamp(off * 12, .015, .2); x += gx / m * d; y += gy / m * d; }
+    const v = at(x, y); if (!(v > .0004 && v < .0016) || T.riverGap(x, y) < .4 || x < 10 || y < 10 || x > WW - 10 || y > WH - 10) continue;
+    if ([[.1, 0], [-.1, 0], [0, .09]].some(o => at(x + o[0], y + o[1]) < .00008)) continue;     // room for the cottage
+    if (made.some(q => dist(q.x, q.y, x, y) < 90) || doc.pois.some(q => dist(q.x, q.y, x, y) < (isTown(q.kind) ? TOWN_KINDS[q.kind].r * 2.4 + .6 : 6))) continue;
+    const q = { id: 'p' + doc.nextId++, kind: 'lighthouse', x, y, seed: r.int(1, 2e9), name: placeName(doc.params.theme, 'lighthouse', r, used) }; made.push(q); doc.pois.push(q);
+  }
+}
+
+// ----- the keeper -----
+const KEEPER_WAYS = L('counts the waves under their breath|has not slept a whole night in years|talks to the lamp as if it were a dog|knits while talking and never looks down|keeps a spyglass within reach|smells of lamp oil and strong tea|laughs at their own jokes, late|was a sailor until the second shipwreck');
+const KEEPER_HELLO = L('Mind the step, it is wet. It is always wet. Tea?|A visitor! Sit down before the wind takes you.|You are not the supply boat. Never mind, come in.|I saw you coming an hour ago. You walk like someone looking for work.');
+const KEEPER_SEA = L('Lights under the water, three nights running. They move against the tide.|A ship goes by each new moon with no crew on deck. It always waves back.|Something big scratched its back on my rocks last winter. I kept the scale.|The fog came in from the land last week. Fog does not do that.|A bottle washed up with a map in it. Half a map. The wet half.|I count the fishing boats out and I count them home. Lately I count one extra.');
+const KEEPER_SELF = L('My family has kept this lamp for five generations. I am the first who can cook.|I came for one winter. That was twenty-six years ago.|I lost a bet. I would lose it again.|The last keeper left a note that said "do not answer the third knock". So I do not.|I like people well enough, a few at a time and some way off.');
+const QUEST_LINES = {
+  dungeon: 'People went down into {p} to get rich. I still hold their mail.', crypt: 'Someone has been opening {p} from the inside.', cave: 'The tide takes things into {p}. This month it took a fishing boy, and he may be alive.', ruin: 'There is a lamp burning in {p}. I know lamps. That one needs no oil.',
+  tower: 'We used to signal each other, {p} and I. Last week it signalled "help", then "never mind".', temple: 'The bell at {p} rings before every wreck. I would like to know who rings it.', mine: 'They broke into something at {p} and stopped sending ore. Now they send nothing.', lair: 'Whatever sleeps in {p} flew past my window. My window is high up.',
+  camp: 'The crowd at {p} have been lighting false beacons to wreck ships. Put them out, please.', stones: 'My compass points at {p} now. It used to point north.', wreck: 'She ran aground at {p} with my lamp in plain sight. Find out why.', battlefield: 'I can see fires at {p} on still nights. Nobody has fought there for years.', portal: 'My beam bends when it passes {p}. Light should not bend.', custom: 'Travellers ask me about {p}. I would like to have an answer for once.', road: 'The carter who brings my oil will not pass {p} any more. Clear it and I can keep the lamp lit.'
+};
+const compass = (dx, dy) => ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'][(Math.round(Math.atan2(dy, dx) / .7854) + 8) % 8];
+function keeperOf(world, poi) {
+  const r = makeRng(poi.seed + 77), who = person(world.doc.params.theme, r);
+  return { name: who.name, folk: who.folk, way: r.pick(KEEPER_WAYS), hello: r.pick(KEEPER_HELLO), sea: r.pick(KEEPER_SEA), self: r.pick(KEEPER_SELF) };
+}
+// up to three jobs at real places nearby, nearest first, with a mix of kinds. They change if the places on the map do
+function keeperQuests(world, poi) {
+  const coin = THEMES[world.doc.params.theme].coin, lv = (world.doc.party || { level: 3 }).level;
+  return world.doc.pois.filter(q => q !== poi && !q.secret && !isTown(q.kind) && q.kind !== 'lighthouse').map(q => ({ q, d: dist(q.x, q.y, poi.x, poi.y) })).filter(o => o.d < 220).sort((a, b) => a.d - b.d).map((o, i, l) => ({ ...o, again: l.findIndex(k => k.q.kind === o.q.kind) !== i })).sort((a, b) => a.again - b.again || a.d - b.d).slice(0, 3).map(({ q, d }) => {
+    const r = makeRng(q.seed + poi.seed), line = QUEST_LINES[isRoad(q.kind) ? 'road' : q.kind] || QUEST_LINES.custom;
+    return { id: q.id, name: q.name, say: line.replace('{p}', () => q.name), where: `About ${Math.max(1, Math.round(d))} mile${Math.round(d) > 1 ? 's' : ''} ${compass(q.x - poi.x, q.y - poi.y)}`, pay: r.pick([`${(2 + lv) * r.int(2, 6) * 5} ${coin}`, `${(2 + lv) * r.int(2, 5) * 5} ${coin} and a warm bed`, 'a spyglass that sees through fog', 'a lantern that never blows out', 'a favour from every captain on this coast']) };
+  });
+}
+const keeperHtml = poi => { const k = keeperOf(world, poi); return `<h3>The keeper</h3><p><b>${esc(k.name)}</b>, ${esc(k.folk)}, ${esc(k.way)}.</p><div class="keeper" aria-live="polite"><p>“${esc(k.hello)}”</p></div><div class="acts"><button class="btn solid small" data-ask="work">Any work nearby?</button><button class="btn small" data-ask="sea">Seen anything odd?</button><button class="btn small" data-ask="self">Why live out here?</button></div>`; };
+function askKeeper(poi, what, box) {
+  const k = keeperOf(world, poi); if (what !== 'work') { box.innerHTML = `<p>“${esc(k[what])}”</p>`; return; }
+  const jobs = keeperQuests(world, poi);
+  box.innerHTML = jobs.length ? jobs.map(j => `<div class="job"><b>${esc(j.name)}</b><p>“${esc(j.say)}”</p><p class="note">${esc(j.where)}. Pays ${esc(j.pay)}.</p><button class="btn small" data-job="${j.id}">Show on map</button></div>`).join('') : '<p>“Not a thing. Quiet coast, quiet year. I do not trust it.”</p>';
+}
+
 // ---------- furniture for the maps inside buildings ----------
 // Drawn around the middle of the thing. Things that stand against a wall have their back at the top before turning.
 const PROP_MADE = { aisle: 'wood', counter: 'wood', stool: 'wood', rtable: 'wood', longtable: 'wood', keg: 'wood', wardrobe: 'wood', desk: 'wood', bench: 'wood', pew: 'wood', workbench: 'wood', stall: 'wood', mstall: 'cloth', hull: 'wood', stage: 'wood', coffin: 'wood', lectern: 'wood', board: 'pale', hearth: 'stone', oven: 'stone', forge: 'stone', anvil: 'stone', millstone: 'stone', golem: 'stone', strongbox: 'stone', gear: 'gold', still: 'gold', bell: 'gold', telescope: 'gold', candles: 'gold', cushions: 'cloth', rug: 'cloth', roll: 'cloth', dummy: 'cloth', sack: 'pale', rack: 'wood', cage: 'stone', globe: 'pale', pipes: 'stone', coil: 'pale', cannon: 'stone', web: 'pale', cauldron: 'stone', hook: 'pale', crystal: 'crystal', circle: 'pale', mirror: 'glass', plant: 'leaf', vines: 'leaf', pit: 'sand' };
@@ -3871,6 +3944,373 @@ Object.assign(PROPS, {
     }
   }
 });
+
+// ---------- seasons: fall, winter, spring and summer change the colors, the trees and how low the snow lies ----------
+// snow: land colder than this is white, peaks: mountains get it sooner. sky: how the 3D snowline moves, as [warmth, height]
+const SEASONS = {
+  fall: { name: 'Fall', icon: '<path d="M6 18C4 9 10 4 20 4c1 10-4 16-14 14zM3 21c2-5 6-9 11-11"/>', snow: .19, peaks: .16, sky: [-.08, -.12], text: 'Leaves turn, and the high peaks get their first snow.' },
+  winter: { name: 'Winter', icon: '<path d="M12 2v20M3.300 7l17.400 10M20.700 7L3.300 17M9 4l3 3 3-3M9 20l3-3 3 3"/>', snow: .5, peaks: .22, sky: [-.34, -.5], text: 'Snow covers the north and comes far down the mountains.' },
+  spring: { name: 'Spring', icon: '<circle cx="12" cy="12" r="2.500"/><path d="M12 9.500c-4-7 4-7 0 0zM12 14.500c-4 7 4 7 0 0zM9.500 12c-7-4-7 4 0 0zM14.500 12c7-4 7 4 0 0z"/>', snow: .24, peaks: .18, sky: [-.12, -.18], text: 'Trees blossom. Snow still holds on the mountains.' },
+  summer: { name: 'Summer', icon: '<circle cx="12" cy="12" r="4.500"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300L19 19M19 5l-1.700 1.700M6.700 17.300L5 19"/>', snow: 0, peaks: 0, sky: [.04, .14], text: 'Green lowlands. Snow only on the highest, coldest peaks.' }
+};
+let SEASON = 'summer';
+GLYPHS.leafgold = GLYPHS.leafred = GLYPHS.bloom = GLYPHS.leafy; GLYPHS.snowpine = GLYPHS.conifer;
+Object.assign(FILL_OF, { leafgold: ['turn', 0], leafred: ['turn', 1], bloom: ['turn', 2], snowpine: ['turn', 3] });
+
+// how much snow lies here, 0 to 1. Summer leaves the land as the climate made it
+function snowAt(T, i) { const S = SEASONS[SEASON]; if (!S.snow || T.water[i]) return 0; const at = S.snow + (T.relief[i] === 2 ? S.peaks : T.relief[i] ? S.peaks * .4 : 0); return 1 - smooth(at - .07, at + .05, T.temp[i]); }
+// the tree that stands here at this time of year. Pines and palms keep their leaves
+function seasonTree(k, v, T, i) {
+  if (SEASON === 'summer' || k !== 'leafy' && k !== 'conifer') return k; const snow = snowAt(T, i) > .5; if (k === 'conifer') return snow ? 'snowpine' : k;
+  if (T.temp[i] > .97) return k; if (SEASON === 'winter') return snow || v % 4 ? 'dead' : k;
+  return SEASON === 'fall' ? ['leafgold', 'leafred', 'leafy', 'leafred', 'leafgold'][v % 5] : v % 5 < 2 ? 'bloom' : k;
+}
+// a palette dressed for the season: the same light and dark as before, leaning toward the season's hues
+const seasonInks = new Map();
+function seasonInk(base) {
+  if (SEASON === 'summer') return base; const key = base.name + SEASON; if (seasonInks.has(key)) return seasonInks.get(key);
+  const lum = c => c[0] * .3 + c[1] * .59 + c[2] * .11, lean = (h, to, t) => { const a = rgbOf(h), b = rgbOf(to), k = lum(a) / Math.max(1, lum(b)); return '#' + a.map((c, i) => Math.round(clamp(lerp(c, b[i] * k, t), 0, 255)).toString(16).padStart(2, '0')).join(''); };
+  const I = { ...base, name: key }; seasonInks.set(key, I); if (!base.ground) return I;
+  // snow, tundra, pine forest, grassland, woodland, jungle, savanna, desert, swamp, strange land
+  const [to, ground, leaf, woods, farm] = {
+    fall: ['#d98a35', [0, .35, .12, .42, .62, .1, .3, 0, .4, .1], [.8, .1, .15], .62, .35],
+    winter: ['#a9b4c0', [0, .4, .4, .62, .6, .25, .35, .12, .5, .25], [.5, .3, .15], .55, .6],
+    spring: ['#8fd45c', [0, .3, .25, .5, .45, .2, .4, .05, .35, .1], [.45, .2, .2], .4, .45]
+  }[SEASON];
+  I.ground = base.ground.map((c, i) => lean(c, to, ground[i])); I.leaf = base.leaf.map((c, i) => lean(c, to, leaf[i])); I.woods = lean(base.woods, to, woods); I.farm = base.farm.map(c => lean(c, to, farm));
+  I.turn = [lean(base.leaf[0], '#f0b429', .9), lean(base.leaf[0], '#d9532c', .9), mixCol(lean(base.leaf[0], '#ff9ec4', .95), base.dark ? base.leaf[0] : '#ffd9e8', .45), mixCol(base.ground[0], base.leaf[1], .22)];
+  if (SEASON === 'winter') { I.rock = [mixCol(base.rock[0], base.ground[0], .2), mixCol(base.rock[1], base.ground[0], .5)]; I.sea = lean(base.sea, '#7f9fc0', .35); I.shallow = lean(base.shallow, '#b5cbe0', .4); I.river = lean(base.river, '#8fb0d0', .35); I.roofs = base.roofs.map(c => mixCol(c, base.ground[0], .3)); }
+  return I;
+}
+// white over the land, thicker where it is colder. One pixel per terrain cell, like the ground itself
+function snowSheet(T) {
+  const c = document.createElement('canvas'); c.width = GW; c.height = GH; const g = c.getContext('2d'), im = g.createImageData(GW, GH), w = rgbOf(INK.ground[0]); let any = false;
+  for (let i = 0; i < GW * GH; i++) { let q = i; if (T.water[i]) for (const j of [i - 1, i + 1, i - GW, i + GW]) if (j >= 0 && j < GW * GH && !T.water[j]) q = j; const a = snowAt(T, q) * .86; if (a > .01) any = true; for (let k = 0; k < 3; k++) im.data[i * 4 + k] = w[k]; im.data[i * 4 + 3] = a * 255; }
+  g.putImageData(im, 0, 0); return any ? c : null;
+}
+
+// ----- the calendar -----
+const calHtml = () => `<div id="cal" role="radiogroup" aria-label="Season">${Object.entries(SEASONS).map(([k, S]) => `<label title="${S.name}. ${S.text}"><input type="radio" name="season" value="${k}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${S.icon}</svg>${S.name}</label>`).join('')}</div>`;
+function showSeason(k) {
+  if (!SEASONS[k]) k = 'summer'; if (SEASON !== k) { SEASON = k; setInk(inkKey); } $$('#cal input').forEach(i => i.checked = i.value === k);
+}
+
+// ---------- solid buildings: every house, wall, tower and landmark as a small shaded model ----------
+// A solid is a list of flat faces in miles, relative to its town or place: x east, y south, z up.
+// The flat map draws them leaning straight up the page; the 3D view draws the same faces in perspective.
+
+const mixCol = (a, b, t) => { const p = rgbOf(a), q = rgbOf(b); return '#' + p.map((c, i) => Math.round(lerp(c, q[i], t)).toString(16).padStart(2, '0')).join(''); };
+const SOLID_LIGHT = [-.52, .38, .76];            // from the south-west and above, so the walls you see are lit unevenly
+const SOLID_LEAN = .62;                          // how far up the page a mile of height goes on the flat map
+const SOLID_TOWN = 150, SOLID_SITE = 60;         // tile scale at which models take over from flat shapes
+
+const solidOf = (x, y) => ({ x, y, sort: y, faces: [], base: null, h: 0 });
+function solidFace(S, pts, c, n, win) {
+  if (!n) {
+    const [a, b, d] = pts, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+    n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (n[2] < 0) n = n.map(q => -q);
+  }
+  const l = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(q => q / l);
+  S.faces.push({ p: pts, c, n, k: clamp(.58 + .42 * (n[0] * SOLID_LIGHT[0] + n[1] * SOLID_LIGHT[1] + n[2] * SOLID_LIGHT[2]), .3, 1), win });
+  for (const q of pts) S.h = Math.max(S.h, q[2]);
+}
+const wound = p => polyArea(p) < 0 ? p.slice().reverse() : p;
+// sides from one outline up to another with the same corners, and a lid. A tiny top makes a spire
+function solidRise(S, p0, z0, p1, z1, c, lid, win) {
+  if (polyArea(p0) < 0) { p0 = p0.slice().reverse(); p1 = p1.slice().reverse(); } if (!S.base) S.base = p0;
+  const n = p0.length, order = p0.map((_, i) => i).sort((a, b) => p0[a][1] + p0[(a + 1) % n][1] - p0[b][1] - p0[(b + 1) % n][1]);
+  for (const i of order) {
+    const j = (i + 1) % n, a = p0[i], b = p0[j], A = p1[i], B = p1[j], l = dist(a[0], a[1], b[0], b[1]); if (l < 1e-6) continue;
+    const ox = (b[1] - a[1]) / l, oy = -(b[0] - a[0]) / l, run = ((a[0] + b[0] - A[0] - B[0]) * ox + (a[1] + b[1] - A[1] - B[1]) * oy) / 2;
+    const top = dist(A[0], A[1], B[0], B[1]) < 1e-6 ? [[A[0], A[1], z1]] : [[B[0], B[1], z1], [A[0], A[1], z1]];
+    solidFace(S, [[a[0], a[1], z0], [b[0], b[1], z0], ...top], c, [ox * (z1 - z0), oy * (z1 - z0), run], win);
+  }
+  if (lid) solidFace(S, p1.map(q => [q[0], q[1], z1]), lid, [0, 0, 1]);
+}
+const solidBlock = (S, p, z0, z1, c, lid, win) => solidRise(S, p, z0, p, z1, c, lid === undefined ? c : lid, win);
+const shrink = (p, k, m = polyMid(p)) => p.map(q => [lerp(m[0], q[0], k), lerp(m[1], q[1], k)]);
+const ngon = (x, y, r, n = 8, a0 = .39) => Array.from({ length: n }, (_, i) => [x + Math.cos(a0 + i / n * 6.2832) * r, y + Math.sin(a0 + i / n * 6.2832) * r]);
+const slab = (x, y, w, d, a = 0) => [[-w, -d], [w, -d], [w, d], [-w, d]].map(q => [x + (q[0] * Math.cos(a) - q[1] * Math.sin(a)) / 2, y + (q[0] * Math.sin(a) + q[1] * Math.cos(a)) / 2]);
+const solidSpire = (S, p, z0, z1, c) => { const m = polyMid(p); solidRise(S, p, z0, p.map(() => m), z1, c, null); };
+// a ridged roof over four corners, with sloped ends if hip > 0
+function solidRoof(S, p, z0, z1, c, wall, hip) {
+  p = wound(p); if (!S.base) S.base = p; if (p.length !== 4) return solidRise(S, p, z0, shrink(p, .3), z1, c, c);
+  const o = dist(p[0][0], p[0][1], p[1][0], p[1][1]) > dist(p[1][0], p[1][1], p[2][0], p[2][1]) ? 0 : 1, [A, B1, E, F] = [0, 1, 2, 3].map(i => p[(o + i) % 4]), l = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+  const m1 = l(A, F, .5), m2 = l(B1, E, .5), r1 = [...l(m1, m2, hip || 0), z1], r2 = [...l(m1, m2, 1 - (hip || 0)), z1], g = q => [q[0], q[1], z0];
+  const ends = [[F, A, r1], [B1, E, r2]], sides = [[A, B1, r2, r1], [E, F, r1, r2]];
+  for (const e of ends) { const dx = e[1][0] - e[0][0], dy = e[1][1] - e[0][1]; hip ? solidFace(S, [g(e[0]), g(e[1]), e[2]], c) : solidFace(S, [g(e[0]), g(e[1]), e[2]], wall, [dy, -dx, 0]); }
+  for (const q of sides) solidFace(S, [g(q[0]), g(q[1]), q[2], q[3]], c);
+}
+// something flat on a wall that faces south: a door, a cave mouth, a glowing gate
+const solidSign = (S, x0, x1, y, z0, z1, c) => solidFace(S, [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], c, [0, 1, 0]);
+const solidArch = (S, x, w, y, z0, h, c) => { const p = [[x - w / 2, y, z0], [x + w / 2, y, z0]]; for (let i = 0; i <= 6; i++) { const a = i / 6 * Math.PI; p.push([x + Math.cos(a) * w / 2, y, z0 + h * .6 + Math.sin(a) * h * .4]); } solidFace(S, p, c, [0, 1, 0]); };
+
+// colours are names until drawn, so one model suits every palette
+let solidInk = null, solidCols = new Map();
+function solidColor(c, k, poi) {
+  if (solidInk !== INK) { solidInk = INK; solidCols.clear(); }
+  const key = c + '|' + k.toFixed(2) + '|' + (c[0] === 'R' && poi && poi.folk || ''); let v = solidCols.get(key); if (v) return v;
+  const col = !!INK.ground; let b;
+  if (c === 'dark') b = mixCol(INK.ink, INK.paper, INK.dark ? .15 : .08);
+  else if (c === 'gone') b = mixCol(INK.ink, INK.paper, INK.dark ? .25 : .62);
+  else if (c === 'glow') b = col ? '#ffd873' : INK.dark ? INK.ink : INK.paper;
+  else if (c === 'rift') b = col ? '#a98be0' : INK.sea;
+  else if (!col) b = c === 'red' || c[0] === 'R' ? mixCol(INK.paper, INK.ink, .22) : INK.paper;
+  else if (c[0] === 'R') b = raceRoof(poi || {}, INK.roofs[+c.slice(1) % INK.roofs.length]);
+  else b = { wall: mixCol(INK.paper, INK.street || INK.paper, .55), stone: mixCol(INK.rock[1], INK.paper, .35), rock: mixCol(INK.rock[1], INK.ink, .12), wood: INK.dark ? '#7a5a40' : '#b08358', cloth: mixCol(INK.farm[0], INK.paper, .3), red: INK.mark || INK.roofs[0], white: INK.dark ? '#d8d4c8' : INK.paper, shop: INK.shop || INK.roofs[0] }[c] || INK.paper;
+  v = c === 'dark' || c === 'glow' || c === 'rift' ? b : INK.dark && !col ? mixCol(b, INK.ink, (k - .3) * .3) : mixCol(b, INK.dark ? '#000000' : INK.ink, (1 - k) * (col ? .62 : .42));
+  solidCols.set(key, v); return v;
+}
+// at(x, y, z, S) gives the place on screen; eye is the direction to the viewer
+function drawSolids(g, list, at, eye, s, poi) {
+  if (!list.length) return; list.sort((a, b) => (a.x - b.x) * eye[0] + (a.y - b.y) * eye[1]);
+  g.save(); g.lineJoin = g.lineCap = 'round'; g.setLineDash([]);
+  const path = (p, S) => { g.beginPath(); for (let i = 0; i < p.length; i++) { const q = at(p[i][0], p[i][1], p[i][2] || 0, S); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } g.closePath(); };
+  g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = INK.ground ? .16 : .1;
+  for (const S of list) if (S.base) { const h = Math.min(S.h, .09) * .5; path(S.base.map(q => [q[0] + h, q[1] - h * .25]), S); g.fill(); }
+  g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
+  for (const S of list) for (const f of S.faces) {
+    if (f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] <= .001) continue;
+    path(f.p, S); if (f.ink !== INK || f.folk !== (poi && poi.folk)) { f.ink = INK; f.folk = poi && poi.folk; f.col = solidColor(f.c, f.k, poi); } g.fillStyle = f.col; g.fill(); g.lineWidth = lw; g.stroke();
+    if (f.win && s > 700 && f.n[1] > .25) {       // windows, and a door in the longest wall
+      const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l;
+      for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), e = (u, v) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), z0 + h * v]; path([e(t - w, door ? 0 : .4), e(t + w, door ? 0 : .4), e(t + w, door ? .62 : .75), e(t - w, door ? .62 : .75)], S); g.fillStyle = door ? solidColor('wood', .5) : INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink; g.fill(); }
+    }
+  }
+  g.restore();
+}
+
+// ----- towns -----
+const MARK_H = { castle: .05, civic: .03, market: .02, barracks: .026, prison: .034, guild: .028, academy: .03, arena: .034, chapel: .022, temple: .034 };
+function citySolids(C, poi, theme) {
+  if (C.solids) return C.solids; const out = C.solids = [], add = (x, y, r) => { const S = solidOf(x, y); S.r = r || .05; out.push(S); return S; }, hue = (m, k = 22) => hash01(k, Math.round(m[0] * 9999), Math.round(m[1] * 9999)), ruined = poi.ruined;
+  const tower = (q, r, h, cone) => { const S = add(q[0], q[1], r + h), p = ngon(q[0], q[1], r); solidBlock(S, p, 0, ruined ? h * (.4 + hue(q) * .5) : h, 'stone'); if (!ruined) { if (cone) solidSpire(S, ngon(q[0], q[1], r * 1.2), h, h + r * 2.1, 'R0'); else solidBlock(S, ngon(q[0], q[1], r * 1.2), h, h + r * .5, 'stone'); } };
+  const wall = (a, b, th, h) => { const l = dist(a[0], a[1], b[0], b[1]); if (l < 1e-5) return; const n = Math.max(1, Math.round(l / .035)), ang = Math.atan2(b[1] - a[1], b[0] - a[0]); for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), k = hue([x, y]); if (ruined && k < .35) continue; solidBlock(add(x, y, .05), slab(x, y, l / n + .001, th, ang), 0, ruined ? h * k : h, 'stone'); } };
+  for (const b of C.buildings) {
+    if (ruined && b.t < .4) continue; const S = add(b.m[0], b.m[1], .04), k = hue(b.m), size = Math.sqrt(Math.abs(polyArea(b.p))), h = clamp(size * .34, .0045, .011) * (.8 + k * .5), roof = b.shop ? 'shop' : 'R' + Math.floor(k * 64);
+    solidBlock(S, b.p, 0, ruined ? h * .7 : h, 'wall', ruined ? 'gone' : null, !ruined); if (ruined) continue;
+    solidRoof(S, b.p, h, h + clamp(size * .3, .004, .01), roof, 'wall', b.t > .5 ? .22 : 0);
+    if (b.deco && theme === 'steam') { const x = b.m[0] + size * .15, y = b.m[1]; solidBlock(S, slab(x, y, .004, .004), h, h + .022, 'stone', 'dark'); }
+    if (b.deco && theme === 'magi') solidSpire(S, ngon(b.m[0], b.m[1], .004, 5), h + .004, h + .026, 'rift');
+  }
+  const H = k => (MARK_H[k] || .026) * (ruined ? .55 : 1);
+  for (const k of C.marks) if (!k.own) {
+    const S = add(k.m[0], k.m[1], .16), h = H(k.kind), i = Math.floor(hue(k.m) * 64); solidBlock(S, k.p, 0, h, k.kind === 'barracks' || k.kind === 'prison' || k.kind === 'arena' ? 'stone' : 'wall', 'stone', !ruined); if (ruined) continue;
+    if (k.court) { solidFace(S, k.court.map(q => [q[0], q[1], h]), 'cloth', [0, 0, 1]); continue; }
+    if (k.kind === 'academy') { let r = Math.sqrt(Math.abs(polyArea(k.p))) * .36; solidBlock(S, ngon(k.m[0], k.m[1], r, 12), h, h + .008, 'wall'); for (let j = 0; j < 4; j++) { const a = j / 4 * 1.571, b = (j + 1) / 4 * 1.571; solidRise(S, ngon(k.m[0], k.m[1], r * Math.cos(a), 12), h + .008 + r * .8 * Math.sin(a), ngon(k.m[0], k.m[1], Math.max(.0005, r * Math.cos(b)), 12), h + .008 + r * .8 * Math.sin(b), 'R' + i, null); } }
+    else if (k.kind === 'chapel') { solidRoof(S, k.p, h, h + .012, 'R' + i, 'wall'); const p = slab(k.m[0], k.m[1], .008, .008); solidBlock(S, p, h, h + .022, 'wall'); solidSpire(S, p, h + .022, h + .042, 'R' + i); }
+    else if (k.kind !== 'prison') { k.p.length === 4 ? solidRoof(S, k.p, h, h + .014, 'R' + i, 'wall', .25) : solidRise(S, k.p, h, shrink(k.p, .55, k.m), h + .012, 'R' + i, 'R' + i); if (k.kind === 'civic') { const p = slab(k.m[0], k.m[1], .013, .013); solidBlock(S, p, h, h + .034, 'wall'); solidSpire(S, p, h + .034, h + .052, 'R' + i); } }
+  }
+  if (C.temple) { const S = add(C.temple.m[0], C.temple.m[1], .2), h = H('temple'), m = polyMid(C.temple.p); solidBlock(S, C.temple.p, 0, h, 'wall', ruined ? 'gone' : 'R1', !ruined); if (!ruined) { solidRise(S, C.temple.p, h, shrink(C.temple.p, .5, m), h + .012, 'R1', 'R1'); const p = ngon(m[0], m[1], .014); solidBlock(S, p, h, h + .036, 'wall'); solidSpire(S, ngon(m[0], m[1], .016), h + .036, h + .08, 'R1'); } }
+  if (C.castle) {
+    const K = { wall: C.castle.wall, keep: shrink(C.castle.keep, .7) }; K.wall.forEach((q, i) => wall(q, K.wall[(i + 1) % K.wall.length], .008, .032)); for (const q of K.wall) tower(q, .012, .046, true);
+    const m = polyMid(K.keep), S = add(m[0], m[1], .2); solidBlock(S, K.keep, 0, ruined ? .03 : .062, 'stone', ruined ? 'gone' : 'stone', !ruined); if (!ruined) { const p = shrink(K.keep, .55); solidBlock(S, p, .062, .078, 'wall', null); solidRise(S, p, .078, shrink(p, .3), .1, 'R0', 'R0'); }
+    for (const q of K.keep) tower(q, .009, .074, true);
+  }
+  if (C.walled) {
+    for (const q of C.wall) wall([q[0], q[1]], [q[2], q[3]], .009, .022); for (const q of C.towers) tower(q, .011, .032, true);
+    for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1; for (const d of [-.015, .015]) tower([q[0] - q[1] / l * d, q[1] + q[0] / l * d], .009, .038, false); }
+  }
+  return out;
+}
+
+// ----- lone places. Each fills a circle about a tenth of a mile across the middle -----
+const SITE_R = .11, siteCache = new Map();
+const hasSite = q => !isTown(q.kind);
+function siteSolids(q, theme) {
+  const key = [q.kind, q.seed, theme, q.ruined ? 1 : 0].join(); let out = siteCache.get(key); if (out) return out; out = [];
+  const r = makeRng('site:' + q.seed), fx = r.chance(.5) ? 1 : -1, add = (x, y) => { const S = solidOf(x, y); out.push(S); return S; };
+  const house = (x, y, w, d, h, a = 0) => { const S = add(x, y), p = slab(x, y, w, d, a); solidBlock(S, p, 0, h, 'wall', null, true); solidRoof(S, p, h, h + d * .5, 'R' + r.int(0, 60), 'wall'); return S; };
+  const block = (x, y, w, d, h, c = 'stone', a = 0) => { const S = add(x, y); solidBlock(S, slab(x, y, w, d, a), 0, h, c); return S; };
+  const tent = (x, y, w, d, h) => { const S = add(x, y), p = slab(x, y, w, d, r.range(-.25, .25)); solidRoof(S, p, 0, h, r.pick(['cloth', 'cloth', 'red']), 'cloth'); };
+  const stake = (x, y, h) => solidSpire(add(x, y), ngon(x, y, .0035, 4), 0, h, 'wood');
+  const banner = (x, y, h) => { const S = add(x, y); solidBlock(S, slab(x, y, .002, .002), 0, h, 'wood'); solidFace(S, [[x, y, h], [x + .022, y, h - .006], [x, y, h - .015]], 'red', [0, 1, 0]); };
+  const mound = (x, y, R, h) => { const S = add(x, y), n = 9, p = ngon(x, y, R, n, r() * 6).map(v => { const k = r.range(.86, 1.12); return [x + (v[0] - x) * k, y + (v[1] - y) * k * .8]; }); solidRise(S, p, 0, shrink(p, .74), h * .55, 'rock', null); solidRise(S, shrink(p, .74), h * .55, shrink(p, .34), h, 'rock', 'rock'); return S; };
+  const mouth = (S, x, y, w, h) => { solidBlock(S, slab(x, y, w * 1.4, .02), 0, h * 1.25, 'rock'); solidArch(S, x, w, y + .0101, 0, h, 'dark'); };
+  const light = (x, y) => {
+    const S = add(x, y); solidRise(S, ngon(x, y, .045, 10), 0, ngon(x, y, .036, 10), .012, 'rock', 'rock');
+    for (let i = 0; i < 5; i++) { const w = k => lerp(.024, .015, k / 5); solidRise(S, ngon(x, y, w(i), 10), .012 + i * .023, ngon(x, y, w(i + 1), 10), .035 + i * .023, i % 2 ? 'white' : 'red', null); }
+    solidBlock(S, ngon(x, y, .022, 10), .127, .132, 'stone'); solidBlock(S, ngon(x, y, .012, 8), .132, .15, 'glow'); solidSpire(S, ngon(x, y, .017, 8), .15, .172, 'red'); solidArch(S, x, .01, y + .0245, .012, .02, 'dark');
+  };
+  const K = {
+    lighthouse() { light(0, 0); house(fx * .065, .02, .05, .032, .017); block(fx * .065, .052, .035, .004, .006, 'wood'); },
+    tower() {
+      if (theme === 'pirate') { light(0, 0); return; }
+      const S = add(0, 0), w = .03; if (theme === 'desert') { solidRise(S, slab(0, 0, .045, .045), 0, slab(0, 0, .026, .026), .15, 'stone', null); solidSpire(S, slab(0, 0, .026, .026), .15, .172, 'glow'); return; }
+      solidRise(S, ngon(0, 0, w * 1.15), 0, ngon(0, 0, w * .9), .125, 'stone', null, true); solidBlock(S, ngon(0, 0, w * 1.2), .125, .142, 'wall', 'stone', true); solidSpire(S, ngon(0, 0, w * 1.3), .142, .2, 'R' + r.int(0, 60)); solidArch(S, 0, .014, w * 1.08, 0, .024, 'dark');
+      house(fx * .06, .015, .045, .03, .016);
+    },
+    dungeon() { const S = add(0, 0); solidBlock(S, slab(0, 0, .11, .07), 0, .046, 'stone'); solidBlock(S, slab(0, -.008, .06, .04), .046, .068, 'stone'); solidArch(S, 0, .026, .0352, 0, .034, 'dark'); for (const x of [-.056, .056]) for (const y of [-.034, .036]) { const Q = add(x, y); solidBlock(Q, ngon(x, y, .014), 0, .062, 'stone'); solidBlock(Q, ngon(x, y, .017), .062, .07, 'stone'); } banner(fx * .03, .06, .045); },
+    crypt() {
+      if (theme === 'desert') { const S = add(0, 0), p = slab(0, 0, .15, .15, .12); solidSpire(S, p, 0, .1, 'cloth'); block(0, .085, .03, .018, .016); return; }
+      const S = add(0, -.01); solidBlock(S, slab(0, -.01, .085, .062), 0, .008, 'stone'); const p = slab(0, -.012, .064, .046); solidBlock(S, p, .008, .036, 'stone', null); solidRoof(S, slab(0, -.012, .072, .05), .036, .054, 'rock', 'stone'); solidArch(S, 0, .016, .0112, .008, .02, 'dark');
+      for (let i = 0; i < 9; i++) { const x = (i % 5 - 2) * .034 + r.range(-.006, .006), y = i < 5 ? .055 : .08; block(x, y, .009, .003, r.range(.009, .014)); }
+    },
+    ruin() { const w = .075, d = .055, bit = (x, y, l, a) => { if (r.chance(.82)) block(x, y, l, .008, r.range(.008, .045), 'stone', a); }; for (let i = -3; i <= 3; i++) { bit(i * .0225, -d, .0225, 0); if (i) bit(i * .0225, d, .0225, 0); } for (let i = -2; i <= 2; i++) { bit(-w, i * .022, .022, 1.571); bit(w, i * .022, .022, 1.571); } const S = add(-fx * w, -d); solidBlock(S, ngon(-fx * w, -d, .02), 0, .06, 'stone', 'dark'); for (let i = 0; i < 6; i++) block(r.range(-.05, .05), r.range(-.03, .035), .01, .008, .005, 'rock', r() * 3); },
+    temple() {
+      const S = add(0, 0); solidBlock(S, slab(0, 0, .14, .1), 0, .006, 'stone'); solidBlock(S, slab(0, 0, .125, .085), .006, .012, 'stone'); const col = (x, y) => solidBlock(S, ngon(x, y, .0045, 6), .012, .05, 'white', null);
+      for (let i = -2; i <= 2; i++) col(i * .025, -.034); solidBlock(S, slab(0, 0, .085, .046), .012, .05, 'wall', null); solidArch(S, 0, .018, .0232, .012, .028, 'dark'); for (const y of [-.017, 0, .017]) { col(-.052, y); col(.052, y); } for (let i = -2; i <= 2; i++) col(i * .025, .034);
+      solidBlock(S, slab(0, 0, .122, .082), .05, .055, 'stone', null); solidRoof(S, slab(0, 0, .122, .082), .055, .08, 'R' + r.int(0, 60), 'white');
+    },
+    cave() { const S = mound(0, -.015, .085, .062); mouth(S, 0, .055, .034, .03); for (let i = 0; i < 4; i++) { const x = r.range(-.09, .09); solidSpire(add(x, .075), ngon(x, .075, r.range(.005, .01), 5), 0, r.range(.008, .02), 'rock'); } },
+    lair() { const S = mound(0, -.01, .09, .075); mouth(S, 0, .062, .046, .036); for (const x of [-.05, -.035, .035, .05]) solidSpire(add(x, .082), ngon(x, .082, .005, 5), 0, .026, 'white'); block(fx * .075, .07, .016, .008, .004, 'white', .5); },
+    mine() { const S = mound(-fx * .02, -.02, .08, .06), x = -fx * .02; mouth(S, x, .046, .028, .026); solidSign(S, x - .019, x - .014, .0565, 0, .032, 'wood'); solidSign(S, x + .014, x + .019, .0565, 0, .032, 'wood'); solidSign(S, x - .022, x + .022, .057, .028, .034, 'wood'); house(fx * .072, .03, .044, .03, .018); const c = add(x, .078); solidRise(c, slab(x, .078, .014, .01), .002, slab(x, .078, .02, .014), .013, 'wood', 'dark'); },
+    camp() { tent(-.055, -.02, .05, .036, .03); tent(.05, -.03, .055, .04, .034); tent(fx * .06, .045, .042, .032, .026); const S = add(-fx * .005, .025); solidBlock(S, ngon(-fx * .005, .025, .009, 7), 0, .003, 'rock'); solidSpire(S, ngon(-fx * .005, .025, .006, 5), .003, .018, 'glow'); banner(-fx * .035, .055, .05); for (let i = 0; i < 9; i++) stake(-.09 + i * .0225, -.07 - Math.sin(i / 8 * 3.14) * .012, r.range(.02, .028)); },
+    stones() { const n = 9; for (let i = 0; i < n; i++) { const a = i / n * 6.283, x = Math.cos(a) * .072, y = Math.sin(a) * .055; block(x, y, .016, .01, r.range(.026, .045), 'stone', a + 1.57); } const S = add(0, 0); for (const x of [-.015, .015]) solidBlock(S, slab(x, 0, .01, .012), 0, .042, 'stone'); solidBlock(S, slab(0, 0, .05, .014), .042, .051, 'stone'); block(0, .022, .03, .014, .008); },
+    wreck() { const S = add(0, 0), p = [[-.085, 0], [-.05, -.028], [.05, -.03], [.075, -.014], [.075, .014], [.05, .03], [-.05, .028]].map(v => [v[0] * fx, v[1]]); solidRise(S, shrink(p, .72), 0, p, .03, 'wood', 'dark'); solidBlock(S, slab(fx * .056, 0, .032, .044), .03, .046, 'wood'); solidBlock(S, slab(-fx * .01, 0, .005, .005), .03, .105, 'wood'); solidFace(S, [[-fx * .01, .003, .1], [-fx * .01, .003, .055], [-fx * .05, .003, .058]], 'cloth', [0, 1, 0]); for (let i = 0; i < 4; i++) block(r.range(-.08, .08), .055 + r.range(0, .02), .02, .004, .003, 'wood', r() * 3); },
+    battlefield() { for (let i = 0; i < 5; i++) block(-.07 + i * .02, -.03, .02, .008, r.range(.008, .024)); for (let i = 0; i < 12; i++) stake(r.range(-.09, .09), r.range(-.01, .075), r.range(.012, .024)); banner(-fx * .04, .01, .05); banner(fx * .055, .04, .042); block(fx * .02, .045, .026, .014, .01, 'wood', .4); },
+    portal() { const S = add(0, 0); solidBlock(S, ngon(0, 0, .062, 10), 0, .007, 'stone'); solidBlock(S, ngon(0, 0, .048, 10), .007, .014, 'stone'); solidArch(S, 0, .044, 0, .014, .078, 'rift'); for (const x of [-.028, .028]) { solidBlock(S, slab(x, 0, .012, .014), .014, .08, 'stone'); } solidBlock(S, slab(0, 0, .074, .016), .08, .092, 'stone'); for (const x of [-.07, .07]) solidSpire(add(x, .035), ngon(x, .035, .008, 5), 0, .034, 'rift'); },
+    custom() { const S = add(0, 0); solidBlock(S, slab(0, 0, .06, .06), 0, .007, 'stone'); solidBlock(S, slab(0, 0, .042, .042), .007, .014, 'stone'); solidRise(S, slab(0, 0, .022, .022), .014, slab(0, 0, .013, .013), .09, 'stone', null); solidSpire(S, slab(0, 0, .013, .013), .09, .104, 'glow'); },
+    road() { const S = add(fx * .02, .01), x = fx * .02; for (const w of [-.016, .016]) solidBlock(S, slab(x + w, .02, .009, .003), 0, .009, 'wood'); solidBlock(S, slab(x, .01, .05, .024), .005, .014, 'wood'); solidRoof(S, slab(x, .01, .044, .024), .014, .032, 'cloth', 'cloth'); tent(-fx * .055, -.02, .04, .03, .024); for (let i = 0; i < 4; i++) block(-fx * .03 + i * .011, .05, .009, .008, .008, 'wood', r() * 2); }
+  };
+  (K[q.kind] || (isRoad(q.kind) ? K.road : K.custom))();
+  if (siteCache.size > 500) siteCache.clear(); siteCache.set(key, out); return out;
+}
+
+// ----- the flat map -----
+function drawSolidsFlat(g, list, cx, cy, s, poi) {
+  const vis = list.filter(S => { const x = cx + S.x * s, y = cy + S.y * s, m = (S.r || .1) * s, up = (S.h * SOLID_LEAN) * s; return x > -m && x < TILE + m && y > -m && y - up < TILE + m; });
+  drawSolids(g, vis, (x, y, z) => [cx + x * s, cy + (y - z * SOLID_LEAN) * s], [0, .53, .85], s, poi);
+}
+function drawSitesFlat(g, world, s, ox, oy, span) {
+  if (s <= SOLID_SITE) return; const m = .3, theme = world.doc.params.theme;
+  const here = world.doc.pois.filter(q => hasSite(q) && q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m).sort((a, b) => a.y - b.y);
+  for (const q of here) drawSolidsFlat(g, siteSolids(q, theme).slice(), (q.x - ox) * s, (q.y - oy) * s, s, q);
+}
+// ----- the tilted map: the same models, standing up off the hills -----
+const tiltedAt = v => { const s = v.s, rad = v.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = v.tiltFocal(); return (x, y, up) => { const [a, b] = v.spin((x - v.x) * s, (y - v.y) * s), d = Math.max(F * .14, F - b * st - up * ct), c = b * ct - up * st; return [v.w / 2 + a * F / d, v.h / 2 + c * F / d]; }; };
+// the towns and places in sight, far to near, each with a way to get its models
+function tiltedPlaces(v) {
+  const s = v.s, ts = S0 * 2 ** clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), W = v.world, T = W.T, es = v.elevScale(), theme = W.doc.params.theme, put = tiltedAt(v), all = []; if (ts <= SOLID_SITE) return all;
+  const seen = (q, m) => { if (q.secret && v.viewer || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
+  if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2)) all.push([q, () => citySolids(getCity(W, q), q, theme)]);
+  for (const q of W.doc.pois) if (hasSite(q) && seen(q, .3 * s)) all.push([q, () => siteSolids(q, theme)]);
+  return all.sort((a, b) => a[0].y - b[0].y);
+}
+// without a graphics card: the slower way, on the page
+function drawSolidsTilted(v) {
+  const s = v.s, T = v.world.T, rad = v.tilt * Math.PI / 180, es = v.elevScale(), put = tiltedAt(v); v.g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  for (const [q, f] of tiltedPlaces(v)) {
+    const lift = new Map(), show = f().filter(S => { const e = elevAt(T, q.x + S.x, q.y + S.y) * es, p = put(q.x + S.x, q.y + S.y, e), m = ((S.r || .1) * 1.6 + S.h) * s; lift.set(S, e); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m; });
+    drawSolids(v.g, show, (x, y, z, S) => put(q.x + x, q.y + y, lift.get(S) + z * s), [0, Math.sin(rad), Math.cos(rad)], s, q);
+  }
+}
+
+// ----- the same models on the graphics card, sharing the depth of the terrain so hills hide what is behind them -----
+function cutPoly(p) {                            // corners in threes; copes with dented outlines
+  const flat = Math.abs(p[0][2] - p[2][2]) < 1e-9 && Math.abs(p[1][2] - p[2][2]) < 1e-9;
+  if (p.length < 5 || !flat) return p.slice(2).map((_, i) => [p[0], p[i + 1], p[i + 2]]);
+  const id = polyArea(p) < 0 ? p.slice().reverse() : p.slice(), out = [], side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (let guard = 0; id.length > 3 && guard < 400; guard++) {
+    let cut = -1; for (let i = 0; i < id.length && cut < 0; i++) { const a = id[(i + id.length - 1) % id.length], b = id[i], c = id[(i + 1) % id.length]; if (side(a, b, c) <= 0) continue; if (!id.some(q => q !== a && q !== b && q !== c && side(a, b, q) >= 0 && side(b, c, q) >= 0 && side(c, a, q) >= 0)) cut = i; }
+    if (cut < 0) cut = 0; out.push([id[(cut + id.length - 1) % id.length], id[cut], id[(cut + 1) % id.length]]); id.splice(cut, 1);
+  }
+  out.push(id); return out;
+}
+function solidProgram(t3) {
+  if (t3.sol !== undefined) return t3.sol; const gl = t3.gl; t3.sol = null;
+  const vs = `attribute vec4 a_pos; attribute vec4 a_col; uniform vec4 u_view; uniform vec4 u_tilt; uniform vec3 u_off; uniform vec2 u_turn; varying vec4 v_col;
+    void main() { float F = u_view.z; vec2 w = a_pos.xy * u_off.z + u_off.xy, p = vec2(w.x * u_turn.x - w.y * u_turn.y, w.x * u_turn.y + w.y * u_turn.x); float z = a_pos.w * u_view.w + a_pos.z * u_off.z;
+      float depth = max(F * 0.14, F - p.y * u_tilt.x - z * u_tilt.y), yc = p.y * u_tilt.y - z * u_tilt.x, n = F * 0.12, f = F * 8.0, zd = depth - u_tilt.z;
+      float zn = ((f + n) / (f - n)) + (-2.0 * f * n) / (f - n) / zd; gl_Position = vec4(p.x * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), zn * depth, depth); v_col = a_col; }`;
+  const fs = 'precision mediump float; varying vec4 v_col; void main() { gl_FragColor = v_col; }';
+  const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null; };
+  const a = make(gl.VERTEX_SHADER, vs), b = make(gl.FRAGMENT_SHADER, fs); if (!a || !b) return null;
+  const p = gl.createProgram(); gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
+  return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), kept: new Map() };
+}
+// one town's or place's models as corner lists: shadows, faces, ink lines, then windows
+function solidBuffers(t3, list, q, T) {
+  const gl = t3.gl, P = t3.sol, key = q.id; let B = P.kept.get(key);
+  if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); return B; }
+  if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
+  if (P.kept.size > 40) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
+  const shade = [], face = [], line = [], win = [], rgb = c => rgbOf(c).map(v => v / 255), ink = [...rgb(INK.ink), 1], dim = [...(INK.dark ? [0, 0, 0] : rgb(INK.ink)), INK.ground ? .16 : .1], cols = new Map(), rgbc = c => { let v = cols.get(c); if (!v) cols.set(c, v = [...rgb(c), 1]); return v; };
+  for (const S of list) {
+    const e = elevAt(T, q.x + S.x, q.y + S.y), put = (A, p, c) => A.push(p[0], p[1], p[2], e, c[0], c[1], c[2], c[3]);
+    if (S.base) { const h = Math.min(S.h, .09) * .5; for (const t of cutPoly(S.base.map(v => [v[0] + h, v[1] - h * .25, 0]))) for (const v of t) put(shade, v, dim); }
+    for (const f of S.faces) {
+      const c = rgbc(solidColor(f.c, f.k, q)); for (const t of cutPoly(f.p)) for (const v of t) put(face, v, c);
+      for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], ink); put(line, f.p[(i + 1) % f.p.length], ink); }
+      if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l, o = .00012, dark = rgbc(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbc(solidColor('wood', .5));
+        for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark); } }
+    }
+  }
+  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, parts: [shade, face, line, win].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(A), gl.STATIC_DRAW); return { b, n: A.length / 8 }; }) };
+  P.kept.set(key, B); return B;
+}
+function drawSolidsGL(t3, v) {
+  const P = solidProgram(t3); if (!P) return; const gl = t3.gl, show = tiltedPlaces(v); if (!show.length) return;
+  const rad = v.tilt * Math.PI / 180; gl.useProgram(P.p); gl.uniform4f(P.view, v.w, v.h, v.tiltFocal(), v.elevScale()); gl.uniform2f(P.turn, Math.cos(v.turn), Math.sin(v.turn));
+  gl.enableVertexAttribArray(P.pos); gl.enableVertexAttribArray(P.col); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  const sets = show.map(([q, f]) => [q, solidBuffers(t3, f(), q, v.world.T)]);
+  // each layer sits a hair nearer than the last: ground, shadows, faces, then the ink on their edges
+  [3, 5, 6.5, 6].forEach((lift, i) => {
+    if (i === 3 && v.s < 500) return; gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0); if (i === 0) { gl.enable(gl.BLEND); gl.depthMask(false); }
+    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(P.col, 4, gl.FLOAT, false, 32, 16); gl.drawArrays(i === 2 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
+    if (i === 0) { gl.disable(gl.BLEND); gl.depthMask(true); }
+  });
+}
+
+// ---------- time of day: the light over the world, and the lamps people put against the dark ----------
+const NOON = 12;
+// the colour of daylight by the hour, and how the same hour looks on the slider
+const SKY = [[0, [58, 70, 124], '#10131f'], [4.6, [58, 70, 124], '#1b2036'], [5.8, [150, 116, 146], '#a4532f'], [6.8, [255, 188, 140], '#f08c3a'], [8.2, [255, 236, 204], '#f6d04d'], [10, [255, 255, 255], '#5bb4e5'], [15, [255, 255, 255], '#4aa6de'], [16.8, [255, 234, 190], '#f6d04d'], [18.2, [255, 180, 118], '#f08c3a'], [19.4, [222, 118, 116], '#c8362e'], [20.6, [112, 90, 146], '#4a2438'], [22, [58, 70, 124], '#1b2036'], [24, [58, 70, 124], '#10131f']];
+function skyAt(h) {
+  h = clamp(h, 0, 24); let i = 1; while (i < SKY.length - 1 && SKY[i][0] < h) i++; const a = SKY[i - 1], b = SKY[i], t = clamp((h - a[0]) / (b[0] - a[0]), 0, 1);
+  return a[1].map((c, k) => Math.round(lerp(c, b[1][k], t)));
+}
+const nightAt = h => Math.max(1 - smooth(4.8, 7, h), smooth(18, 20.6, h));
+const clockText = h => { const m = Math.round(h * 4) * 15 % 1440, H = Math.floor(m / 60); return `${H % 12 || 12}:${String(m % 60).padStart(2, '0')} ${H < 12 ? 'am' : 'pm'}`; };
+const partOfDay = h => h < 5 || h >= 21 ? 'night' : h < 7.5 ? 'dawn' : h < 11.5 ? 'morning' : h < 13.5 ? 'midday' : h < 17 ? 'afternoon' : h < 19.5 ? 'sunset' : 'dusk';
+const LAMPS = { camp: '255,150,60', lighthouse: '255,226,150', portal: '180,140,255', tower: '255,214,130', temple: '255,206,120', lair: '255,110,60' };
+
+// Laid over the land and under the names. The dark is painted on a small canvas with holes of lamplight in it, then multiplied over the map
+let dayCanvas = null;
+function drawDaylight(v, g) {
+  const h = v.time == null ? NOON : v.time, sky = skyAt(h); if (sky.every(c => c > 253)) return;
+  const n = nightAt(h), q = .5, W = Math.ceil(v.w * q), H = Math.ceil(v.h * q), s = v.s, low = v.tilt > .01 ? Math.cos(v.tilt * Math.PI / 180) : 1;
+  const c = dayCanvas = dayCanvas || document.createElement('canvas'); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const d = c.getContext('2d'); d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.fillStyle = `rgb(${INK.dark ? sky.map(k => Math.round(lerp(k, 255, .35))) : sky})`; d.fillRect(0, 0, W, H); d.setTransform(q, 0, 0, q, 0, 0);
+  const lamps = []; let beams = [];
+  if (n > .02) {
+    const lamp = (x, y, r, rgb, a) => { const p = v.toScreen(x, y); if (p[0] > -r && p[1] > -r && p[0] < v.w + r && p[1] < v.h + r) lamps.push([p[0], p[1], r, rgb, a * n]); };
+    for (const t of v.world.doc.pois) {
+      if (t.ruined || t.secret && v.viewer) continue; const T = TOWN_KINDS[t.kind];
+      if (T) {
+        const R = T.r * s; lamp(t.x, t.y, Math.max([26, 20, 14, 9][T.rank], R * 1.5), '255,190,104', R > 120 ? .5 : .8);
+        if (s > 300 && dist(t.x, t.y, v.x, v.y) * s < Math.max(v.w, v.h) + R * 1.5) { const C = getCity(v.world, t); for (const k of C.shops) lamp(t.x + k.at[0], t.y + k.at[1], .055 * s, '255,196,110', .75); for (const k of C.marks) lamp(t.x + k.m[0], t.y + k.m[1], .1 * s, '255,196,110', .6); }
+      } else if (LAMPS[t.kind] && s > .9) {
+        const big = t.kind === 'lighthouse'; lamp(t.x, t.y, Math.max(big ? 16 : 9, (big ? .3 : .17) * s), LAMPS[t.kind], .95);
+        if (big) { const up = s * (v.tilt > .01 ? Math.sin(v.tilt * Math.PI / 180) : SOLID_LEAN) * .14, p = v.toScreen(t.x, t.y), L = Math.max(46, Math.min(1.1 * s, 900)); if (p[0] > -L && p[1] > -L && p[0] < v.w + L && p[1] < v.h + L) beams.push([p[0], p[1] - (s > SOLID_SITE ? up : 0), L, h * 1.7 + t.seed % 63 / 10]); }
+      }
+    }
+    d.globalCompositeOperation = 'lighter';
+    const spot = (x, y, r, rgb, a, to) => { const f = to.createRadialGradient(0, 0, 0, 0, 0, r); f.addColorStop(0, `rgba(${rgb},${a})`); f.addColorStop(.45, `rgba(${rgb},${a * .5})`); f.addColorStop(1, `rgba(${rgb},0)`); to.save(); to.translate(x, y); to.scale(1, low); to.fillStyle = f; to.fillRect(-r, -r, r * 2, r * 2); to.restore(); };
+    for (const l of lamps) spot(...l, d); beams.forEach(b => beam(d, b, .8 * n));
+  }
+  g.save(); g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(c, 0, 0, v.w, v.h);
+  g.globalCompositeOperation = 'screen'; beams.forEach(b => beam(g, b, .3 * n)); g.restore();
+  function beam(to, [x, y, L, a], k) {
+    to.save(); to.translate(x, y); to.scale(1, low); const f = to.createRadialGradient(0, 0, 0, 0, 0, L); f.addColorStop(0, `rgba(255,234,170,${k})`); f.addColorStop(1, 'rgba(255,234,170,0)'); to.fillStyle = f;
+    for (const t of [a, a + Math.PI]) { to.beginPath(); to.moveTo(0, 0); to.arc(0, 0, L, t - .13, t + .13); to.closePath(); to.fill(); } to.restore();
+  }
+}
+
+// ----- the slider: drag the sun along the day -----
+const dayHtml = () => `<div id="day" role="group" aria-label="Time of day"><div class="sky" style="background:linear-gradient(90deg,${SKY.map(k => `${k[2]} ${(k[0] / 24 * 100).toFixed(1)}%`).join(',')})"></div><div class="orb" aria-hidden="true"><svg class="sun" viewBox="0 0 40 40" width="36" height="36" stroke-linecap="round"><g stroke-width="5.500" class="edge"><circle cx="20" cy="20" r="8"/>${rays()}</g><g stroke-width="2.600" class="fill"><circle cx="20" cy="20" r="8"/>${rays()}</g></svg><svg class="moon" viewBox="0 0 40 40" width="36" height="36" stroke-linejoin="round"><path d="M25 8a13 13 0 1 0 7 17A11 11 0 0 1 25 8z"/></svg><output></output></div><input type="range" min="0" max="24" step="0.25" value="12" aria-label="Time of day" title="Drag the sun to change the time of day. Double-click for noon."></div>`;
+function rays() { return Array.from({ length: 8 }, (_, i) => { const a = i * .7854, c = Math.cos(a), s = Math.sin(a); return `<path d="M${(20 + c * 12.5).toFixed(1)} ${(20 + s * 12.5).toFixed(1)}L${(20 + c * 17).toFixed(1)} ${(20 + s * 17).toFixed(1)}"/>`; }).join(''); }
+// show an hour on the map and the slider, without saving it
+function showTime(h) {
+  h = Number.isFinite(h) ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.dirty = true; }
+  const b = $('#day'); if (!b) return; const i = $('input', b), t = `${clockText(h)}, ${partOfDay(h)}`; i.value = h; i.setAttribute('aria-valuetext', t);
+  b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); b.classList.toggle('late', h > 14); $('output', b).textContent = clockText(h);
+}
+function wireDay() {
+  const i = $('#day input'); if (!i) return; const set = h => { showTime(h); if (h === NOON) delete root.time; else root.time = h; if (!PLAYER) stash(); };
+  $('#cal').addEventListener('change', e => { const k = e.target.value; if (k === 'summer') delete root.season; else root.season = k; showSeason(k); if (!PLAYER) stash(); });
+  i.addEventListener('input', () => set(+i.value)); i.addEventListener('dblclick', () => set(NOON));
+}
 
 // ---------- factions: who owns what, who is fighting whom ----------
 // Land starts out divided by distance from each capital (claimLand). What the storyteller paints is kept in
@@ -4075,7 +4515,7 @@ function washFor(world) {
     for (let k = 0; k < 3; k++) { px[i * 3 + k] = r ? lerp(c[k], rock[r - 1][k], m) : c[k]; sea[i * 3 + k] = lerp(shallow[k], deep[k], t); }
   }
   for (let n = 0; n < 2; n++) { const o = px.slice(); for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) { const i = (y * GW + x) * 3; for (let k = 0; k < 3; k++) { let s = 0; for (const d of [0, -3, 3, -GW * 3, GW * 3, -GW * 3 - 3, -GW * 3 + 3, GW * 3 - 3, GW * 3 + 3]) s += px[i + d + k]; o[i + k] = s / 9; } } px = o; }
-  return T.wash = { ink: INK, land: image(px), sea: image(sea) };
+  return T.wash = { ink: INK, land: image(px), sea: image(sea), snow: snowSheet(T) };
 }
 
 // Woods as a soft-edged region: 1 deep inside, 0 outside, .5 at the edge of the trees
@@ -4282,7 +4722,7 @@ function plantIn(seed, step, i, j) {               // the one plant in this squa
   return null;
 }
 
-function renderTile(world, z, tx, ty, dpr, mode3d) {
+function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr);
   const g = c.getContext('2d'), s = S0 * 2 ** z, T = world.T, ox = tx * TILE / s, oy = ty * TILE / s, span = TILE / s;
   g.scale(dpr, dpr); g.fillStyle = INK.paper; g.fillRect(0, 0, TILE, TILE); g.lineCap = g.lineJoin = 'round';
@@ -4313,6 +4753,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = .5 - woodAt(T, ox + (i - M) * Q / s, oy + (j - M) * Q / s); W[j * n + i] = v; if (v < 0) any = true; }
     if (any) { const p = new Path2D(); iso(W, 0, p, null); g.fillStyle = INK.woods; g.globalAlpha = wash ? .6 : 1; g.fill(p); g.globalAlpha = wash ? .5 : .4; g.strokeStyle = INK.ink; g.lineWidth = s < 2 ? .7 : 1.1; if (s > 1.2) g.stroke(linesOf(W, 0)); g.globalAlpha = 1; }
     if (s > 60) for (const q of world.towns) { const m = TOWN_KINDS[q.kind].r * 1.4; if (q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const o = getCity(world, q).outline; if (!o) continue; g.beginPath(); o.forEach((p, i) => i ? g.lineTo(X(q.x + p[0]), Y(q.y + p[1])) : g.moveTo(X(q.x + p[0]), Y(q.y + p[1]))); g.closePath(); g.fillStyle = INK.street || INK.paper; g.fill(); }
+    if (wash && wash.snow) spread(wash.snow);
   }
 
   // --- whole-map topographic contour lines: take over early from symbolic mountain icons,
@@ -4379,13 +4820,14 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
       const open = T.water[cellAt(x, y)] === 1, k = open && h < .035 && s < 60 ? 'ship' : open && h < .055 && s < 12 ? 'serpent' : open && h < .065 && s < 12 ? 'whirl' : 'wave'; g.globalAlpha = k === 'wave' ? .45 : .9; stamp(g, glyph(k, i & 3, k === 'wave' ? 15 : 30, dpr), X(x), Y(y)); g.globalAlpha = 1;
     }
   }
-  if (!anyL) { drawRoads(true); return c; }
+  if (!anyL) { drawRoads(true); if (!mode3d) drawSitesFlat(g, world, s, ox, oy, span); return c; }
   riverPass(true);
 
   // --- trees, hills, mountains: jittered grid, drawn back to front
   const list = [], fights = world.fights.size > 0, theme = world.doc.params.theme, old = world.doc.params.age > 62, tseed = T.seed ^ (z * 7919);
   const towns = world.towns.filter(q => { const m = TOWN_KINDS[q.kind].r * 1.4 + 40 / s; return q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m; });
-  const built = (x, y) => towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s));
+  const sites = s > SOLID_SITE ? world.doc.pois.filter(q => hasSite(q) && q.x > ox - 1 && q.y > oy - 1 && q.x < ox + span + 1 && q.y < oy + span + 1) : [];
+  const built = (x, y) => towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s)) || sites.some(q => dist(x, y, q.x, q.y) < SITE_R * 1.25);
   // Roads, cottages and fields that plants and hills must keep clear of, sorted into 48px squares
   const BK = 48, blocks = new Map(), fields = [];
   const block = (x0, y0, x1, y1, r) => { for (let j = Math.max(-5, Math.floor((Math.min(y0, y1) - r) / BK)); j <= Math.min(13, Math.floor((Math.max(y0, y1) + r) / BK)); j++) for (let i = Math.max(-5, Math.floor((Math.min(x0, x1) - r) / BK)); i <= Math.min(13, Math.floor((Math.max(x0, x1) + r) / BK)); i++) { const k = j * 64 + i, l = blocks.get(k); l ? l.push([x0, y0, x1, y1, r]) : blocks.set(k, [[x0, y0, x1, y1, r]]); } };
@@ -4440,16 +4882,19 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
     else if (p < .008 * roomy) k = 'leafy'; else if (p < .1 * roomy) { k = 'tuft'; sz *= .6; }   // open grass
     if (!k && r === 2 && p > .95) k = 'rock';
     if (fights && world.fights.has(landCell(x, y))) { if (k === 'leafy' || k === 'conifer' || k === 'palm') { if (v % 3) k = 'dead'; } else if (p < .09 * roomy) { k = v % 5 ? 'stakes' : 'skull'; sz = tz * .8; } }
+    k = seasonTree(k, v, T, i); if (!k && !INK.ground && p > .5 && p < .56 && snowAt(T, i) > .6) { k = 'drift'; sz *= .9; }
     if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) continue; if ((s > 14 ? T.riverEdge(x, y) : T.riverGap(x, y, bankW)) < 5 / s) continue;
     sz *= .85 + (h >>> 24) / 255 * .3; if (s > 2 && clash(x, y, k === 'tuft' || k === 'rock' || k === 'dune' || k === 'marsh' || k === 'drift' ? sz * .5 : sz, k === 'tuft' ? .4 : k === 'dune' || k === 'marsh' || k === 'drift' || k === 'rock' ? .8 : .34)) continue;
     list.push([y, k, v % 4, sz, x, 1]);
   }
-  list.sort((a, b) => a[0] - b[0]); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; stamp(g, glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
+  const tc = Math.cos(turn), ts = Math.sin(turn), upright = (gl, x, y) => { if (!turn) return stamp(g, gl, x, y); g.save(); g.translate(x, y); g.rotate(-turn); stamp(g, gl, 0, 0); g.restore(); };
+  list.sort((a, b) => (a[0] - b[0]) * tc + (a[4] - b[4]) * ts); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; upright(glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
 
   // --- borders, roads, towns
   hatchFronts(world, g, s, ox, oy, span, X, Y); if (s < 120) drawBorders(world, g, s, X, Y, seg, curve);
   drawRoads(false);
-  for (const q of towns) if (TOWN_KINDS[q.kind].r * s > 16) drawCity(g, world, q, X(q.x), Y(q.y), s, dpr);
+  for (const q of towns) if (TOWN_KINDS[q.kind].r * s > 16) drawCity(g, world, q, X(q.x), Y(q.y), s, dpr, mode3d);
+  if (!mode3d) drawSitesFlat(g, world, s, ox, oy, span);
   return c;
 
   function drawRoads(seaOnly) {
@@ -4478,7 +4923,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
   }
 }
 
-function drawCity(g, world, poi, cx, cy, s, dpr) {
+function drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   const C = getCity(world, poi), reach = C.R * 2.4 * s; if (cx + reach < 0 || cy + reach < 0 || cx - reach > TILE || cy - reach > TILE) return;
   const poly = p => { g.beginPath(); p.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.closePath(); };
   const vis = (m, r) => { const x = cx + m[0] * s, y = cy + m[1] * s; return x > -r && y > -r && x < TILE + r && y < TILE + r; };
@@ -4495,39 +4940,41 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
   if (s > 60) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
     if (p.ship && s > 160) { const a = Math.atan2(p.y2 - p.y, p.x2 - p.x), l = .026 * s; g.save(); g.translate(cx + lerp(p.x, p.x2, .62) * s - Math.sin(a) * .017 * s * p.ship, cy + lerp(p.y, p.y2, .62) * s + Math.cos(a) * .017 * s * p.ship); g.rotate(a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(-l, -l * .3); g.quadraticCurveTo(l * .3, -l * .42, l, 0); g.quadraticCurveTo(l * .3, l * .42, -l, l * .3); g.closePath(); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.beginPath(); g.moveTo(-l * .1, -l * .3); g.lineTo(-l * .1, l * .3); g.moveTo(l * .4, -l * .2); g.lineTo(l * .4, l * .2); g.stroke(); g.restore(); } }
   // parks
-  for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && C.dry(x, y) && [[0, 0], [-.3, -.4], [.3, -.4], [0, -.9]].every(o => inPoly(p, x + o[0] * Math.min(k, 90) / s, y + o[1] * Math.min(k, 90) / s))) stamp(g, glyph(theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : 'leafy', (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
+  for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && C.dry(x, y) && [[0, 0], [-.3, -.4], [.3, -.4], [0, -.9]].every(o => inPoly(p, x + o[0] * Math.min(k, 90) / s, y + o[1] * Math.min(k, 90) / s))) stamp(g, glyph(seasonTree(theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : 'leafy', Math.floor(hash01(10, i, j) * 40), world.T, cellAt(poi.x, poi.y)), (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
   // houses: solid blocks from afar, roofs close up
-  const far = s < 260, batch = new Path2D(); g.lineWidth = clamp(s / 420, .7, 2);
+  const model = s > SOLID_TOWN, far = s < 260, batch = new Path2D(); g.lineWidth = clamp(s / 420, .7, 2);
   for (const b of C.buildings) {
     if (!vis(b.m, .05 * s)) continue;
     if (ruined && b.t < .4) { if (s > 200) { g.globalAlpha = .5; g.setLineDash([3, 4]); poly(b.p); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; } continue; }
+    if (model) continue;
     if (far) { b.p.forEach((q, i) => i ? batch.lineTo(cx + q[0] * s, cy + q[1] * s) : batch.moveTo(cx + q[0] * s, cy + q[1] * s)); batch.closePath(); continue; }
     if (s > 420) { const o = .0022 * s; g.fillStyle = INK.ink; g.beginPath(); b.p.forEach((q, i) => i ? g.lineTo(cx + q[0] * s + o, cy + q[1] * s + o) : g.moveTo(cx + q[0] * s + o, cy + q[1] * s + o)); g.closePath(); g.globalAlpha = .85; g.fill(); g.globalAlpha = 1; }
     poly(b.p); g.fillStyle = b.shop ? INK.shop || INK.sea : INK.roofs ? raceRoof(poi, INK.roofs[Math.floor(hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * INK.roofs.length)]) : INK.paper; g.fill(); g.lineWidth = clamp(s / (b.shop ? 300 : 420), .7, 3); g.stroke(); if (ruined) { g.lineWidth *= .7; g.beginPath(); g.moveTo(cx + b.p[0][0] * s, cy + b.p[0][1] * s); g.lineTo(cx + b.m[0] * s, cy + b.m[1] * s); g.lineTo(cx + b.p[2][0] * s, cy + b.p[2][1] * s); g.stroke(); continue; }
     roof(b);
     if (b.deco && s > 500) { const k = { steam: 'stack', magi: 'shard', norse: null, dark: null }[theme]; if (k) stamp(g, glyph(k, 1, clamp(.018 * s, 10, 70), dpr), cx + b.m[0] * s, cy + (b.m[1] + .004) * s); }
   }
-  if (far) { g.fillStyle = INK.roofs ? raceRoof(poi, INK.roofs[0]) : INK.ink; g.globalAlpha = ruined ? .45 : INK.roofs ? 1 : .88; g.fill(batch); if (INK.roofs && s > 110) { g.lineWidth = .6; g.stroke(batch); } g.globalAlpha = 1; }
+  if (far && !model) { g.fillStyle = INK.roofs ? raceRoof(poi, INK.roofs[0]) : INK.ink; g.globalAlpha = ruined ? .45 : INK.roofs ? 1 : .88; g.fill(batch); if (INK.roofs && s > 110) { g.lineWidth = .6; g.stroke(batch); } g.globalAlpha = 1; }
   // the big buildings, then temple, castle and square
-  for (const k of C.marks) if (!k.own && vis(k.m, .12 * s)) {
+  if (!model) for (const k of C.marks) if (!k.own && vis(k.m, .12 * s)) {
     poly(k.p); if (s > 260) { g.save(); g.translate(.003 * s, .003 * s); g.fillStyle = INK.ink; g.globalAlpha = .8; g.fill(); g.restore(); } g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 170, 1.4, 4); if (ruined) g.setLineDash([6, 4]); g.stroke(); g.setLineDash([]);
     if (k.court) { poly(k.court); g.fillStyle = INK.street || INK.sea; g.fill(); g.lineWidth = clamp(s / 320, 1, 2.5); g.stroke(); }
     else if (s > 200) { g.lineWidth = 1.1; g.globalAlpha = .7; g.save(); poly(k.p); g.clip(); g.beginPath(); for (const v of k.p) { g.moveTo(cx + k.m[0] * s, cy + k.m[1] * s); g.lineTo(cx + v[0] * s, cy + v[1] * s); } if (k.kind === 'barracks' || k.kind === 'guild') { g.beginPath(); k.p.forEach((v, i) => { const x = cx + lerp(v[0], k.m[0], .12) * s, y = cy + lerp(v[1], k.m[1], .12) * s; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); } g.stroke(); g.restore(); g.globalAlpha = 1; }
   }
-  if (C.temple && vis(C.temple.m, .3 * s)) { poly(C.temple.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 160, 1.4, 4); g.stroke(); if (s > 200) { const q = C.temple.p, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], l = (a, b) => { g.moveTo(cx + a[0] * s, cy + a[1] * s); g.lineTo(cx + b[0] * s, cy + b[1] * s); }; g.lineWidth = 1.2; g.beginPath(); l(mid(q[0], q[1]), mid(q[6], q[7])); l(mid(q[3], q[4]), mid(q[9], q[10])); g.stroke(); } }
-  if (C.castle && vis(C.castle.m, .5 * s)) {
+  if (!model && C.temple && vis(C.temple.m, .3 * s)) { poly(C.temple.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 160, 1.4, 4); g.stroke(); if (s > 200) { const q = C.temple.p, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], l = (a, b) => { g.moveTo(cx + a[0] * s, cy + a[1] * s); g.lineTo(cx + b[0] * s, cy + b[1] * s); }; g.lineWidth = 1.2; g.beginPath(); l(mid(q[0], q[1]), mid(q[6], q[7])); l(mid(q[3], q[4]), mid(q[9], q[10])); g.stroke(); } }
+  if (!model && C.castle && vis(C.castle.m, .5 * s)) {
     const K = C.castle; poly(K.wall); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(.009 * s, 2, 12); g.stroke(); if (s > 250) { g.strokeStyle = INK.paper; g.lineWidth *= .4; g.stroke(); g.strokeStyle = INK.ink; }
     for (const q of K.wall) tower(q, .013); poly(K.keep); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 130, 1.5, 5); g.stroke(); if (s > 200) { g.lineWidth = 1.2; g.beginPath(); const m = polyMid(K.keep); for (const q of K.keep) { g.moveTo(cx + m[0] * s, cy + m[1] * s); g.lineTo(cx + q[0] * s, cy + q[1] * s); } g.stroke(); } for (const q of K.keep) tower(q, .009);
   }
   if (C.fountain && s > 160) { const m = C.fountain, r = clamp(.011 * s, 3, 60), x = cx + m[0] * s, y = cy + m[1] * s; g.lineWidth = 1.6; for (const k of [1, .68, .22]) { g.beginPath(); g.arc(x, y, r * k, 0, 7); g.fillStyle = k === .68 ? INK.sea : INK.paper; g.fill(); g.stroke(); } if (s > 500 && poi.kind !== 'village') for (let k = 0; k < 9; k++) { const a = k * .7 + 1, d = .032 + hash01(poi.seed, k, 1) * .012, px = m[0] + Math.cos(a) * d, py = m[1] + Math.sin(a) * d; if (!inPoly(C.plaza, px, py)) continue; const w = .009 * s; g.lineWidth = 1.2; g.save(); g.translate(cx + px * s, cy + py * s); g.rotate(a); g.fillStyle = INK.paper; g.fillRect(-w / 2, -w / 2, w, w); g.strokeRect(-w / 2, -w / 2, w, w); g.beginPath(); for (let i = -1; i <= 1; i++) { g.moveTo(i * w * .25, -w / 2); g.lineTo(i * w * .25, w / 2); } g.stroke(); g.restore(); } }
   // wall, towers, gates
-  if (C.walled) {
+  if (C.walled && !model) {
     const w = clamp(.011 * s, 1.8, 16), p = new Path2D(); for (const q of C.wall) { p.moveTo(cx + q[0] * s, cy + q[1] * s); p.lineTo(cx + q[2] * s, cy + q[3] * s); }
     g.lineCap = 'round'; g.lineWidth = w; if (ruined) g.setLineDash([w * 2.5, w * 2]); g.stroke(p); if (w > 5) { g.strokeStyle = INK.paper; g.lineWidth = w * .45; g.stroke(p); g.strokeStyle = INK.ink; } g.setLineDash([]);
     for (const q of C.towers) tower(q, .012);
     for (const q of C.gates) { const a = Math.atan2(q[1], q[0]), k = Math.max(5, .034 * s); g.save(); g.translate(cx + q[0] * s, cy + q[1] * s); g.rotate(a); g.fillStyle = INK.paper; g.fillRect(-k * .42, -k * .34, k * .84, k * .68); g.lineWidth = clamp(s / 200, 1.2, 4); for (const y of [-.5, .5]) { g.beginPath(); g.arc(0, y * k, k * .3, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore(); }
   }
   g.restore();
+  if (model && !mode3d) drawSolidsFlat(g, citySolids(C, poi, theme), cx, cy, s, poi);
   function tower(q, r) { const k = Math.max(2.2, r * s); g.beginPath(); g.arc(cx + q[0] * s, cy + q[1] * s, k, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 200, 1.2, 4); g.stroke(); }
   function roof(b) {
     const p = b.p, pt = (q) => [cx + q[0] * s, cy + q[1] * s]; g.lineWidth = clamp(s / 800, .6, 1.4); g.beginPath();
@@ -4569,6 +5016,7 @@ class Tilt3D {
       attribute float a_clim;
       uniform vec4 u_view;
       uniform vec2 u_tilt;
+      uniform vec2 u_turn;
       varying vec2 v_uv;
       varying vec3 v_norm;
       varying float v_elev;
@@ -4578,9 +5026,10 @@ class Tilt3D {
       void main() {
         float F = u_view.z;
         float z = a_pos.z * u_view.w;
-        float depth = max(F * 0.14, F - a_pos.y * u_tilt.x - z * u_tilt.y);
-        float xc = a_pos.x;
-        float yc = a_pos.y * u_tilt.y - z * u_tilt.x;
+        vec2 q = vec2(a_pos.x * u_turn.x - a_pos.y * u_turn.y, a_pos.x * u_turn.y + a_pos.y * u_turn.x);
+        float depth = max(F * 0.14, F - q.y * u_tilt.x - z * u_tilt.y);
+        float xc = q.x;
+        float yc = q.y * u_tilt.y - z * u_tilt.x;
         float nearZ = F * 0.12;
         float farZ = F * 8.0;
         float a = (farZ + nearZ) / (farZ - nearZ);
@@ -4598,6 +5047,7 @@ class Tilt3D {
       precision mediump float;
       uniform sampler2D u_tex;
       uniform float u_tiltFrac;
+      uniform vec2 u_season;
       uniform float u_focal;
       uniform vec3 u_sea;
       uniform vec3 u_ink;
@@ -4657,8 +5107,8 @@ class Tilt3D {
         col = mix(col, litCol, clamp(lit * 1.1, 0.0, 0.6));
 
         // 2. Snowcaps: the snowline falls as the climate gets colder (north / high latitude) and rises in the warm south
-        float cold = clamp((0.60 - v_clim) / 0.62, 0.0, 1.0);
-        float snowLine = mix(2.75, 0.72, cold * cold * (3.0 - 2.0 * cold) * 0.5 + cold * 0.5);
+        float cold = clamp((0.60 - v_clim - u_season.x) / 0.62, 0.0, 1.0);
+        float snowLine = mix(2.75, 0.72, cold * cold * (3.0 - 2.0 * cold) * 0.5 + cold * 0.5) + u_season.y;
         // snow clings to crests and gentler upper slopes, and breaks on very steep cliff faces
         snowLine += smoothstep(0.30, 0.75, slope) * 0.22;
         snowLine -= smoothstep(0.3, 0.9, v_ridge) * 0.10;
@@ -4722,6 +5172,8 @@ class Tilt3D {
       view: gl.getUniformLocation(p, 'u_view'),
       tilt: gl.getUniformLocation(p, 'u_tilt'),
       tiltFrac: gl.getUniformLocation(p, 'u_tiltFrac'),
+      turn: gl.getUniformLocation(p, 'u_turn'),
+      season: gl.getUniformLocation(p, 'u_season'),
       focal: gl.getUniformLocation(p, 'u_focal'),
       sea: gl.getUniformLocation(p, 'u_sea'),
       ink: gl.getUniformLocation(p, 'u_ink'),
@@ -4759,7 +5211,7 @@ class Tilt3D {
     this.verts = new Float32Array(this.NX * this.NY * 10); // x,y,elev,ridge, u,v, nx,ny,nz, climate temp
     this.elevBuf = new Float32Array(this.NX * this.NY);
   }
-  boundsFor(v, deg) {
+  boundsFor(v, deg, extra) {
     const rad = deg * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = v.tiltFocal();
     const unproj = (px, py) => {
       const sx = px - v.w / 2, sy = py - v.h / 2;
@@ -4768,12 +5220,10 @@ class Tilt3D {
     };
     const tl = unproj(-40, -30), tr = unproj(v.w + 40, -30), bl = unproj(-40, v.h + 30), br = unproj(v.w + 40, v.h + 30);
     const botPad = Math.max(110, v.elevScale() * 3.4 * st / Math.max(0.35, ct));
-    return {
-      uMin: Math.min(tl[0], bl[0]) - 50,
-      uMax: Math.max(tr[0], br[0]) + 50,
-      vMin: Math.min(tl[1], tr[1]) - 50,
-      vMax: Math.max(bl[1], br[1]) + botPad,
-    };
+    // the ground in sight, turned to face the way the view does; while turning, a little extra either side
+    const see = [[tl[0] - 50, tl[1] - 50], [tr[0] + 50, tr[1] - 50], [bl[0] - 50, bl[1] + botPad], [br[0] + 50, br[1] + botPad]], us = [], vs = [];
+    for (const d of extra ? [-extra, 0, extra] : [0]) { const c = Math.cos(v.turn + d), s = Math.sin(v.turn + d); for (const q of see) { us.push(q[0] * c + q[1] * s); vs.push(q[1] * c - q[0] * s); } }
+    return { uMin: Math.min(...us), uMax: Math.max(...us), vMin: Math.min(...vs), vMax: Math.max(...vs) };
   }
   renderSurface(v, b) {
     const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
@@ -4800,13 +5250,13 @@ class Tilt3D {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const key = '3d/' + z + '/' + x + '/' + y, t = v.tiles.get(key), a = toTex(x * TILE / ts, y * TILE / ts);
       const px = a[0], py = a[1], qx = a[0] + size, qy = a[1] + size;
-      if (!t || t.ver !== v.ver) need.push([dist(a[0] + size / 2, a[1] + size / 2, -b.uMin, -b.vMin), x, y, key]);
+      if (!t || t.ver !== v.ver || t.face !== v.face) need.push([dist(a[0] + size / 2, a[1] + size / 2, -b.uMin, -b.vMin), x, y, key]);
       if (t) { t.used = v.tick; g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
       let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = v.tiles.get('3d/' + (z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = v.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
       for (let j = 0; j < 4; j++) { const p = v.tiles.get('3d/' + (z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = v.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
     }
     need.sort((a, b) => a[0] - b[0]); const t0 = performance.now();
-    for (const q of need) { v.tiles.set(q[3], { c: renderTile(v.world, z, q[1], q[2], v.dpr, true), ver: v.ver, used: v.tick, z }); if (performance.now() - t0 > 24) break; }
+    for (const q of need) { v.tiles.set(q[3], { c: renderTile(v.world, z, q[1], q[2], v.dpr, true, v.face), ver: v.ver, face: v.face, used: v.tick, z }); if (performance.now() - t0 > 24) break; }
     v.pending = need.length > 0;
     if (v.tiles.size > 260) { const old = [...v.tiles].filter(t => t[1].z > 1 && t[1].used < v.tick).sort((a, b) => a[1].used - b[1].used).slice(0, v.tiles.size - 210); old.forEach(t => v.tiles.delete(t[0])); }
     // Paper edge frame & faction tint draped directly onto the 3D terrain surface
@@ -4882,12 +5332,12 @@ class Tilt3D {
     const sameGeo = mc && mc.world === v.world && mc.ver === v.ver
       && Math.abs(mc.x - v.x) < 1e-6 && Math.abs(mc.y - v.y) < 1e-6 && Math.abs(mc.s - v.s) < 1e-6
       && mc.b.uMin <= reqB.uMin && mc.b.uMax >= reqB.uMax && mc.b.vMin <= reqB.vMin && mc.b.vMax >= reqB.vMax;
-    const b = sameGeo ? mc.b : this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX));
+    const b = sameGeo ? mc.b : this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .2 : 0);
     if (this.gl && !sameGeo) {
       this.buildMesh(v, b);
       this.meshCache = { world: v.world, ver: v.ver, x: v.x, y: v.y, s: v.s, b };
     }
-    const reuseTex = sameGeo && c && c.ink === INK && c.tint === v.show.tint && !c.pending && c.b === b;
+    const reuseTex = sameGeo && c && c.ink === INK && c.tint === v.show.tint && !c.pending && c.b === b && c.face === v.face;
     if (!reuseTex) {
       this.renderSurface(v, b);
       if (this.gl) {
@@ -4896,7 +5346,7 @@ class Tilt3D {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.texC);
         gl.generateMipmap(gl.TEXTURE_2D);
       }
-      this.cache = { ink: INK, tint: v.show.tint, b, pending: v.pending };
+      this.cache = { ink: INK, tint: v.show.tint, face: v.face, b, pending: v.pending };
     }
     const g = v.g, d = v.dpr;
     if (this.gl) {
@@ -4917,6 +5367,8 @@ class Tilt3D {
       const elevFadeLo = lerp(.14, .018, clamp(uOct / 4.5, 0, 1));
       gl.uniform4f(this.loc.view, v.w, v.h, v.tiltFocal(), v.elevScale());
       gl.uniform2f(this.loc.tilt, Math.sin(rad), Math.cos(rad));
+      gl.uniform2f(this.loc.season, ...SEASONS[SEASON].sky);
+      gl.uniform2f(this.loc.turn, Math.cos(v.turn), Math.sin(v.turn));
       gl.uniform1f(this.loc.tiltFrac, clamp(v.tilt / 30, 0, 1));
       gl.uniform1f(this.loc.focal, v.tiltFocal());
       gl.uniform3f(this.loc.sea, sea[0] / 255, sea[1] / 255, sea[2] / 255);
@@ -4941,6 +5393,7 @@ class Tilt3D {
       gl.vertexAttribPointer(this.loc.clim, 1, gl.FLOAT, false, 40, 24);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
       gl.drawElements(gl.TRIANGLES, this.idxCount, gl.UNSIGNED_SHORT, 0);
+      drawSolidsGL(this, v);
       g.setTransform(d, 0, 0, d, 0, 0);
       g.drawImage(this.glC, 0, 0, v.w, v.h);
     } else {
@@ -4967,7 +5420,7 @@ class Tilt3D {
 class MapView {
   constructor(el) {
     this.el = el; this.c = document.createElement('canvas'); this.c.className = 'map'; this.c.tabIndex = 0; this.c.setAttribute('aria-label', 'World map. Drag to move, scroll to zoom, arrow keys to pan, plus and minus to zoom.'); el.appendChild(this.c); this.g = this.c.getContext('2d');
-    this.x = WW / 2; this.y = WH / 2; this.s = .4; this.tilt = 0; this.tiltTo = null; this.t3d = null; this.tiles = new Map(); this.ver = 0; this.hits = []; this.sel = null; this.hover = null; this.show = { towns: true, places: true, labels: true, realms: true, tint: true }; this.mode = null; this.on = {};
+    this.x = WW / 2; this.y = WH / 2; this.s = .4; this.tilt = 0; this.tiltTo = null; this.turn = 0; this.turnTo = null; this.face = 0; this.turnT = 0; this.t3d = null; this.tiles = new Map(); this.ver = 0; this.hits = []; this.sel = null; this.hover = null; this.show = { towns: true, places: true, labels: true, realms: true, tint: true }; this.mode = null; this.on = {};
     this.bind(); new ResizeObserver(() => this.resize()).observe(el); this.resize(); this.loop = this.loop.bind(this); requestAnimationFrame(this.loop);
   }
   setWorld(w, keepView) { this.world = w; this.sel = null; this.invalidate(true); if (!keepView) this.home(); this.dirty = true; }
@@ -4975,20 +5428,29 @@ class MapView {
   resize() { const r = this.el.getBoundingClientRect(); this.w = Math.max(50, r.width); this.h = Math.max(50, r.height); this.dpr = clamp(Math.round((window.devicePixelRatio || 1) * 4) / 4, 1, 2); this.c.width = this.w * this.dpr; this.c.height = this.h * this.dpr; this.dirty = true; if (this.autoHome) this.home(); }
   get smin() { const [l, r] = this.inset; return Math.min((this.w - l - r) / WW, this.h / WH) * .75; }
   get inset() { return this.pad ? this.pad() : [0, 0]; }  // panels covering left and right edges
-  home() { const [l, r] = this.inset; const w = this.w - l - r; this.s = Math.min(w / WW, (this.h - 96) / WH) * .97; this.x = WW / 2 - (l - r) / 2 / this.s; this.y = WH / 2 - 26 / this.s; this.anim = null; this.dirty = true; this.autoHome = true; }
+  home() { const [l, r] = this.inset; const w = this.w - l - r; this.s = Math.min(w / WW, (this.h - 96) / WH) * .97; this.x = WW / 2 - (l - r) / 2 / this.s; this.y = WH / 2 - 26 / this.s; this.anim = null; this.dirty = true; this.autoHome = true; this.setTurn(0, true); }
   tiltFocal() { return Math.max(this.w, this.h) * 1.15; }
   elevScale() { return clamp(26 * Math.pow(this.s, .35), 18, 96); }
   setTilt(deg, animate) {
     const t = clamp(deg, 0, TILT_MAX);
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) { this.tiltTo = t; }
     else { this.tilt = t; this.tiltTo = null; }
+    if (!t && this.turn) this.setTurn(0, animate);   // the flat map always has north at the top
     this.dirty = true;
     this.on.tilt && this.on.tilt(this.tilt, this.tiltTo);
   }
+  // which way the 3D view faces, in radians clockwise
+  setTurn(a, animate) {
+    a = Math.atan2(Math.sin(a), Math.cos(a)); if (this.t3d && !this.t3d.gl) a = 0; this.turnT = performance.now();
+    if (animate && this.tilt > .01 && Math.abs(a - this.turn) > .001 && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.turnTo = a; else { this.turn = a; this.turnTo = null; }
+    this.dirty = true; this.on.turn && this.on.turn(this.turn);
+  }
+  spin(u, v, back) { if (!this.turn) return [u, v]; const c = Math.cos(this.turn), s = back ? -Math.sin(this.turn) : Math.sin(this.turn); return [u * c - v * s, u * s + v * c]; }
+  lean(a) { if (this.tilt <= .01 || !this.turn) return a; a += this.turn; return Math.atan(Math.tan(a)); }   // angle for writing that follows the land, never upside down
   toggleTilt() { const cur = this.tiltTo != null ? this.tiltTo : this.tilt; this.setTilt(cur > 1 ? 0 : TILT_DEFAULT, true); }
   toScreen(x, y, elev) {
-    const u = (x - this.x) * this.s, v = (y - this.y) * this.s;
-    if (this.tilt <= .01) return [u + this.w / 2, v + this.h / 2];
+    let u = (x - this.x) * this.s, v = (y - this.y) * this.s;
+    if (this.tilt <= .01) return [u + this.w / 2, v + this.h / 2]; [u, v] = this.spin(u, v);
     const e = elev !== undefined ? elev : (this.world && x >= 0 && x <= WW && y >= 0 && y <= WH ? elevAt(this.world.T, x, y) : 0);
     const z = e * this.elevScale(), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
     const depth = Math.max(F * .14, F - v * st - z * ct), yc = v * ct - z * st;
@@ -4998,12 +5460,12 @@ class MapView {
     if (this.tilt <= .01) return [(px - this.w / 2) / this.s + this.x, (py - this.h / 2) / this.s + this.y];
     const sx = px - this.w / 2, sy = py - this.h / 2, rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
     const denom = Math.max(F * .14, F * ct + sy * st);
-    return [this.x + (sx * F * ct) / denom / this.s, this.y + (sy * F) / denom / this.s];
+    const q = this.spin(sx * F * ct / denom, sy * F / denom, true); return [this.x + q[0] / this.s, this.y + q[1] / this.s];
   }
   limit() { this.s = clamp(this.s, this.smin, SMAX); const mx = this.w * .55 / this.s, my = this.h * .4 / this.s; this.x = clamp(this.x, Math.min(WW / 2, -mx + this.w / 2 / this.s), Math.max(WW / 2, WW + mx - this.w / 2 / this.s)); this.y = clamp(this.y, Math.min(WH / 2, -my + this.h / 2 / this.s), Math.max(WH / 2, WH + my - this.h / 2 / this.s)); }
   zoomAt(px, py, f) { const b = this.zoomTo ? this.zoomTo.s : this.s; this.autoHome = false; this.anim = null; this.zoomTo = { s: clamp(b * f, this.smin, SMAX), px, py }; }
   flyTo(x, y, s) {
-    this.autoHome = false; this.zoomTo = null; const [l, r] = this.inset; s = clamp(s, this.smin, SMAX); x -= (l - r) / 2 / s;
+    this.autoHome = false; this.zoomTo = null; const [l, r] = this.inset; s = clamp(s, this.smin, SMAX); const o = this.spin((l - r) / 2 / s, 0, true); x -= o[0]; y -= o[1];
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.x = x; this.y = y; this.s = s; this.dirty = true; return; }
     // van Wijk & Nuij smooth zooming: pull back, glide across, dive in
     const d = dist(x, y, this.x, this.y), w0 = this.w / this.s, w1 = this.w / s, q = 1.35, A = { x0: this.x, y0: this.y, x1: x, y1: y, s1: s, w0, t: 0 };
@@ -5015,16 +5477,16 @@ class MapView {
     A.T = clamp(A.S * .26, .35, 2.6); this.anim = A;
   }
   bind() {
-    const c = this.c, pts = new Map(); let moved = 0, last = null, pinch = 0, tilting = null;
+    const c = this.c, pts = new Map(); let moved = 0, last = null, pinch = 0, twist = 0, tilting = null;
     const pos = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     c.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
     c.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
     c.addEventListener('contextmenu', e => { if (!this.on.menu) return; e.preventDefault(); pts.clear(); if (this.brush) this.brush.cancel(); c.classList.remove('drag'); this.vel = null; const p = pos(e), w = this.toWorld(p[0], p[1]); this.on.menu(w[0], w[1], e.clientX, e.clientY); });
     c.addEventListener('pointerdown', e => {
-      if (e.button === 1) {
+      if (e.button === 1 || !e.button && e.shiftKey && !this.brush && !this.mode) {
         e.preventDefault(); c.setPointerCapture(e.pointerId);
-        const p = pos(e); tilting = { id: e.pointerId, y0: p[1], tilt0: this.tilt };
-        this._tilting = true; this.vel = null; this.anim = null; this.zoomTo = null; this.tiltTo = null;
+        const p = pos(e); tilting = { id: e.pointerId, y0: p[1], tilt0: this.tilt, x0: p[0], turn0: this.turn, on: false };
+        this._tilting = true; this.vel = null; this.anim = null; this.zoomTo = null; this.tiltTo = null; this.turnTo = null;
         c.classList.add('tilting'); return;
       }
       if (e.button) return;
@@ -5033,11 +5495,13 @@ class MapView {
     c.addEventListener('pointermove', e => {
       const p = pos(e);
       if (tilting && e.pointerId === tilting.id) {
-        this.setTilt(tilting.tilt0 + (tilting.y0 - p[1]) * .28, false);
+        const deg = tilting.tilt0 + (tilting.y0 - p[1]) * .28; this.setTilt(this.turn ? Math.max(3, deg) : deg, false);
+        // sideways turns the view, once there is a tilt to turn and the drag clearly means it
+        if (this.tilt < 3) { tilting.x0 = p[0]; tilting.turn0 = this.turn; } else if (tilting.on || Math.abs(p[0] - tilting.x0) > 14) { if (!tilting.on) { tilting.on = true; tilting.x0 = p[0]; } this.setTurn(tilting.turn0 - (p[0] - tilting.x0) * .0065); }
         return;
       }
       if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; if (this.trip && this.mode || this.brush) this.dirty = true; return; } pts.set(e.pointerId, p); if (this.brush && pts.size === 1) { this.mouse = p; this.brush.move(this.toWorld(p[0], p[1])); return; }
-      if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); const w2 = this.toWorld(m[0], m[1]); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; } pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); const ta = Math.atan2(b[1] - a[1], b[0] - a[0]); if (this.tilt > .01) this.setTurn(this.turn + ta - twist); const w2 = this.toWorld(m[0], m[1]); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; } twist = Math.atan2(b[1] - a[1], b[0] - a[0]); pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
       const dx = p[0] - last[0], dy = p[1] - last[1]; moved += Math.abs(dx) + Math.abs(dy);
       if (moved > 4) {
         if (this.tilt > .01) { const w0 = this.toWorld(last[0], last[1]), w1 = this.toWorld(p[0], p[1]); this.x += w0[0] - w1[0]; this.y += w0[1] - w1[1]; this.vel = [(w1[0] - w0[0]) * this.s, (w1[1] - w0[1]) * this.s, performance.now()]; }
@@ -5048,18 +5512,22 @@ class MapView {
     const up = e => {
       if (tilting && e.pointerId === tilting.id) {
         tilting = null; this._tilting = false; c.classList.remove('tilting');
-        if (this.tilt < 1.5) this.setTilt(0, false);
+        if (this.tilt <= 3) this.setTilt(0, !!this.turn);
         return;
       }
       if (!pts.delete(e.pointerId)) return; if (this.brush) { if (e.type === 'pointerup') this.brush.up(); else this.brush.cancel(); moved = 99; this.vel = null; } c.classList.remove('drag'); pinch = 0; if (pts.size) { last = [...pts.values()][0]; return; } if (e.type === 'pointerup' && moved <= 4) { this.vel = null; this.click(pos(e)); } else if (this.vel && performance.now() - this.vel[2] > 60) this.vel = null;
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('pointerleave', () => { this.mouse = null; this.hover = null; this.dirty = true; });
     c.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e); this.zoomAt(p[0], p[1], Math.exp(-clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * .0026)); }, { passive: false });
-    c.addEventListener('dblclick', e => { const p = pos(e); if (!this.mode && !this.hitAt(p)) this.zoomAt(p[0], p[1], 2.4); });
-    c.addEventListener('keydown', e => { const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (k) { this.autoHome = false; this.x += k[0] * 90 / this.s; this.y += k[1] * 90 / this.s; this.dirty = true; e.preventDefault(); } else if (e.key === '+' || e.key === '=') this.zoomAt(this.w / 2, this.h / 2, 1.6); else if (e.key === '-') this.zoomAt(this.w / 2, this.h / 2, 1 / 1.6); else if (e.key === '0') this.home(); });
+    // double-click a town or place to go to it; anywhere else just zooms in
+    const goTo = h => { this.last = null; return !this.mode && !this.brush && h && h.poi && this.on.goto && this.on.goto(h); };
+    c.addEventListener('dblclick', e => { const p = pos(e), h = this.hitAt(p) || this.last && performance.now() - this.last.t < 700 && this.last.h; if (this.mode || goTo(h)) return; if (!h || h.poi) this.zoomAt(p[0], p[1], 2.4); });
+    // the first click opens a panel, which may land under the pointer and catch the second
+    addEventListener('pointerdown', e => { const l = this.last; if (!l || e.target === c || e.button || performance.now() - l.t > 450) return; const p = pos(e); if (dist(p[0], p[1], l.p[0], l.p[1]) < 8 && goTo(l.h)) { e.preventDefault(); e.stopPropagation(); addEventListener('click', q => { q.preventDefault(); q.stopPropagation(); }, { capture: true, once: true }); } }, true);
+    c.addEventListener('keydown', e => { const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (k && e.shiftKey) { if (k[1]) this.setTilt((this.tiltTo != null ? this.tiltTo : this.tilt) - k[1] * 8, true); else if (this.tilt > .01) this.setTurn((this.turnTo != null ? this.turnTo : this.turn) + k[0] * .2618, true); e.preventDefault(); } else if (k) { this.autoHome = false; const o = this.tilt > .01 ? this.spin(k[0], k[1], true) : k; this.x += o[0] * 90 / this.s; this.y += o[1] * 90 / this.s; this.dirty = true; e.preventDefault(); } else if (e.key === '+' || e.key === '=') this.zoomAt(this.w / 2, this.h / 2, 1.6); else if (e.key === '-') this.zoomAt(this.w / 2, this.h / 2, 1 / 1.6); else if (e.key === '0') this.home(); });
   }
   hitAt(p) { for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (p[0] >= h.b[0] && p[0] <= h.b[2] && p[1] >= h.b[1] && p[1] <= h.b[3]) return h; } return null; }
-  click(p) { const w = this.toWorld(p[0], p[1]); if (this.mode) { this.on.place && this.on.place(w[0], w[1]); return; } const h = this.hitAt(p) || this.houseAt(w); this.on.pick && this.on.pick(h); }
+  click(p) { const w = this.toWorld(p[0], p[1]); if (this.mode) { this.on.place && this.on.place(w[0], w[1]); return; } const h = this.hitAt(p) || this.houseAt(w); this.last = h && h.poi ? { h, p, t: performance.now() } : null; this.on.pick && this.on.pick(h); }
   buildingAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; for (const b of getCity(this.world, q).buildings) if (inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, b }; } return null; }
   houseAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const k of C.marks) if (inPoly(k.p, w[0] - q.x, w[1] - q.y)) return { poi: q, mark: k }; if (this.s >= 260) for (const b of C.buildings) if ((b.shop || b.home) && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return b.shop ? { poi: q, shop: b.shop } : { poi: q, home: b.home }; } return null; }
 
@@ -5070,6 +5538,10 @@ class MapView {
       if (a.t >= 1) { this.x = a.x1; this.y = a.y1; this.s = a.s1; this.anim = null; } this.dirty = true;
     }
     if (this.tiltTo != null) { const k = 1 - Math.exp(-dt * 12); this.tilt = lerp(this.tilt, this.tiltTo, k); if (Math.abs(this.tilt - this.tiltTo) < .08) { this.tilt = this.tiltTo; this.tiltTo = null; } this.on.tilt && this.on.tilt(this.tilt, this.tiltTo); this.dirty = true; }
+    if (this.turnTo != null) { let d = this.turnTo - this.turn; d = Math.atan2(Math.sin(d), Math.cos(d)); this.turn += d * (1 - Math.exp(-dt * (this.tiltTo === 0 ? 26 : 12))); if (Math.abs(d) < .004) { this.turn = this.turnTo; this.turnTo = null; } this.turnT = now; this.on.turn && this.on.turn(this.turn); this.dirty = true; }
+    if (this.tilt <= .01 && this.turn) { this.turn = 0; this.turnTo = null; this.on.turn && this.on.turn(0); this.dirty = true; }
+    // once the view stops turning, stand the trees up again
+    if (this.tilt > .01 && this.turnTo == null && !this._tilting && now - this.turnT > 160) { const f = Math.round(this.turn * 24) / 24; if (f !== this.face) { this.face = f; this.dirty = true; } }
     if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } const w2 = this.toWorld(z.px, z.py); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; this.dirty = true; }
     if (this.vel && !this.c.classList.contains('drag')) { this.x -= this.vel[0] / this.s; this.y -= this.vel[1] / this.s; const f = Math.exp(-dt * 7); this.vel[0] *= f; this.vel[1] *= f; if (Math.abs(this.vel[0]) + Math.abs(this.vel[1]) < .4) this.vel = null; this.dirty = true; }
     if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.memo ? h.memo.id : h.home ? h.poi.id + h.home.id : h.mark ? h.poi.id + h.mark.id : h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode || this.brush ? 'crosshair' : h && (h.poi || h.memo || (h.label && !this.viewer)) ? 'pointer' : ''; }
@@ -5077,7 +5549,7 @@ class MapView {
   }
   draw() {
     this.dirty = false; this.limit();
-    if (this.tilt > .01) { if (!this.t3d) this.t3d = new Tilt3D(); this.t3d.render(this); this.overlay(this.g, true); return; }
+    if (this.tilt > .01) { if (!this.t3d) this.t3d = new Tilt3D(); this.t3d.render(this); if (!this.t3d.gl) drawSolidsTilted(this); this.overlay(this.g, true); return; }
     const g = this.g, d = this.dpr, s = this.s; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, this.w, this.h);
     const z = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), ts = S0 * 2 ** z, k = s / ts, size = TILE * k, [lx, ly] = this.toWorld(0, 0), x0 = Math.floor(lx * ts / TILE), y0 = Math.floor(ly * ts / TILE), x1 = Math.floor((lx + this.w / s) * ts / TILE), y1 = Math.floor((ly + this.h / s) * ts / TILE);
     const need = []; this.tick = (this.tick || 0) + 1; g.imageSmoothingQuality = 'high';
@@ -5105,6 +5577,7 @@ class MapView {
         g.strokeStyle = INK.ink; g.lineJoin = 'miter'; g.lineWidth = 3; g.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10); g.lineWidth = 1; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.lineJoin = 'round'; }
       drawTint(this, g);
     }
+    drawDaylight(this, g);
     // markers, most important first
     const minS = { capital: 0, city: .3, town: .62, village: 1.5 }, cand = [];
     for (const q of W.doc.pois) { if (hidden(q) && q.id !== this.sel) continue; const p = this.toScreen(q.x, q.y); if (!onScreen(p, 140)) continue; const T = TOWN_KINDS[q.kind], rank = q.id === this.sel ? -2 : q.user ? (T ? T.rank : 2.5) - .5 : T ? T.rank : 2.5; if (q.id !== this.sel && !q.user && s < (T ? minS[q.kind] : .95)) continue; cand.push({ q, p, T, rank }); }
@@ -5114,6 +5587,10 @@ class MapView {
       const hot = q.id === this.sel || q.id === this.hover;
       if (T && T.r * s > 42) { // the town itself is drawn: only its name floats above it
         const R = T.r * s, fs = clamp(13 + R * .03, 15, 30), y = p[1] - R * 1.12 - fs * .8, w = this.measure(g, q.name, fs, 700) + 8; if (R > this.h * 1.1) continue; const b = [p[0] - w / 2, y - fs * .7, p[0] + w / 2, y + fs * .7]; boxes.push(b); hits.push({ b, poi: q }); jobs.push(() => { this.text(g, q.name, p[0], y, { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); continue;
+      }
+      if (!T && s > 230) {
+        const fs = 14, y = p[1] + SITE_R * s * (this.tilt > .01 ? .75 : .9) + fs, w = this.measure(g, q.name, fs, 700) + 8, b = [p[0] - w / 2, y - fs * .7, p[0] + w / 2, y + fs * .7]; boxes.push(b);
+        hits.push({ b: [p[0] - SITE_R * s, p[1] - .13 * s, p[0] + SITE_R * s, y - fs * .7], poi: q }, { b, poi: q }); jobs.push(() => { this.text(g, q.name + (q.secret ? ' (secret)' : ''), p[0], y, { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); continue;
       }
       const sz = T ? [30, 25, 21, 16][T.rank] : 21, fs = T ? [17, 15, 13.5, 12.5][T.rank] : 12.5, top = T ? sz * .72 : sz * 1.4, ib = [p[0] - sz / 2 - 1, p[1] - top, p[0] + sz / 2 + 1, p[1] + (T ? sz * .35 : 1)];
       if (!hot && !free(ib)) continue; const ly = T ? p[1] + sz * .3 + fs * .62 : p[1] + fs * .75, w = this.measure(g, q.name, fs, T && T.rank < 2 ? 700 : 600), lb = [p[0] - w / 2 - 3, ly - fs * .6, p[0] + w / 2 + 3, ly + fs * .6], wantName = hot || s > (T ? minS[q.kind] : 2.2); const nm = wantName && (hot || free(lb)); boxes.push(ib); if (nm) boxes.push(lb);
@@ -5139,15 +5616,15 @@ class MapView {
     if (s > 420) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
       jobs.push(() => { g.beginPath(); g.arc(a[0], a[1], 11, 0, 7); g.fillStyle = hot ? INK.paper : INK.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(); g.save(); g.translate(a[0] - 7, a[1] - 7); g.scale(14 / 24, 14 / 24); g.lineWidth = 2.6; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(icon2d('shop')); g.restore(); if (nm) this.text(g, sh.name, a[0], a[1] + 20, { size: fs, weight: 600 }); }); } }
     if (this.show.labels && s > .9 && s < 40) for (const F of W.fronts) for (const f of F) {
-      const p = this.toScreen(f.x, f.y), t = 'No man\'s land', fs = clamp(9 + s * 2.2, 12, 24), w = this.measure(g, t, fs, 700); if (!onScreen(p, w)) continue; const bs = []; for (let k = -2; k <= 2; k++) { const x = p[0] + Math.cos(f.ang) * k * w / 5, y = p[1] + Math.sin(f.ang) * k * w / 5; bs.push([x - w / 10, y - fs * .6, x + w / 10, y + fs * .6]); }
-      if (!bs.every(free)) continue; boxes.push(...bs); g.save(); g.translate(p[0], p[1]); g.rotate(f.ang); this.text(g, t, 0, 0, { size: fs, weight: 700, style: 'italic', hw: 5 }); g.restore(); break;
+      const p = this.toScreen(f.x, f.y), t = 'No man\'s land', fs = clamp(9 + s * 2.2, 12, 24), w = this.measure(g, t, fs, 700); if (!onScreen(p, w)) continue; const bs = []; for (let k = -2; k <= 2; k++) { const x = p[0] + Math.cos(this.lean(f.ang)) * k * w / 5, y = p[1] + Math.sin(this.lean(f.ang)) * k * w / 5; bs.push([x - w / 10, y - fs * .6, x + w / 10, y + fs * .6]); }
+      if (!bs.every(free)) continue; boxes.push(...bs); g.save(); g.translate(p[0], p[1]); g.rotate(this.lean(f.ang)); this.text(g, t, 0, 0, { size: fs, weight: 700, style: 'italic', hw: 5 }); g.restore(); break;
     }
     // names of realms, seas, ranges...
     if (this.show.labels) for (const l of W.doc.labels.slice().sort((a, b) => (b.kind === 'nation') - (a.kind === 'nation'))) {
       const nat = l.kind === 'nation'; if (nat && !this.show.realms) continue; if (nat && l.size * s < 340) { squeezeName(this, g, l, boxes, hits); continue; } const p = this.toScreen(l.x, l.y), len = l.size * s; if (!onScreen(p, len / 2) || len < (nat ? 90 : 62) || len > Math.max(this.w, 700) * (nat ? 1 : 1.5)) continue;
       const wet = l.kind === 'sea' || l.kind === 'bay' || l.kind === 'lake' || l.kind === 'river', str = nat ? l.name.toUpperCase() : l.name; let fs = nat ? clamp(len * .052, 11, 34) : clamp(len * .085, 11, 26), space = nat ? fs * .22 : wet ? fs * .06 : fs * .1; let w = this.measure(g, str, fs, nat ? 700 : 500) + space * str.length; if (w > len * 1.35) { const k = len * 1.35 / w; fs *= k; space *= k; w *= k; } if (fs < 9.5) continue;
-      const ca = Math.cos(l.ang), sa = Math.sin(l.ang), off = l.kind === 'river' ? -fs * .8 : l.kind === 'range' ? fs * .2 : 0; const bs = []; let ok = true; for (let k = 0, n = Math.ceil(w / 34); k <= n; k++) { const u = (k / n - .5) * w, b = [p[0] + ca * u - 10, p[1] + sa * u + off - fs * .6, p[0] + ca * u + 10, p[1] + sa * u + off + fs * .6]; if (!free(b)) { ok = false; break; } bs.push(b); } if (!ok && l.id !== this.hover) continue; boxes.push(...bs); bs.forEach(b => hits.unshift({ b, label: l }));
-      g.save(); g.translate(p[0], p[1]); g.rotate(l.ang); this.text(g, str, 0, off, { size: fs, weight: nat ? 700 : 500, style: nat ? '' : 'italic', space, halo: l.kind === 'sea' || l.kind === 'bay' ? INK.sea : INK.paper, hw: 5, alpha: nat ? .82 : .92 }); g.restore();
+      const la = this.lean(l.ang), ca = Math.cos(la), sa = Math.sin(la), off = l.kind === 'river' ? -fs * .8 : l.kind === 'range' ? fs * .2 : 0; const bs = []; let ok = true; for (let k = 0, n = Math.ceil(w / 34); k <= n; k++) { const u = (k / n - .5) * w, b = [p[0] + ca * u - 10, p[1] + sa * u + off - fs * .6, p[0] + ca * u + 10, p[1] + sa * u + off + fs * .6]; if (!free(b)) { ok = false; break; } bs.push(b); } if (!ok && l.id !== this.hover) continue; boxes.push(...bs); bs.forEach(b => hits.unshift({ b, label: l }));
+      g.save(); g.translate(p[0], p[1]); g.rotate(la); this.text(g, str, 0, off, { size: fs, weight: nat ? 700 : 500, style: nat ? '' : 'italic', space, halo: l.kind === 'sea' || l.kind === 'bay' ? INK.sea : INK.paper, hw: 5, alpha: nat ? .82 : .92 }); g.restore();
     }
     for (let i = jobs.length - 1; i >= 0; i--) jobs[i]();
     if (!this.viewer) drawMemos(this, g, hits); drawMeasure(this, g); if (this.brush) this.brush.draw(this, g);
@@ -5171,7 +5648,7 @@ const realmsOf = doc => doc.realms || [], allDocs = () => [root, ...realmsOf(roo
 
 function makeMirror(base, o) {
   const theme = o.theme, K = REALM_KINDS[theme], r = makeRng(`mirror:${base.params.seed}:${theme}:${o.realm}:${o.roll || 0}`), used = new Set(), copy = v => JSON.parse(JSON.stringify(v));
-  const d = { format: base.format, version: base.version, params: { ...base.params, theme, names: [] }, title: o.title, realm: o.realm, secret: !!o.secret, roll: o.roll || 0, ink: o.ink || (K ? K.ink : base.ink), party: copy(base.party || { level: 3, size: 4 }), nextId: o.realm.slice(1) * 100000, pois: [], roads: copy(base.roads), labels: [] };
+  const d = { format: base.format, version: base.version, params: { ...base.params, theme, names: [] }, title: o.title, realm: o.realm, secret: !!o.secret, roll: o.roll || 0, ink: o.ink || (K ? K.ink : base.ink), party: copy(base.party || { level: 3, size: 4 }), nextId: o.realm.slice(1) * 100000, pois: [], roads: copy(base.roads), labels: [], lit: true };
   const smaller = { city: 'town', town: 'village' };
   for (const p of base.pois) {
     if (p.gate || isRoad(p.kind)) continue; const town = isTown(p.kind), q = { id: p.id, kind: p.kind, x: p.x, y: p.y, seed: p.seed }, roll = r(), word = K && r.pick(K.names); if (p.port) q.port = true; if (p.folk) q.folk = p.folk;
@@ -6226,11 +6703,11 @@ function build() {
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
-  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag to tilt"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
+  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag or Shift-drag: up and down to tilt, sideways to turn"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-north" hidden aria-label="Face north again" title="Face north again"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l4 10H8z" fill="currentColor"/><path d="M8 12l4 10 4-10"/></svg></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
     <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
     <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
     <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
-  <div id="realms" role="group" aria-label="Realm" hidden></div>
+  <div id="almanac">${calHtml()}${dayHtml()}</div><div id="realms" role="group" aria-label="Realm" hidden></div>
   <div id="hint" role="status" hidden></div><div id="toast" role="status" aria-live="polite"></div>
   <div id="busy" hidden><div><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.globe}"/></svg><p>Raising mountains</p></div></div>
   <div id="menu" class="pop" role="menu" aria-label="Add encounter" hidden></div><dialog id="dlg"></dialog><section id="dun" hidden aria-label="Encounter map"></section><input type="file" id="file" accept=".realm,.json,.html" hidden>`;
@@ -6241,6 +6718,12 @@ function start() {
   build();
   map = new MapView($('#map')); map.viewer = PLAYER;
   map.pad = () => innerWidth < 760 ? [0, 0] : [$('#forge') && !$('#forge').hidden ? 340 : 0, !$('#info').hidden ? 380 : 0];
+  // double-click: into the streets of a town, or right up to a building. Already close enough? Then just zoom in
+  map.on.goto = h => {
+    const q = h.poi, in_ = h.shop ? h.shop.at : h.home ? h.home.at : h.mark ? h.mark.m : null, before = map.s;
+    if (in_) { if (before > 1000) return false; map.flyTo(q.x + in_[0], q.y + in_[1], 1200); return true; }
+    if (before > (isTown(q.kind) ? 90 / TOWN_KINDS[q.kind].r : 900)) return false; isTown(q.kind) ? visit(q) : map.flyTo(q.x, q.y, 1100); return true;
+  };
   map.on.pick = h => { if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) { if (h.label.kind === 'nation') { const k = world.doc.nations.findIndex((n, i) => factionLabel(world.doc, i) === h.label); k < 0 ? renameLabel(h.label) : openFactions(k); } else renameLabel(h.label); } else closeInfo(); };
   if (!PLAYER) map.on.menu = mapMenu;
   map.on.place = (x, y) => placeAt && placeAt(x, y);
@@ -6251,6 +6734,7 @@ function start() {
   busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh || MODE === 'app') toggleForge(innerWidth > 900); map.home(); });
 }
 function show(keepView) {
+  showTime(root.time); showSeason(root.season);
   useIcons(world.doc.params.theme); map.setWorld(world, keepView); syncTitle(); drawRealms(); if (!PLAYER) drawForge(); closeInfo();
 }
 function syncTitle() { const t = $('.title'); if (PLAYER) t.textContent = world.doc.title; else t.value = world.doc.title; document.title = world.doc.title + (PLAYER ? '' : ' · Realmwright'); }
@@ -6276,8 +6760,9 @@ function undo() {
   else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc, next.land); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
 }
 function stash() { dirtyDoc = true; clearTimeout(presSend.t); presSend.t = setTimeout(presSend, 1200); clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(root)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
+let inkKey = 'white';
 function setInk(k) {
-  INK = INKS[k] || INKS.white; const b = document.body.style; b.setProperty('--ink', INK.ink); ['--paper', '--shade', '--mute'].forEach((v, i) => b.setProperty(v, INK.ui[i])); b.colorScheme = INK.dark ? 'dark' : 'light'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
+  inkKey = INKS[k] ? k : 'white'; INK = seasonInk(INKS[inkKey]); const b = document.body.style; b.setProperty('--ink', INK.ink); ['--paper', '--shade', '--mute'].forEach((v, i) => b.setProperty(v, INK.ui[i])); b.colorScheme = INK.dark ? 'dark' : 'light'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
 
 // ---------- world shaping panel ----------
 function drawForge() {
@@ -6327,7 +6812,7 @@ function panel(html) { if (innerWidth < 760) toggleForge(false); const e = $('#i
 function closeInfo() { $('#info').hidden = true; document.body.classList.remove('info-open'); map.sel = null; map.selShop = null; map.dirty = true; }
 function select(poi) { map.sel = poi.id; map.selShop = null; map.dirty = true; }
 const openPoi = (poi, still) => isTown(poi.kind) ? openTown(poi, null, still) : openPlace(poi);
-const headHtml = (poi, sub) => `<div class="head"><span class="badge">${svg(isTown(poi.kind) ? poi.kind : (PLACE_KINDS[poi.kind] || { icon: 'custom' }).icon, 26)}</span><div><h2>${esc(poi.name)}</h2><p>${sub}</p></div><button class="btn icon bare" data-x aria-label="Close details">${svg('close')}</button></div>`;
+const headHtml = (poi, sub) => `<div class="head"><span class="badge">${svg(isTown(poi.kind) ? poi.kind : (PLACE_KINDS[poi.kind] || { icon: poi.kind === 'lighthouse' ? 'lighthouse' : 'custom' }).icon, 26)}</span><div><h2>${esc(poi.name)}</h2><p>${sub}</p></div><button class="btn icon bare" data-x aria-label="Close details">${svg('close')}</button></div>`;
 const tags = poi => (poi.secret ? `<span class="tag">${svg('hide', 14)} Hidden from players</span>` : '') + (poi.ruined ? '<span class="tag">In ruins</span>' : '');
 const editBar = poi => PLAYER ? '' : `<div class="acts"><button class="btn" data-do="edit">${svg('edit', 18)}Edit</button><button class="btn" data-do="move">${svg('move', 18)}Move</button><button class="btn" data-do="secret">${svg(poi.secret ? 'eye' : 'hide', 18)}${poi.secret ? 'Reveal' : 'Hide'}</button><button class="btn" data-do="del">${svg('trash', 18)}Delete</button></div>`;
 const notesHtml = poi => PLAYER || !poi.notes ? '' : `<h3>Storyteller notes</h3><p class="notes">${esc(poi.notes)}</p>`;
@@ -6357,9 +6842,11 @@ const clocksHtml = poi => { const n = placeClocks(world.doc, poi); return n ? `<
 function openPlace(poi) {
   const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && !(PLAYER && world.doc.noDungeons); select(poi);
   const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${frontHtml(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
+  ${poi.kind === 'lighthouse' && !poi.ruined ? keeperHtml(poi) : ''}<div class="acts"><button class="btn small" data-do="look">${svg('search', 16)}Zoom to it</button></div>
   ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${crossHtml(poi)}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
   if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false, ground: groundOf(poi) }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
-  e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); };
+  e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); if (b.dataset.do === 'look') map.flyTo(poi.x, poi.y, 1100);
+    if (b.dataset.ask) askKeeper(poi, b.dataset.ask, $('.keeper', e)); if (b.dataset.job) { const q = world.byId.get(b.dataset.job); if (q) { map.flyTo(q.x, q.y, 1100); openPoi(q); } } };
 }
 function common(b, poi) {
   if (b.hasAttribute('data-x')) { closeInfo(); return true; } if (b.dataset.cross != null) { goRealm(b.dataset.cross, b.dataset.at); return true; } const k = b.dataset.do;
@@ -6375,7 +6862,7 @@ let placeAt = null;
 function pickSpot(msg, fn) { endPick(); map.mode = 'place'; map.c.style.cursor = 'crosshair'; const h = $('#hint'); h.innerHTML = `${esc(msg)} <button class="btn small">Cancel</button>`; h.hidden = false; $('button', h).onclick = endPick; placeAt = (x, y) => { if (fn(x, y) !== false) endPick(); }; }
 function endPick() { map.mode = null; map.trip = null; map.dirty = true; placeAt = null; $('#hint').hidden = true; map.c.style.cursor = ''; }
 function okSpot(x, y) { if (x < 0 || y < 0 || x > WW || y > WH) { toast('That is off the edge of the world'); return false; } return true; }
-const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).filter(k => !isRoad(k)).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="On the road">${Object.keys(ROAD).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option></optgroup>`; };
+const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).filter(k => !isRoad(k)).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="On the road">${Object.keys(ROAD).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option><option value="lighthouse" ${sel === 'lighthouse' ? 'selected' : ''}>Lighthouse</option></optgroup>`; };
 function dialog(html, onOk) {
   const d = $('#dlg'); d.innerHTML = `<form method="dialog">${html}</form>`; d.showModal(); const f = $('form', d);
   f.onsubmit = e => { e.preventDefault(); if (onOk(Object.fromEntries(new FormData(f)), e.submitter && e.submitter.value) !== false) d.close(); }; $$('[data-cancel]', d).forEach(b => b.onclick = () => d.close()); return d;
@@ -6457,8 +6944,8 @@ function startDunAnim() {
 }
 // what the sky can do here: blizzards only where it is cold enough to snow hard, sandstorms only in dry, sandy country
 function weatherFor(poi) {
-  const T = world.T, i = cellAt(poi.x, poi.y), b = T.biome[i], t = T.temp ? T.temp[i] : .5, desert = world.doc.params.theme === 'desert';
-  const cold = b === B.SNOW || b === B.TUNDRA || b === B.TAIGA || t < .3, hot = b === B.DESERT || b === B.JUNGLE || b === B.SAVANNA || t > .85;
+  const T = world.T, i = cellAt(poi.x, poi.y), b = T.biome[i], t = (T.temp ? T.temp[i] : .5) + (SEASON === 'winter' ? -.12 : 0), desert = world.doc.params.theme === 'desert';
+  const snowy = snowAt(T, i) > .5, cold = snowy || b === B.SNOW || b === B.TUNDRA || b === B.TAIGA || t < .3, hot = !snowy && (b === B.DESERT || b === B.JUNGLE || b === B.SAVANNA || t > .85);
   const sandy = b === B.DESERT || desert && b === B.SAVANNA;
   return ['clear', 'wind', 'rain', 'storm', ...(hot ? [] : ['snow']), ...(cold ? ['blizzard'] : []), ...(sandy ? ['sand'] : [])];
 }
@@ -6702,14 +7189,14 @@ function presView() {
   const here = hereId(), there = R.world.doc.realm || '';
   if (here !== there && (!here || (R.root.realms || []).some(d => d.realm === here))) { R.goRealm(here); presView.last = ''; return; }
   const m = map, [l, r] = m.inset, vw = Math.max(50, m.w - l - r), c = m.toWorld(l + vw / 2, m.h / 2), pm = R.map, s = m.s * pm.w / vw;
-  const key = [c[0].toFixed(2), c[1].toFixed(2), s.toFixed(4), INK.ink].join();
-  if (key !== presView.last) { presView.last = key; pm.anim = null; pm.zoomTo = null; pm.autoHome = false; pm.x = c[0]; pm.y = c[1]; pm.s = s; pm.limit(); pm.dirty = true; }
+  const key = [c[0].toFixed(2), c[1].toFixed(2), s.toFixed(4), INK.ink, map.time, SEASON].join();
+  if (key !== presView.last) { presView.last = key; pm.anim = null; pm.zoomTo = null; pm.autoHome = false; pm.x = c[0]; pm.y = c[1]; pm.s = s; pm.limit(); pm.dirty = true; R.setTime(map.time); R.setSeason(SEASON); const day = pres.document.getElementById('almanac'); if (day) day.hidden = true; }
   if (!dunAnimTimer) drawPresenter();
 }
 // after an edit, send the players' copy of the world again (only when what players see has changed)
 function presSend() {
   if (!pres || pres.closed || !pres.realmwright) return;
-  const s = JSON.stringify(playerDoc(root, true, true)); if (s === presDoc) return; presDoc = s;
+  const d = playerDoc(root, true, true); delete d.time; delete d.season; const s = JSON.stringify(d); if (s === presDoc) return; presDoc = s;
   pres.realmwright.load(JSON.parse(s), hereId()); presView.last = '';
 }
 function presButton() { for (const b of $$('#dun [data-d=present], #b-present')) b.setAttribute('aria-pressed', !!(pres && !pres.closed)); }
@@ -6953,9 +7440,12 @@ function find(q) {
   ul.onclick = e => { const b = e.target.closest('button'); if (!b) return; const r = res[+b.dataset.i]; ul.hidden = true; $('#find').value = ''; if (r.p) { openPoi(r.p); isTown(r.p.kind) ? visit(r.p) : map.flyTo(r.p.x, r.p.y, 14); } else map.flyTo(r.l.x, r.l.y, Math.min(map.w, map.h) * .7 / r.l.size); };
 }
 function wire() {
+  wireDay();
   const on = (q, ev, fn) => { const e = $(q); if (e) e.addEventListener(ev, fn); };
   on('#z-in', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, 2)); on('#z-out', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, .5)); on('#z-home', 'click', () => { closeInfo(); map.home(); });
   on('#b-tilt', 'click', () => map.toggleTilt());
+  on('#b-north', 'click', () => { map.setTurn(0, true); map.c.focus(); });
+  map.on.turn = a => { const b = $('#b-north'); if (b) { b.hidden = Math.abs(a) < .02; b.firstElementChild.style.transform = `rotate(${a}rad)`; } };
   map.on.tilt = (deg, target) => {
     const b = $('#b-tilt'); if (!b) return;
     const active = (target != null ? target : deg) > .5;
@@ -6988,7 +7478,7 @@ function wire() {
 function loadShared(doc, realm) {
   busy(() => { const v = map && { x: map.x, y: map.y, s: map.s }; setInk(doc.ink || 'white'); world = openDoc(doc); root = world.doc; const there = realm && docOf(root, realm); if (there && there !== root) { world = finishWorld({ doc: there, T: world.T }); setInk(there.ink || 'white'); } show(true); if (v) Object.assign(map, v); map.dirty = true; }, 'Updating the map');
 }
-window.realmwright = { load: loadShared, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { load: loadShared, setTime: h => showTime(h), setSeason: k => showSeason(k), get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();
 
 })();

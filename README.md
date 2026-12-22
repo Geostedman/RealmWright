@@ -9,6 +9,10 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Shape world**: mood, shape of the land, sliders, your own town names, and a seed
 - **Moods**: dark fantasy, high fantasy, steampunk, magitech, pirate, Nordic and desert. Each has its own names, shops, monsters and map icons. Some also set the sliders to suit, unless you have moved them
 - **Scroll to zoom** from the whole world down to single shops. Click any marker for details
+- **Double-click** a town or place to go straight to it
+- **3D**: the 3D button tilts the map. Drag with the middle button, or hold Shift and drag, up and down to tilt and sideways to turn. Two fingers twist it on a touch screen. The compass button faces north again. Every building stands up, from cottages to castles, and so do the towers, ruins, camps and caves in the wild
+- **Time and season**, at the bottom of the map: drag the sun from midnight to midnight to change the light, and pick fall, winter, spring or summer to change the colors, trees and snowline. The players' screen follows along
+- **Lighthouses** stand on the coasts. Click one to ask its keeper about work nearby
 - **Clocks** under a dungeon's pin show roughly how long it takes to play, from 1 (about an hour) to 5 (three evenings or more). Edit the place to set your own
 - **New layout**, inside an encounter map, redraws it with the number of floors, length and size you choose
 - **Right-click the map** (or long-press on an Android device) to add a road encounter there: an ambush, toll blockade, monster attack, broken-down wagon, caravan, washed-out bridge or strange traveler. New ones start hidden from players
@@ -49,6 +53,9 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `04-races.js`, `09-factions.js` | peoples, and faction land and relations |
 | `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |
+| `08-solid.js` | the 3D buildings |
+| `08-lights.js` | lighthouses, keepers and their quests |
+| `08-season.js`, `09-day.js` | the seasons and the time of day |
 | `08-art.js`, `09-map.js` | ink drawings, and the zoomable map |
 | `10-app.js` | panels, editing, saving, sharing |
 

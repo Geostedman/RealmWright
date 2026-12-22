@@ -16,7 +16,7 @@ function washFor(world) {
     for (let k = 0; k < 3; k++) { px[i * 3 + k] = r ? lerp(c[k], rock[r - 1][k], m) : c[k]; sea[i * 3 + k] = lerp(shallow[k], deep[k], t); }
   }
   for (let n = 0; n < 2; n++) { const o = px.slice(); for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) { const i = (y * GW + x) * 3; for (let k = 0; k < 3; k++) { let s = 0; for (const d of [0, -3, 3, -GW * 3, GW * 3, -GW * 3 - 3, -GW * 3 + 3, GW * 3 - 3, GW * 3 + 3]) s += px[i + d + k]; o[i + k] = s / 9; } } px = o; }
-  return T.wash = { ink: INK, land: image(px), sea: image(sea) };
+  return T.wash = { ink: INK, land: image(px), sea: image(sea), snow: snowSheet(T) };
 }
 
 // Woods as a soft-edged region: 1 deep inside, 0 outside, .5 at the edge of the trees
@@ -223,7 +223,7 @@ function plantIn(seed, step, i, j) {               // the one plant in this squa
   return null;
 }
 
-function renderTile(world, z, tx, ty, dpr, mode3d) {
+function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr);
   const g = c.getContext('2d'), s = S0 * 2 ** z, T = world.T, ox = tx * TILE / s, oy = ty * TILE / s, span = TILE / s;
   g.scale(dpr, dpr); g.fillStyle = INK.paper; g.fillRect(0, 0, TILE, TILE); g.lineCap = g.lineJoin = 'round';
@@ -254,6 +254,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = .5 - woodAt(T, ox + (i - M) * Q / s, oy + (j - M) * Q / s); W[j * n + i] = v; if (v < 0) any = true; }
     if (any) { const p = new Path2D(); iso(W, 0, p, null); g.fillStyle = INK.woods; g.globalAlpha = wash ? .6 : 1; g.fill(p); g.globalAlpha = wash ? .5 : .4; g.strokeStyle = INK.ink; g.lineWidth = s < 2 ? .7 : 1.1; if (s > 1.2) g.stroke(linesOf(W, 0)); g.globalAlpha = 1; }
     if (s > 60) for (const q of world.towns) { const m = TOWN_KINDS[q.kind].r * 1.4; if (q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const o = getCity(world, q).outline; if (!o) continue; g.beginPath(); o.forEach((p, i) => i ? g.lineTo(X(q.x + p[0]), Y(q.y + p[1])) : g.moveTo(X(q.x + p[0]), Y(q.y + p[1]))); g.closePath(); g.fillStyle = INK.street || INK.paper; g.fill(); }
+    if (wash && wash.snow) spread(wash.snow);
   }
 
   // --- whole-map topographic contour lines: take over early from symbolic mountain icons,
@@ -320,13 +321,14 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
       const open = T.water[cellAt(x, y)] === 1, k = open && h < .035 && s < 60 ? 'ship' : open && h < .055 && s < 12 ? 'serpent' : open && h < .065 && s < 12 ? 'whirl' : 'wave'; g.globalAlpha = k === 'wave' ? .45 : .9; stamp(g, glyph(k, i & 3, k === 'wave' ? 15 : 30, dpr), X(x), Y(y)); g.globalAlpha = 1;
     }
   }
-  if (!anyL) { drawRoads(true); return c; }
+  if (!anyL) { drawRoads(true); if (!mode3d) drawSitesFlat(g, world, s, ox, oy, span); return c; }
   riverPass(true);
 
   // --- trees, hills, mountains: jittered grid, drawn back to front
   const list = [], fights = world.fights.size > 0, theme = world.doc.params.theme, old = world.doc.params.age > 62, tseed = T.seed ^ (z * 7919);
   const towns = world.towns.filter(q => { const m = TOWN_KINDS[q.kind].r * 1.4 + 40 / s; return q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m; });
-  const built = (x, y) => towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s));
+  const sites = s > SOLID_SITE ? world.doc.pois.filter(q => hasSite(q) && q.x > ox - 1 && q.y > oy - 1 && q.x < ox + span + 1 && q.y < oy + span + 1) : [];
+  const built = (x, y) => towns.some(q => dist(x, y, q.x, q.y) < Math.max(TOWN_KINDS[q.kind].r * 1.18, 8 / s)) || sites.some(q => dist(x, y, q.x, q.y) < SITE_R * 1.25);
   // Roads, cottages and fields that plants and hills must keep clear of, sorted into 48px squares
   const BK = 48, blocks = new Map(), fields = [];
   const block = (x0, y0, x1, y1, r) => { for (let j = Math.max(-5, Math.floor((Math.min(y0, y1) - r) / BK)); j <= Math.min(13, Math.floor((Math.max(y0, y1) + r) / BK)); j++) for (let i = Math.max(-5, Math.floor((Math.min(x0, x1) - r) / BK)); i <= Math.min(13, Math.floor((Math.max(x0, x1) + r) / BK)); i++) { const k = j * 64 + i, l = blocks.get(k); l ? l.push([x0, y0, x1, y1, r]) : blocks.set(k, [[x0, y0, x1, y1, r]]); } };
@@ -381,16 +383,19 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
     else if (p < .008 * roomy) k = 'leafy'; else if (p < .1 * roomy) { k = 'tuft'; sz *= .6; }   // open grass
     if (!k && r === 2 && p > .95) k = 'rock';
     if (fights && world.fights.has(landCell(x, y))) { if (k === 'leafy' || k === 'conifer' || k === 'palm') { if (v % 3) k = 'dead'; } else if (p < .09 * roomy) { k = v % 5 ? 'stakes' : 'skull'; sz = tz * .8; } }
+    k = seasonTree(k, v, T, i); if (!k && !INK.ground && p > .5 && p < .56 && snowAt(T, i) > .6) { k = 'drift'; sz *= .9; }
     if (!k || !land(x, y, Math.min(.004, .03 / s)) || built(x, y)) continue; if ((s > 14 ? T.riverEdge(x, y) : T.riverGap(x, y, bankW)) < 5 / s) continue;
     sz *= .85 + (h >>> 24) / 255 * .3; if (s > 2 && clash(x, y, k === 'tuft' || k === 'rock' || k === 'dune' || k === 'marsh' || k === 'drift' ? sz * .5 : sz, k === 'tuft' ? .4 : k === 'dune' || k === 'marsh' || k === 'drift' || k === 'rock' ? .8 : .34)) continue;
     list.push([y, k, v % 4, sz, x, 1]);
   }
-  list.sort((a, b) => a[0] - b[0]); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; stamp(g, glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
+  const tc = Math.cos(turn), ts = Math.sin(turn), upright = (gl, x, y) => { if (!turn) return stamp(g, gl, x, y); g.save(); g.translate(x, y); g.rotate(-turn); stamp(g, gl, 0, 0); g.restore(); };
+  list.sort((a, b) => (a[0] - b[0]) * tc + (a[4] - b[4]) * ts); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; upright(glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
 
   // --- borders, roads, towns
   hatchFronts(world, g, s, ox, oy, span, X, Y); if (s < 120) drawBorders(world, g, s, X, Y, seg, curve);
   drawRoads(false);
-  for (const q of towns) if (TOWN_KINDS[q.kind].r * s > 16) drawCity(g, world, q, X(q.x), Y(q.y), s, dpr);
+  for (const q of towns) if (TOWN_KINDS[q.kind].r * s > 16) drawCity(g, world, q, X(q.x), Y(q.y), s, dpr, mode3d);
+  if (!mode3d) drawSitesFlat(g, world, s, ox, oy, span);
   return c;
 
   function drawRoads(seaOnly) {
@@ -419,7 +424,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d) {
   }
 }
 
-function drawCity(g, world, poi, cx, cy, s, dpr) {
+function drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   const C = getCity(world, poi), reach = C.R * 2.4 * s; if (cx + reach < 0 || cy + reach < 0 || cx - reach > TILE || cy - reach > TILE) return;
   const poly = p => { g.beginPath(); p.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.closePath(); };
   const vis = (m, r) => { const x = cx + m[0] * s, y = cy + m[1] * s; return x > -r && y > -r && x < TILE + r && y < TILE + r; };
@@ -436,39 +441,41 @@ function drawCity(g, world, poi, cx, cy, s, dpr) {
   if (s > 60) for (const p of C.piers) { if (!vis([p.x, p.y], .2 * s)) continue; const w = Math.max(2.4, .011 * s); for (const q of [[INK.ink, w], [INK.paper, w - Math.max(1.2, .003 * s)]]) { g.strokeStyle = q[0]; g.lineWidth = q[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + p.x * s, cy + p.y * s); g.lineTo(cx + p.x2 * s, cy + p.y2 * s); g.stroke(); } g.lineCap = 'round'; g.strokeStyle = INK.ink;
     if (p.ship && s > 160) { const a = Math.atan2(p.y2 - p.y, p.x2 - p.x), l = .026 * s; g.save(); g.translate(cx + lerp(p.x, p.x2, .62) * s - Math.sin(a) * .017 * s * p.ship, cy + lerp(p.y, p.y2, .62) * s + Math.cos(a) * .017 * s * p.ship); g.rotate(a); g.lineWidth = 1.5; g.beginPath(); g.moveTo(-l, -l * .3); g.quadraticCurveTo(l * .3, -l * .42, l, 0); g.quadraticCurveTo(l * .3, l * .42, -l, l * .3); g.closePath(); g.fillStyle = INK.paper; g.fill(); g.stroke(); g.beginPath(); g.moveTo(-l * .1, -l * .3); g.lineTo(-l * .1, l * .3); g.moveTo(l * .4, -l * .2); g.lineTo(l * .4, l * .2); g.stroke(); g.restore(); } }
   // parks
-  for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && C.dry(x, y) && [[0, 0], [-.3, -.4], [.3, -.4], [0, -.9]].every(o => inPoly(p, x + o[0] * Math.min(k, 90) / s, y + o[1] * Math.min(k, 90) / s))) stamp(g, glyph(theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : 'leafy', (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
+  for (const p of C.parks) { const m = polyMid(p); if (!vis(m, .4 * s)) continue; if (s > 90) { const k = Math.max(9, .02 * s), R = Math.sqrt(Math.abs(polyArea(p))); for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) < .6 && C.dry(x, y) && [[0, 0], [-.3, -.4], [.3, -.4], [0, -.9]].every(o => inPoly(p, x + o[0] * Math.min(k, 90) / s, y + o[1] * Math.min(k, 90) / s))) stamp(g, glyph(seasonTree(theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : 'leafy', Math.floor(hash01(10, i, j) * 40), world.T, cellAt(poi.x, poi.y)), (i + j) & 3, Math.min(k, 90), dpr), cx + x * s, cy + y * s); } } }
   // houses: solid blocks from afar, roofs close up
-  const far = s < 260, batch = new Path2D(); g.lineWidth = clamp(s / 420, .7, 2);
+  const model = s > SOLID_TOWN, far = s < 260, batch = new Path2D(); g.lineWidth = clamp(s / 420, .7, 2);
   for (const b of C.buildings) {
     if (!vis(b.m, .05 * s)) continue;
     if (ruined && b.t < .4) { if (s > 200) { g.globalAlpha = .5; g.setLineDash([3, 4]); poly(b.p); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; } continue; }
+    if (model) continue;
     if (far) { b.p.forEach((q, i) => i ? batch.lineTo(cx + q[0] * s, cy + q[1] * s) : batch.moveTo(cx + q[0] * s, cy + q[1] * s)); batch.closePath(); continue; }
     if (s > 420) { const o = .0022 * s; g.fillStyle = INK.ink; g.beginPath(); b.p.forEach((q, i) => i ? g.lineTo(cx + q[0] * s + o, cy + q[1] * s + o) : g.moveTo(cx + q[0] * s + o, cy + q[1] * s + o)); g.closePath(); g.globalAlpha = .85; g.fill(); g.globalAlpha = 1; }
     poly(b.p); g.fillStyle = b.shop ? INK.shop || INK.sea : INK.roofs ? raceRoof(poi, INK.roofs[Math.floor(hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * INK.roofs.length)]) : INK.paper; g.fill(); g.lineWidth = clamp(s / (b.shop ? 300 : 420), .7, 3); g.stroke(); if (ruined) { g.lineWidth *= .7; g.beginPath(); g.moveTo(cx + b.p[0][0] * s, cy + b.p[0][1] * s); g.lineTo(cx + b.m[0] * s, cy + b.m[1] * s); g.lineTo(cx + b.p[2][0] * s, cy + b.p[2][1] * s); g.stroke(); continue; }
     roof(b);
     if (b.deco && s > 500) { const k = { steam: 'stack', magi: 'shard', norse: null, dark: null }[theme]; if (k) stamp(g, glyph(k, 1, clamp(.018 * s, 10, 70), dpr), cx + b.m[0] * s, cy + (b.m[1] + .004) * s); }
   }
-  if (far) { g.fillStyle = INK.roofs ? raceRoof(poi, INK.roofs[0]) : INK.ink; g.globalAlpha = ruined ? .45 : INK.roofs ? 1 : .88; g.fill(batch); if (INK.roofs && s > 110) { g.lineWidth = .6; g.stroke(batch); } g.globalAlpha = 1; }
+  if (far && !model) { g.fillStyle = INK.roofs ? raceRoof(poi, INK.roofs[0]) : INK.ink; g.globalAlpha = ruined ? .45 : INK.roofs ? 1 : .88; g.fill(batch); if (INK.roofs && s > 110) { g.lineWidth = .6; g.stroke(batch); } g.globalAlpha = 1; }
   // the big buildings, then temple, castle and square
-  for (const k of C.marks) if (!k.own && vis(k.m, .12 * s)) {
+  if (!model) for (const k of C.marks) if (!k.own && vis(k.m, .12 * s)) {
     poly(k.p); if (s > 260) { g.save(); g.translate(.003 * s, .003 * s); g.fillStyle = INK.ink; g.globalAlpha = .8; g.fill(); g.restore(); } g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 170, 1.4, 4); if (ruined) g.setLineDash([6, 4]); g.stroke(); g.setLineDash([]);
     if (k.court) { poly(k.court); g.fillStyle = INK.street || INK.sea; g.fill(); g.lineWidth = clamp(s / 320, 1, 2.5); g.stroke(); }
     else if (s > 200) { g.lineWidth = 1.1; g.globalAlpha = .7; g.save(); poly(k.p); g.clip(); g.beginPath(); for (const v of k.p) { g.moveTo(cx + k.m[0] * s, cy + k.m[1] * s); g.lineTo(cx + v[0] * s, cy + v[1] * s); } if (k.kind === 'barracks' || k.kind === 'guild') { g.beginPath(); k.p.forEach((v, i) => { const x = cx + lerp(v[0], k.m[0], .12) * s, y = cy + lerp(v[1], k.m[1], .12) * s; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); } g.stroke(); g.restore(); g.globalAlpha = 1; }
   }
-  if (C.temple && vis(C.temple.m, .3 * s)) { poly(C.temple.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 160, 1.4, 4); g.stroke(); if (s > 200) { const q = C.temple.p, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], l = (a, b) => { g.moveTo(cx + a[0] * s, cy + a[1] * s); g.lineTo(cx + b[0] * s, cy + b[1] * s); }; g.lineWidth = 1.2; g.beginPath(); l(mid(q[0], q[1]), mid(q[6], q[7])); l(mid(q[3], q[4]), mid(q[9], q[10])); g.stroke(); } }
-  if (C.castle && vis(C.castle.m, .5 * s)) {
+  if (!model && C.temple && vis(C.temple.m, .3 * s)) { poly(C.temple.p); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 160, 1.4, 4); g.stroke(); if (s > 200) { const q = C.temple.p, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], l = (a, b) => { g.moveTo(cx + a[0] * s, cy + a[1] * s); g.lineTo(cx + b[0] * s, cy + b[1] * s); }; g.lineWidth = 1.2; g.beginPath(); l(mid(q[0], q[1]), mid(q[6], q[7])); l(mid(q[3], q[4]), mid(q[9], q[10])); g.stroke(); } }
+  if (!model && C.castle && vis(C.castle.m, .5 * s)) {
     const K = C.castle; poly(K.wall); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(.009 * s, 2, 12); g.stroke(); if (s > 250) { g.strokeStyle = INK.paper; g.lineWidth *= .4; g.stroke(); g.strokeStyle = INK.ink; }
     for (const q of K.wall) tower(q, .013); poly(K.keep); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 130, 1.5, 5); g.stroke(); if (s > 200) { g.lineWidth = 1.2; g.beginPath(); const m = polyMid(K.keep); for (const q of K.keep) { g.moveTo(cx + m[0] * s, cy + m[1] * s); g.lineTo(cx + q[0] * s, cy + q[1] * s); } g.stroke(); } for (const q of K.keep) tower(q, .009);
   }
   if (C.fountain && s > 160) { const m = C.fountain, r = clamp(.011 * s, 3, 60), x = cx + m[0] * s, y = cy + m[1] * s; g.lineWidth = 1.6; for (const k of [1, .68, .22]) { g.beginPath(); g.arc(x, y, r * k, 0, 7); g.fillStyle = k === .68 ? INK.sea : INK.paper; g.fill(); g.stroke(); } if (s > 500 && poi.kind !== 'village') for (let k = 0; k < 9; k++) { const a = k * .7 + 1, d = .032 + hash01(poi.seed, k, 1) * .012, px = m[0] + Math.cos(a) * d, py = m[1] + Math.sin(a) * d; if (!inPoly(C.plaza, px, py)) continue; const w = .009 * s; g.lineWidth = 1.2; g.save(); g.translate(cx + px * s, cy + py * s); g.rotate(a); g.fillStyle = INK.paper; g.fillRect(-w / 2, -w / 2, w, w); g.strokeRect(-w / 2, -w / 2, w, w); g.beginPath(); for (let i = -1; i <= 1; i++) { g.moveTo(i * w * .25, -w / 2); g.lineTo(i * w * .25, w / 2); } g.stroke(); g.restore(); } }
   // wall, towers, gates
-  if (C.walled) {
+  if (C.walled && !model) {
     const w = clamp(.011 * s, 1.8, 16), p = new Path2D(); for (const q of C.wall) { p.moveTo(cx + q[0] * s, cy + q[1] * s); p.lineTo(cx + q[2] * s, cy + q[3] * s); }
     g.lineCap = 'round'; g.lineWidth = w; if (ruined) g.setLineDash([w * 2.5, w * 2]); g.stroke(p); if (w > 5) { g.strokeStyle = INK.paper; g.lineWidth = w * .45; g.stroke(p); g.strokeStyle = INK.ink; } g.setLineDash([]);
     for (const q of C.towers) tower(q, .012);
     for (const q of C.gates) { const a = Math.atan2(q[1], q[0]), k = Math.max(5, .034 * s); g.save(); g.translate(cx + q[0] * s, cy + q[1] * s); g.rotate(a); g.fillStyle = INK.paper; g.fillRect(-k * .42, -k * .34, k * .84, k * .68); g.lineWidth = clamp(s / 200, 1.2, 4); for (const y of [-.5, .5]) { g.beginPath(); g.arc(0, y * k, k * .3, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore(); }
   }
   g.restore();
+  if (model && !mode3d) drawSolidsFlat(g, citySolids(C, poi, theme), cx, cy, s, poi);
   function tower(q, r) { const k = Math.max(2.2, r * s); g.beginPath(); g.arc(cx + q[0] * s, cy + q[1] * s, k, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 200, 1.2, 4); g.stroke(); }
   function roof(b) {
     const p = b.p, pt = (q) => [cx + q[0] * s, cy + q[1] * s]; g.lineWidth = clamp(s / 800, .6, 1.4); g.beginPath();
@@ -510,6 +517,7 @@ class Tilt3D {
       attribute float a_clim;
       uniform vec4 u_view;
       uniform vec2 u_tilt;
+      uniform vec2 u_turn;
       varying vec2 v_uv;
       varying vec3 v_norm;
       varying float v_elev;
@@ -519,9 +527,10 @@ class Tilt3D {
       void main() {
         float F = u_view.z;
         float z = a_pos.z * u_view.w;
-        float depth = max(F * 0.14, F - a_pos.y * u_tilt.x - z * u_tilt.y);
-        float xc = a_pos.x;
-        float yc = a_pos.y * u_tilt.y - z * u_tilt.x;
+        vec2 q = vec2(a_pos.x * u_turn.x - a_pos.y * u_turn.y, a_pos.x * u_turn.y + a_pos.y * u_turn.x);
+        float depth = max(F * 0.14, F - q.y * u_tilt.x - z * u_tilt.y);
+        float xc = q.x;
+        float yc = q.y * u_tilt.y - z * u_tilt.x;
         float nearZ = F * 0.12;
         float farZ = F * 8.0;
         float a = (farZ + nearZ) / (farZ - nearZ);
@@ -539,6 +548,7 @@ class Tilt3D {
       precision mediump float;
       uniform sampler2D u_tex;
       uniform float u_tiltFrac;
+      uniform vec2 u_season;
       uniform float u_focal;
       uniform vec3 u_sea;
       uniform vec3 u_ink;
@@ -598,8 +608,8 @@ class Tilt3D {
         col = mix(col, litCol, clamp(lit * 1.1, 0.0, 0.6));
 
         // 2. Snowcaps: the snowline falls as the climate gets colder (north / high latitude) and rises in the warm south
-        float cold = clamp((0.60 - v_clim) / 0.62, 0.0, 1.0);
-        float snowLine = mix(2.75, 0.72, cold * cold * (3.0 - 2.0 * cold) * 0.5 + cold * 0.5);
+        float cold = clamp((0.60 - v_clim - u_season.x) / 0.62, 0.0, 1.0);
+        float snowLine = mix(2.75, 0.72, cold * cold * (3.0 - 2.0 * cold) * 0.5 + cold * 0.5) + u_season.y;
         // snow clings to crests and gentler upper slopes, and breaks on very steep cliff faces
         snowLine += smoothstep(0.30, 0.75, slope) * 0.22;
         snowLine -= smoothstep(0.3, 0.9, v_ridge) * 0.10;
@@ -663,6 +673,8 @@ class Tilt3D {
       view: gl.getUniformLocation(p, 'u_view'),
       tilt: gl.getUniformLocation(p, 'u_tilt'),
       tiltFrac: gl.getUniformLocation(p, 'u_tiltFrac'),
+      turn: gl.getUniformLocation(p, 'u_turn'),
+      season: gl.getUniformLocation(p, 'u_season'),
       focal: gl.getUniformLocation(p, 'u_focal'),
       sea: gl.getUniformLocation(p, 'u_sea'),
       ink: gl.getUniformLocation(p, 'u_ink'),
@@ -700,7 +712,7 @@ class Tilt3D {
     this.verts = new Float32Array(this.NX * this.NY * 10); // x,y,elev,ridge, u,v, nx,ny,nz, climate temp
     this.elevBuf = new Float32Array(this.NX * this.NY);
   }
-  boundsFor(v, deg) {
+  boundsFor(v, deg, extra) {
     const rad = deg * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = v.tiltFocal();
     const unproj = (px, py) => {
       const sx = px - v.w / 2, sy = py - v.h / 2;
@@ -709,12 +721,10 @@ class Tilt3D {
     };
     const tl = unproj(-40, -30), tr = unproj(v.w + 40, -30), bl = unproj(-40, v.h + 30), br = unproj(v.w + 40, v.h + 30);
     const botPad = Math.max(110, v.elevScale() * 3.4 * st / Math.max(0.35, ct));
-    return {
-      uMin: Math.min(tl[0], bl[0]) - 50,
-      uMax: Math.max(tr[0], br[0]) + 50,
-      vMin: Math.min(tl[1], tr[1]) - 50,
-      vMax: Math.max(bl[1], br[1]) + botPad,
-    };
+    // the ground in sight, turned to face the way the view does; while turning, a little extra either side
+    const see = [[tl[0] - 50, tl[1] - 50], [tr[0] + 50, tr[1] - 50], [bl[0] - 50, bl[1] + botPad], [br[0] + 50, br[1] + botPad]], us = [], vs = [];
+    for (const d of extra ? [-extra, 0, extra] : [0]) { const c = Math.cos(v.turn + d), s = Math.sin(v.turn + d); for (const q of see) { us.push(q[0] * c + q[1] * s); vs.push(q[1] * c - q[0] * s); } }
+    return { uMin: Math.min(...us), uMax: Math.max(...us), vMin: Math.min(...vs), vMax: Math.max(...vs) };
   }
   renderSurface(v, b) {
     const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
@@ -741,13 +751,13 @@ class Tilt3D {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const key = '3d/' + z + '/' + x + '/' + y, t = v.tiles.get(key), a = toTex(x * TILE / ts, y * TILE / ts);
       const px = a[0], py = a[1], qx = a[0] + size, qy = a[1] + size;
-      if (!t || t.ver !== v.ver) need.push([dist(a[0] + size / 2, a[1] + size / 2, -b.uMin, -b.vMin), x, y, key]);
+      if (!t || t.ver !== v.ver || t.face !== v.face) need.push([dist(a[0] + size / 2, a[1] + size / 2, -b.uMin, -b.vMin), x, y, key]);
       if (t) { t.used = v.tick; g.drawImage(t.c, px, py, qx - px, qy - py); continue; }
       let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = v.tiles.get('3d/' + (z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = v.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
       for (let j = 0; j < 4; j++) { const p = v.tiles.get('3d/' + (z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = v.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
     }
     need.sort((a, b) => a[0] - b[0]); const t0 = performance.now();
-    for (const q of need) { v.tiles.set(q[3], { c: renderTile(v.world, z, q[1], q[2], v.dpr, true), ver: v.ver, used: v.tick, z }); if (performance.now() - t0 > 24) break; }
+    for (const q of need) { v.tiles.set(q[3], { c: renderTile(v.world, z, q[1], q[2], v.dpr, true, v.face), ver: v.ver, face: v.face, used: v.tick, z }); if (performance.now() - t0 > 24) break; }
     v.pending = need.length > 0;
     if (v.tiles.size > 260) { const old = [...v.tiles].filter(t => t[1].z > 1 && t[1].used < v.tick).sort((a, b) => a[1].used - b[1].used).slice(0, v.tiles.size - 210); old.forEach(t => v.tiles.delete(t[0])); }
     // Paper edge frame & faction tint draped directly onto the 3D terrain surface
@@ -823,12 +833,12 @@ class Tilt3D {
     const sameGeo = mc && mc.world === v.world && mc.ver === v.ver
       && Math.abs(mc.x - v.x) < 1e-6 && Math.abs(mc.y - v.y) < 1e-6 && Math.abs(mc.s - v.s) < 1e-6
       && mc.b.uMin <= reqB.uMin && mc.b.uMax >= reqB.uMax && mc.b.vMin <= reqB.vMin && mc.b.vMax >= reqB.vMax;
-    const b = sameGeo ? mc.b : this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX));
+    const b = sameGeo ? mc.b : this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .2 : 0);
     if (this.gl && !sameGeo) {
       this.buildMesh(v, b);
       this.meshCache = { world: v.world, ver: v.ver, x: v.x, y: v.y, s: v.s, b };
     }
-    const reuseTex = sameGeo && c && c.ink === INK && c.tint === v.show.tint && !c.pending && c.b === b;
+    const reuseTex = sameGeo && c && c.ink === INK && c.tint === v.show.tint && !c.pending && c.b === b && c.face === v.face;
     if (!reuseTex) {
       this.renderSurface(v, b);
       if (this.gl) {
@@ -837,7 +847,7 @@ class Tilt3D {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.texC);
         gl.generateMipmap(gl.TEXTURE_2D);
       }
-      this.cache = { ink: INK, tint: v.show.tint, b, pending: v.pending };
+      this.cache = { ink: INK, tint: v.show.tint, face: v.face, b, pending: v.pending };
     }
     const g = v.g, d = v.dpr;
     if (this.gl) {
@@ -858,6 +868,8 @@ class Tilt3D {
       const elevFadeLo = lerp(.14, .018, clamp(uOct / 4.5, 0, 1));
       gl.uniform4f(this.loc.view, v.w, v.h, v.tiltFocal(), v.elevScale());
       gl.uniform2f(this.loc.tilt, Math.sin(rad), Math.cos(rad));
+      gl.uniform2f(this.loc.season, ...SEASONS[SEASON].sky);
+      gl.uniform2f(this.loc.turn, Math.cos(v.turn), Math.sin(v.turn));
       gl.uniform1f(this.loc.tiltFrac, clamp(v.tilt / 30, 0, 1));
       gl.uniform1f(this.loc.focal, v.tiltFocal());
       gl.uniform3f(this.loc.sea, sea[0] / 255, sea[1] / 255, sea[2] / 255);
@@ -882,6 +894,7 @@ class Tilt3D {
       gl.vertexAttribPointer(this.loc.clim, 1, gl.FLOAT, false, 40, 24);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
       gl.drawElements(gl.TRIANGLES, this.idxCount, gl.UNSIGNED_SHORT, 0);
+      drawSolidsGL(this, v);
       g.setTransform(d, 0, 0, d, 0, 0);
       g.drawImage(this.glC, 0, 0, v.w, v.h);
     } else {
@@ -908,7 +921,7 @@ class Tilt3D {
 class MapView {
   constructor(el) {
     this.el = el; this.c = document.createElement('canvas'); this.c.className = 'map'; this.c.tabIndex = 0; this.c.setAttribute('aria-label', 'World map. Drag to move, scroll to zoom, arrow keys to pan, plus and minus to zoom.'); el.appendChild(this.c); this.g = this.c.getContext('2d');
-    this.x = WW / 2; this.y = WH / 2; this.s = .4; this.tilt = 0; this.tiltTo = null; this.t3d = null; this.tiles = new Map(); this.ver = 0; this.hits = []; this.sel = null; this.hover = null; this.show = { towns: true, places: true, labels: true, realms: true, tint: true }; this.mode = null; this.on = {};
+    this.x = WW / 2; this.y = WH / 2; this.s = .4; this.tilt = 0; this.tiltTo = null; this.turn = 0; this.turnTo = null; this.face = 0; this.turnT = 0; this.t3d = null; this.tiles = new Map(); this.ver = 0; this.hits = []; this.sel = null; this.hover = null; this.show = { towns: true, places: true, labels: true, realms: true, tint: true }; this.mode = null; this.on = {};
     this.bind(); new ResizeObserver(() => this.resize()).observe(el); this.resize(); this.loop = this.loop.bind(this); requestAnimationFrame(this.loop);
   }
   setWorld(w, keepView) { this.world = w; this.sel = null; this.invalidate(true); if (!keepView) this.home(); this.dirty = true; }
@@ -916,20 +929,29 @@ class MapView {
   resize() { const r = this.el.getBoundingClientRect(); this.w = Math.max(50, r.width); this.h = Math.max(50, r.height); this.dpr = clamp(Math.round((window.devicePixelRatio || 1) * 4) / 4, 1, 2); this.c.width = this.w * this.dpr; this.c.height = this.h * this.dpr; this.dirty = true; if (this.autoHome) this.home(); }
   get smin() { const [l, r] = this.inset; return Math.min((this.w - l - r) / WW, this.h / WH) * .75; }
   get inset() { return this.pad ? this.pad() : [0, 0]; }  // panels covering left and right edges
-  home() { const [l, r] = this.inset; const w = this.w - l - r; this.s = Math.min(w / WW, (this.h - 96) / WH) * .97; this.x = WW / 2 - (l - r) / 2 / this.s; this.y = WH / 2 - 26 / this.s; this.anim = null; this.dirty = true; this.autoHome = true; }
+  home() { const [l, r] = this.inset; const w = this.w - l - r; this.s = Math.min(w / WW, (this.h - 96) / WH) * .97; this.x = WW / 2 - (l - r) / 2 / this.s; this.y = WH / 2 - 26 / this.s; this.anim = null; this.dirty = true; this.autoHome = true; this.setTurn(0, true); }
   tiltFocal() { return Math.max(this.w, this.h) * 1.15; }
   elevScale() { return clamp(26 * Math.pow(this.s, .35), 18, 96); }
   setTilt(deg, animate) {
     const t = clamp(deg, 0, TILT_MAX);
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) { this.tiltTo = t; }
     else { this.tilt = t; this.tiltTo = null; }
+    if (!t && this.turn) this.setTurn(0, animate);   // the flat map always has north at the top
     this.dirty = true;
     this.on.tilt && this.on.tilt(this.tilt, this.tiltTo);
   }
+  // which way the 3D view faces, in radians clockwise
+  setTurn(a, animate) {
+    a = Math.atan2(Math.sin(a), Math.cos(a)); if (this.t3d && !this.t3d.gl) a = 0; this.turnT = performance.now();
+    if (animate && this.tilt > .01 && Math.abs(a - this.turn) > .001 && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.turnTo = a; else { this.turn = a; this.turnTo = null; }
+    this.dirty = true; this.on.turn && this.on.turn(this.turn);
+  }
+  spin(u, v, back) { if (!this.turn) return [u, v]; const c = Math.cos(this.turn), s = back ? -Math.sin(this.turn) : Math.sin(this.turn); return [u * c - v * s, u * s + v * c]; }
+  lean(a) { if (this.tilt <= .01 || !this.turn) return a; a += this.turn; return Math.atan(Math.tan(a)); }   // angle for writing that follows the land, never upside down
   toggleTilt() { const cur = this.tiltTo != null ? this.tiltTo : this.tilt; this.setTilt(cur > 1 ? 0 : TILT_DEFAULT, true); }
   toScreen(x, y, elev) {
-    const u = (x - this.x) * this.s, v = (y - this.y) * this.s;
-    if (this.tilt <= .01) return [u + this.w / 2, v + this.h / 2];
+    let u = (x - this.x) * this.s, v = (y - this.y) * this.s;
+    if (this.tilt <= .01) return [u + this.w / 2, v + this.h / 2]; [u, v] = this.spin(u, v);
     const e = elev !== undefined ? elev : (this.world && x >= 0 && x <= WW && y >= 0 && y <= WH ? elevAt(this.world.T, x, y) : 0);
     const z = e * this.elevScale(), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
     const depth = Math.max(F * .14, F - v * st - z * ct), yc = v * ct - z * st;
@@ -939,12 +961,12 @@ class MapView {
     if (this.tilt <= .01) return [(px - this.w / 2) / this.s + this.x, (py - this.h / 2) / this.s + this.y];
     const sx = px - this.w / 2, sy = py - this.h / 2, rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
     const denom = Math.max(F * .14, F * ct + sy * st);
-    return [this.x + (sx * F * ct) / denom / this.s, this.y + (sy * F) / denom / this.s];
+    const q = this.spin(sx * F * ct / denom, sy * F / denom, true); return [this.x + q[0] / this.s, this.y + q[1] / this.s];
   }
   limit() { this.s = clamp(this.s, this.smin, SMAX); const mx = this.w * .55 / this.s, my = this.h * .4 / this.s; this.x = clamp(this.x, Math.min(WW / 2, -mx + this.w / 2 / this.s), Math.max(WW / 2, WW + mx - this.w / 2 / this.s)); this.y = clamp(this.y, Math.min(WH / 2, -my + this.h / 2 / this.s), Math.max(WH / 2, WH + my - this.h / 2 / this.s)); }
   zoomAt(px, py, f) { const b = this.zoomTo ? this.zoomTo.s : this.s; this.autoHome = false; this.anim = null; this.zoomTo = { s: clamp(b * f, this.smin, SMAX), px, py }; }
   flyTo(x, y, s) {
-    this.autoHome = false; this.zoomTo = null; const [l, r] = this.inset; s = clamp(s, this.smin, SMAX); x -= (l - r) / 2 / s;
+    this.autoHome = false; this.zoomTo = null; const [l, r] = this.inset; s = clamp(s, this.smin, SMAX); const o = this.spin((l - r) / 2 / s, 0, true); x -= o[0]; y -= o[1];
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.x = x; this.y = y; this.s = s; this.dirty = true; return; }
     // van Wijk & Nuij smooth zooming: pull back, glide across, dive in
     const d = dist(x, y, this.x, this.y), w0 = this.w / this.s, w1 = this.w / s, q = 1.35, A = { x0: this.x, y0: this.y, x1: x, y1: y, s1: s, w0, t: 0 };
@@ -956,16 +978,16 @@ class MapView {
     A.T = clamp(A.S * .26, .35, 2.6); this.anim = A;
   }
   bind() {
-    const c = this.c, pts = new Map(); let moved = 0, last = null, pinch = 0, tilting = null;
+    const c = this.c, pts = new Map(); let moved = 0, last = null, pinch = 0, twist = 0, tilting = null;
     const pos = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     c.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
     c.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
     c.addEventListener('contextmenu', e => { if (!this.on.menu) return; e.preventDefault(); pts.clear(); if (this.brush) this.brush.cancel(); c.classList.remove('drag'); this.vel = null; const p = pos(e), w = this.toWorld(p[0], p[1]); this.on.menu(w[0], w[1], e.clientX, e.clientY); });
     c.addEventListener('pointerdown', e => {
-      if (e.button === 1) {
+      if (e.button === 1 || !e.button && e.shiftKey && !this.brush && !this.mode) {
         e.preventDefault(); c.setPointerCapture(e.pointerId);
-        const p = pos(e); tilting = { id: e.pointerId, y0: p[1], tilt0: this.tilt };
-        this._tilting = true; this.vel = null; this.anim = null; this.zoomTo = null; this.tiltTo = null;
+        const p = pos(e); tilting = { id: e.pointerId, y0: p[1], tilt0: this.tilt, x0: p[0], turn0: this.turn, on: false };
+        this._tilting = true; this.vel = null; this.anim = null; this.zoomTo = null; this.tiltTo = null; this.turnTo = null;
         c.classList.add('tilting'); return;
       }
       if (e.button) return;
@@ -974,11 +996,13 @@ class MapView {
     c.addEventListener('pointermove', e => {
       const p = pos(e);
       if (tilting && e.pointerId === tilting.id) {
-        this.setTilt(tilting.tilt0 + (tilting.y0 - p[1]) * .28, false);
+        const deg = tilting.tilt0 + (tilting.y0 - p[1]) * .28; this.setTilt(this.turn ? Math.max(3, deg) : deg, false);
+        // sideways turns the view, once there is a tilt to turn and the drag clearly means it
+        if (this.tilt < 3) { tilting.x0 = p[0]; tilting.turn0 = this.turn; } else if (tilting.on || Math.abs(p[0] - tilting.x0) > 14) { if (!tilting.on) { tilting.on = true; tilting.x0 = p[0]; } this.setTurn(tilting.turn0 - (p[0] - tilting.x0) * .0065); }
         return;
       }
       if (!pts.has(e.pointerId)) { this.mouse = p; this.dirtyHover = true; if (this.trip && this.mode || this.brush) this.dirty = true; return; } pts.set(e.pointerId, p); if (this.brush && pts.size === 1) { this.mouse = p; this.brush.move(this.toWorld(p[0], p[1])); return; }
-      if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); const w2 = this.toWorld(m[0], m[1]); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; } pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
+      if (pts.size === 2) { const [a, b] = [...pts.values()], d = dist(a[0], a[1], b[0], b[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (pinch) { const w = this.toWorld(last[0], last[1]); this.s = clamp(this.s * d / pinch, this.smin, SMAX); const ta = Math.atan2(b[1] - a[1], b[0] - a[0]); if (this.tilt > .01) this.setTurn(this.turn + ta - twist); const w2 = this.toWorld(m[0], m[1]); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; } twist = Math.atan2(b[1] - a[1], b[0] - a[0]); pinch = d; last = m; moved = 99; this.autoHome = false; this.dirty = true; return; }
       const dx = p[0] - last[0], dy = p[1] - last[1]; moved += Math.abs(dx) + Math.abs(dy);
       if (moved > 4) {
         if (this.tilt > .01) { const w0 = this.toWorld(last[0], last[1]), w1 = this.toWorld(p[0], p[1]); this.x += w0[0] - w1[0]; this.y += w0[1] - w1[1]; this.vel = [(w1[0] - w0[0]) * this.s, (w1[1] - w0[1]) * this.s, performance.now()]; }
@@ -989,18 +1013,22 @@ class MapView {
     const up = e => {
       if (tilting && e.pointerId === tilting.id) {
         tilting = null; this._tilting = false; c.classList.remove('tilting');
-        if (this.tilt < 1.5) this.setTilt(0, false);
+        if (this.tilt <= 3) this.setTilt(0, !!this.turn);
         return;
       }
       if (!pts.delete(e.pointerId)) return; if (this.brush) { if (e.type === 'pointerup') this.brush.up(); else this.brush.cancel(); moved = 99; this.vel = null; } c.classList.remove('drag'); pinch = 0; if (pts.size) { last = [...pts.values()][0]; return; } if (e.type === 'pointerup' && moved <= 4) { this.vel = null; this.click(pos(e)); } else if (this.vel && performance.now() - this.vel[2] > 60) this.vel = null;
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('pointerleave', () => { this.mouse = null; this.hover = null; this.dirty = true; });
     c.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e); this.zoomAt(p[0], p[1], Math.exp(-clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * .0026)); }, { passive: false });
-    c.addEventListener('dblclick', e => { const p = pos(e); if (!this.mode && !this.hitAt(p)) this.zoomAt(p[0], p[1], 2.4); });
-    c.addEventListener('keydown', e => { const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (k) { this.autoHome = false; this.x += k[0] * 90 / this.s; this.y += k[1] * 90 / this.s; this.dirty = true; e.preventDefault(); } else if (e.key === '+' || e.key === '=') this.zoomAt(this.w / 2, this.h / 2, 1.6); else if (e.key === '-') this.zoomAt(this.w / 2, this.h / 2, 1 / 1.6); else if (e.key === '0') this.home(); });
+    // double-click a town or place to go to it; anywhere else just zooms in
+    const goTo = h => { this.last = null; return !this.mode && !this.brush && h && h.poi && this.on.goto && this.on.goto(h); };
+    c.addEventListener('dblclick', e => { const p = pos(e), h = this.hitAt(p) || this.last && performance.now() - this.last.t < 700 && this.last.h; if (this.mode || goTo(h)) return; if (!h || h.poi) this.zoomAt(p[0], p[1], 2.4); });
+    // the first click opens a panel, which may land under the pointer and catch the second
+    addEventListener('pointerdown', e => { const l = this.last; if (!l || e.target === c || e.button || performance.now() - l.t > 450) return; const p = pos(e); if (dist(p[0], p[1], l.p[0], l.p[1]) < 8 && goTo(l.h)) { e.preventDefault(); e.stopPropagation(); addEventListener('click', q => { q.preventDefault(); q.stopPropagation(); }, { capture: true, once: true }); } }, true);
+    c.addEventListener('keydown', e => { const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (k && e.shiftKey) { if (k[1]) this.setTilt((this.tiltTo != null ? this.tiltTo : this.tilt) - k[1] * 8, true); else if (this.tilt > .01) this.setTurn((this.turnTo != null ? this.turnTo : this.turn) + k[0] * .2618, true); e.preventDefault(); } else if (k) { this.autoHome = false; const o = this.tilt > .01 ? this.spin(k[0], k[1], true) : k; this.x += o[0] * 90 / this.s; this.y += o[1] * 90 / this.s; this.dirty = true; e.preventDefault(); } else if (e.key === '+' || e.key === '=') this.zoomAt(this.w / 2, this.h / 2, 1.6); else if (e.key === '-') this.zoomAt(this.w / 2, this.h / 2, 1 / 1.6); else if (e.key === '0') this.home(); });
   }
   hitAt(p) { for (let i = this.hits.length - 1; i >= 0; i--) { const h = this.hits[i]; if (p[0] >= h.b[0] && p[0] <= h.b[2] && p[1] >= h.b[1] && p[1] <= h.b[3]) return h; } return null; }
-  click(p) { const w = this.toWorld(p[0], p[1]); if (this.mode) { this.on.place && this.on.place(w[0], w[1]); return; } const h = this.hitAt(p) || this.houseAt(w); this.on.pick && this.on.pick(h); }
+  click(p) { const w = this.toWorld(p[0], p[1]); if (this.mode) { this.on.place && this.on.place(w[0], w[1]); return; } const h = this.hitAt(p) || this.houseAt(w); this.last = h && h.poi ? { h, p, t: performance.now() } : null; this.on.pick && this.on.pick(h); }
   buildingAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; for (const b of getCity(this.world, q).buildings) if (inPoly(b.p, w[0] - q.x, w[1] - q.y)) return { poi: q, b }; } return null; }
   houseAt(w) { if (this.s < 160) return null; for (const q of this.world.towns) { if (q.secret && this.viewer || dist(q.x, q.y, w[0], w[1]) > TOWN_KINDS[q.kind].r * 1.6) continue; const C = getCity(this.world, q); for (const k of C.marks) if (inPoly(k.p, w[0] - q.x, w[1] - q.y)) return { poi: q, mark: k }; if (this.s >= 260) for (const b of C.buildings) if ((b.shop || b.home) && inPoly(b.p, w[0] - q.x, w[1] - q.y)) return b.shop ? { poi: q, shop: b.shop } : { poi: q, home: b.home }; } return null; }
 
@@ -1011,6 +1039,10 @@ class MapView {
       if (a.t >= 1) { this.x = a.x1; this.y = a.y1; this.s = a.s1; this.anim = null; } this.dirty = true;
     }
     if (this.tiltTo != null) { const k = 1 - Math.exp(-dt * 12); this.tilt = lerp(this.tilt, this.tiltTo, k); if (Math.abs(this.tilt - this.tiltTo) < .08) { this.tilt = this.tiltTo; this.tiltTo = null; } this.on.tilt && this.on.tilt(this.tilt, this.tiltTo); this.dirty = true; }
+    if (this.turnTo != null) { let d = this.turnTo - this.turn; d = Math.atan2(Math.sin(d), Math.cos(d)); this.turn += d * (1 - Math.exp(-dt * (this.tiltTo === 0 ? 26 : 12))); if (Math.abs(d) < .004) { this.turn = this.turnTo; this.turnTo = null; } this.turnT = now; this.on.turn && this.on.turn(this.turn); this.dirty = true; }
+    if (this.tilt <= .01 && this.turn) { this.turn = 0; this.turnTo = null; this.on.turn && this.on.turn(0); this.dirty = true; }
+    // once the view stops turning, stand the trees up again
+    if (this.tilt > .01 && this.turnTo == null && !this._tilting && now - this.turnT > 160) { const f = Math.round(this.turn * 24) / 24; if (f !== this.face) { this.face = f; this.dirty = true; } }
     if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } const w2 = this.toWorld(z.px, z.py); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; this.dirty = true; }
     if (this.vel && !this.c.classList.contains('drag')) { this.x -= this.vel[0] / this.s; this.y -= this.vel[1] / this.s; const f = Math.exp(-dt * 7); this.vel[0] *= f; this.vel[1] *= f; if (Math.abs(this.vel[0]) + Math.abs(this.vel[1]) < .4) this.vel = null; this.dirty = true; }
     if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.memo ? h.memo.id : h.home ? h.poi.id + h.home.id : h.mark ? h.poi.id + h.mark.id : h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode || this.brush ? 'crosshair' : h && (h.poi || h.memo || (h.label && !this.viewer)) ? 'pointer' : ''; }
@@ -1018,7 +1050,7 @@ class MapView {
   }
   draw() {
     this.dirty = false; this.limit();
-    if (this.tilt > .01) { if (!this.t3d) this.t3d = new Tilt3D(); this.t3d.render(this); this.overlay(this.g, true); return; }
+    if (this.tilt > .01) { if (!this.t3d) this.t3d = new Tilt3D(); this.t3d.render(this); if (!this.t3d.gl) drawSolidsTilted(this); this.overlay(this.g, true); return; }
     const g = this.g, d = this.dpr, s = this.s; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, this.w, this.h);
     const z = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), ts = S0 * 2 ** z, k = s / ts, size = TILE * k, [lx, ly] = this.toWorld(0, 0), x0 = Math.floor(lx * ts / TILE), y0 = Math.floor(ly * ts / TILE), x1 = Math.floor((lx + this.w / s) * ts / TILE), y1 = Math.floor((ly + this.h / s) * ts / TILE);
     const need = []; this.tick = (this.tick || 0) + 1; g.imageSmoothingQuality = 'high';
@@ -1046,6 +1078,7 @@ class MapView {
         g.strokeStyle = INK.ink; g.lineJoin = 'miter'; g.lineWidth = 3; g.strokeRect(x0 - 5, y0 - 5, x1 - x0 + 10, y1 - y0 + 10); g.lineWidth = 1; g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.lineJoin = 'round'; }
       drawTint(this, g);
     }
+    drawDaylight(this, g);
     // markers, most important first
     const minS = { capital: 0, city: .3, town: .62, village: 1.5 }, cand = [];
     for (const q of W.doc.pois) { if (hidden(q) && q.id !== this.sel) continue; const p = this.toScreen(q.x, q.y); if (!onScreen(p, 140)) continue; const T = TOWN_KINDS[q.kind], rank = q.id === this.sel ? -2 : q.user ? (T ? T.rank : 2.5) - .5 : T ? T.rank : 2.5; if (q.id !== this.sel && !q.user && s < (T ? minS[q.kind] : .95)) continue; cand.push({ q, p, T, rank }); }
@@ -1055,6 +1088,10 @@ class MapView {
       const hot = q.id === this.sel || q.id === this.hover;
       if (T && T.r * s > 42) { // the town itself is drawn: only its name floats above it
         const R = T.r * s, fs = clamp(13 + R * .03, 15, 30), y = p[1] - R * 1.12 - fs * .8, w = this.measure(g, q.name, fs, 700) + 8; if (R > this.h * 1.1) continue; const b = [p[0] - w / 2, y - fs * .7, p[0] + w / 2, y + fs * .7]; boxes.push(b); hits.push({ b, poi: q }); jobs.push(() => { this.text(g, q.name, p[0], y, { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); continue;
+      }
+      if (!T && s > 230) {
+        const fs = 14, y = p[1] + SITE_R * s * (this.tilt > .01 ? .75 : .9) + fs, w = this.measure(g, q.name, fs, 700) + 8, b = [p[0] - w / 2, y - fs * .7, p[0] + w / 2, y + fs * .7]; boxes.push(b);
+        hits.push({ b: [p[0] - SITE_R * s, p[1] - .13 * s, p[0] + SITE_R * s, y - fs * .7], poi: q }, { b, poi: q }); jobs.push(() => { this.text(g, q.name + (q.secret ? ' (secret)' : ''), p[0], y, { size: fs, weight: 700, hw: 5 }); if (hot) underline(b); }); continue;
       }
       const sz = T ? [30, 25, 21, 16][T.rank] : 21, fs = T ? [17, 15, 13.5, 12.5][T.rank] : 12.5, top = T ? sz * .72 : sz * 1.4, ib = [p[0] - sz / 2 - 1, p[1] - top, p[0] + sz / 2 + 1, p[1] + (T ? sz * .35 : 1)];
       if (!hot && !free(ib)) continue; const ly = T ? p[1] + sz * .3 + fs * .62 : p[1] + fs * .75, w = this.measure(g, q.name, fs, T && T.rank < 2 ? 700 : 600), lb = [p[0] - w / 2 - 3, ly - fs * .6, p[0] + w / 2 + 3, ly + fs * .6], wantName = hot || s > (T ? minS[q.kind] : 2.2); const nm = wantName && (hot || free(lb)); boxes.push(ib); if (nm) boxes.push(lb);
@@ -1080,15 +1117,15 @@ class MapView {
     if (s > 420) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
       jobs.push(() => { g.beginPath(); g.arc(a[0], a[1], 11, 0, 7); g.fillStyle = hot ? INK.paper : INK.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(); g.save(); g.translate(a[0] - 7, a[1] - 7); g.scale(14 / 24, 14 / 24); g.lineWidth = 2.6; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(icon2d('shop')); g.restore(); if (nm) this.text(g, sh.name, a[0], a[1] + 20, { size: fs, weight: 600 }); }); } }
     if (this.show.labels && s > .9 && s < 40) for (const F of W.fronts) for (const f of F) {
-      const p = this.toScreen(f.x, f.y), t = 'No man\'s land', fs = clamp(9 + s * 2.2, 12, 24), w = this.measure(g, t, fs, 700); if (!onScreen(p, w)) continue; const bs = []; for (let k = -2; k <= 2; k++) { const x = p[0] + Math.cos(f.ang) * k * w / 5, y = p[1] + Math.sin(f.ang) * k * w / 5; bs.push([x - w / 10, y - fs * .6, x + w / 10, y + fs * .6]); }
-      if (!bs.every(free)) continue; boxes.push(...bs); g.save(); g.translate(p[0], p[1]); g.rotate(f.ang); this.text(g, t, 0, 0, { size: fs, weight: 700, style: 'italic', hw: 5 }); g.restore(); break;
+      const p = this.toScreen(f.x, f.y), t = 'No man\'s land', fs = clamp(9 + s * 2.2, 12, 24), w = this.measure(g, t, fs, 700); if (!onScreen(p, w)) continue; const bs = []; for (let k = -2; k <= 2; k++) { const x = p[0] + Math.cos(this.lean(f.ang)) * k * w / 5, y = p[1] + Math.sin(this.lean(f.ang)) * k * w / 5; bs.push([x - w / 10, y - fs * .6, x + w / 10, y + fs * .6]); }
+      if (!bs.every(free)) continue; boxes.push(...bs); g.save(); g.translate(p[0], p[1]); g.rotate(this.lean(f.ang)); this.text(g, t, 0, 0, { size: fs, weight: 700, style: 'italic', hw: 5 }); g.restore(); break;
     }
     // names of realms, seas, ranges...
     if (this.show.labels) for (const l of W.doc.labels.slice().sort((a, b) => (b.kind === 'nation') - (a.kind === 'nation'))) {
       const nat = l.kind === 'nation'; if (nat && !this.show.realms) continue; if (nat && l.size * s < 340) { squeezeName(this, g, l, boxes, hits); continue; } const p = this.toScreen(l.x, l.y), len = l.size * s; if (!onScreen(p, len / 2) || len < (nat ? 90 : 62) || len > Math.max(this.w, 700) * (nat ? 1 : 1.5)) continue;
       const wet = l.kind === 'sea' || l.kind === 'bay' || l.kind === 'lake' || l.kind === 'river', str = nat ? l.name.toUpperCase() : l.name; let fs = nat ? clamp(len * .052, 11, 34) : clamp(len * .085, 11, 26), space = nat ? fs * .22 : wet ? fs * .06 : fs * .1; let w = this.measure(g, str, fs, nat ? 700 : 500) + space * str.length; if (w > len * 1.35) { const k = len * 1.35 / w; fs *= k; space *= k; w *= k; } if (fs < 9.5) continue;
-      const ca = Math.cos(l.ang), sa = Math.sin(l.ang), off = l.kind === 'river' ? -fs * .8 : l.kind === 'range' ? fs * .2 : 0; const bs = []; let ok = true; for (let k = 0, n = Math.ceil(w / 34); k <= n; k++) { const u = (k / n - .5) * w, b = [p[0] + ca * u - 10, p[1] + sa * u + off - fs * .6, p[0] + ca * u + 10, p[1] + sa * u + off + fs * .6]; if (!free(b)) { ok = false; break; } bs.push(b); } if (!ok && l.id !== this.hover) continue; boxes.push(...bs); bs.forEach(b => hits.unshift({ b, label: l }));
-      g.save(); g.translate(p[0], p[1]); g.rotate(l.ang); this.text(g, str, 0, off, { size: fs, weight: nat ? 700 : 500, style: nat ? '' : 'italic', space, halo: l.kind === 'sea' || l.kind === 'bay' ? INK.sea : INK.paper, hw: 5, alpha: nat ? .82 : .92 }); g.restore();
+      const la = this.lean(l.ang), ca = Math.cos(la), sa = Math.sin(la), off = l.kind === 'river' ? -fs * .8 : l.kind === 'range' ? fs * .2 : 0; const bs = []; let ok = true; for (let k = 0, n = Math.ceil(w / 34); k <= n; k++) { const u = (k / n - .5) * w, b = [p[0] + ca * u - 10, p[1] + sa * u + off - fs * .6, p[0] + ca * u + 10, p[1] + sa * u + off + fs * .6]; if (!free(b)) { ok = false; break; } bs.push(b); } if (!ok && l.id !== this.hover) continue; boxes.push(...bs); bs.forEach(b => hits.unshift({ b, label: l }));
+      g.save(); g.translate(p[0], p[1]); g.rotate(la); this.text(g, str, 0, off, { size: fs, weight: nat ? 700 : 500, style: nat ? '' : 'italic', space, halo: l.kind === 'sea' || l.kind === 'bay' ? INK.sea : INK.paper, hw: 5, alpha: nat ? .82 : .92 }); g.restore();
     }
     for (let i = jobs.length - 1; i >= 0; i--) jobs[i]();
     if (!this.viewer) drawMemos(this, g, hits); drawMeasure(this, g); if (this.brush) this.brush.draw(this, g);

@@ -27,11 +27,11 @@ function build() {
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
-  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag to tilt"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
+  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag or Shift-drag: up and down to tilt, sideways to turn"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-north" hidden aria-label="Face north again" title="Face north again"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l4 10H8z" fill="currentColor"/><path d="M8 12l4 10 4-10"/></svg></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
     <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
     <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
     <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
-  <div id="realms" role="group" aria-label="Realm" hidden></div>
+  <div id="almanac">${calHtml()}${dayHtml()}</div><div id="realms" role="group" aria-label="Realm" hidden></div>
   <div id="hint" role="status" hidden></div><div id="toast" role="status" aria-live="polite"></div>
   <div id="busy" hidden><div><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.globe}"/></svg><p>Raising mountains</p></div></div>
   <div id="menu" class="pop" role="menu" aria-label="Add encounter" hidden></div><dialog id="dlg"></dialog><section id="dun" hidden aria-label="Encounter map"></section><input type="file" id="file" accept=".realm,.json,.html" hidden>`;
@@ -42,6 +42,12 @@ function start() {
   build();
   map = new MapView($('#map')); map.viewer = PLAYER;
   map.pad = () => innerWidth < 760 ? [0, 0] : [$('#forge') && !$('#forge').hidden ? 340 : 0, !$('#info').hidden ? 380 : 0];
+  // double-click: into the streets of a town, or right up to a building. Already close enough? Then just zoom in
+  map.on.goto = h => {
+    const q = h.poi, in_ = h.shop ? h.shop.at : h.home ? h.home.at : h.mark ? h.mark.m : null, before = map.s;
+    if (in_) { if (before > 1000) return false; map.flyTo(q.x + in_[0], q.y + in_[1], 1200); return true; }
+    if (before > (isTown(q.kind) ? 90 / TOWN_KINDS[q.kind].r : 900)) return false; isTown(q.kind) ? visit(q) : map.flyTo(q.x, q.y, 1100); return true;
+  };
   map.on.pick = h => { if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) { if (h.label.kind === 'nation') { const k = world.doc.nations.findIndex((n, i) => factionLabel(world.doc, i) === h.label); k < 0 ? renameLabel(h.label) : openFactions(k); } else renameLabel(h.label); } else closeInfo(); };
   if (!PLAYER) map.on.menu = mapMenu;
   map.on.place = (x, y) => placeAt && placeAt(x, y);
@@ -52,6 +58,7 @@ function start() {
   busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh || MODE === 'app') toggleForge(innerWidth > 900); map.home(); });
 }
 function show(keepView) {
+  showTime(root.time); showSeason(root.season);
   useIcons(world.doc.params.theme); map.setWorld(world, keepView); syncTitle(); drawRealms(); if (!PLAYER) drawForge(); closeInfo();
 }
 function syncTitle() { const t = $('.title'); if (PLAYER) t.textContent = world.doc.title; else t.value = world.doc.title; document.title = world.doc.title + (PLAYER ? '' : ' · Realmwright'); }
@@ -77,8 +84,9 @@ function undo() {
   else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc, next.land); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
 }
 function stash() { dirtyDoc = true; clearTimeout(presSend.t); presSend.t = setTimeout(presSend, 1200); clearTimeout(stash.t); stash.t = setTimeout(() => { if (MODE !== 'app') return; try { localStorage.setItem(KEY, JSON.stringify(root)); } catch { /* storage full or blocked: Save still works */ } }, 500); }
+let inkKey = 'white';
 function setInk(k) {
-  INK = INKS[k] || INKS.white; const b = document.body.style; b.setProperty('--ink', INK.ink); ['--paper', '--shade', '--mute'].forEach((v, i) => b.setProperty(v, INK.ui[i])); b.colorScheme = INK.dark ? 'dark' : 'light'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
+  inkKey = INKS[k] ? k : 'white'; INK = seasonInk(INKS[inkKey]); const b = document.body.style; b.setProperty('--ink', INK.ink); ['--paper', '--shade', '--mute'].forEach((v, i) => b.setProperty(v, INK.ui[i])); b.colorScheme = INK.dark ? 'dark' : 'light'; $$('[name=inkstyle]').forEach(r => r.checked = r.value === k); if (map) map.invalidate(true); }
 
 // ---------- world shaping panel ----------
 function drawForge() {
@@ -128,7 +136,7 @@ function panel(html) { if (innerWidth < 760) toggleForge(false); const e = $('#i
 function closeInfo() { $('#info').hidden = true; document.body.classList.remove('info-open'); map.sel = null; map.selShop = null; map.dirty = true; }
 function select(poi) { map.sel = poi.id; map.selShop = null; map.dirty = true; }
 const openPoi = (poi, still) => isTown(poi.kind) ? openTown(poi, null, still) : openPlace(poi);
-const headHtml = (poi, sub) => `<div class="head"><span class="badge">${svg(isTown(poi.kind) ? poi.kind : (PLACE_KINDS[poi.kind] || { icon: 'custom' }).icon, 26)}</span><div><h2>${esc(poi.name)}</h2><p>${sub}</p></div><button class="btn icon bare" data-x aria-label="Close details">${svg('close')}</button></div>`;
+const headHtml = (poi, sub) => `<div class="head"><span class="badge">${svg(isTown(poi.kind) ? poi.kind : (PLACE_KINDS[poi.kind] || { icon: poi.kind === 'lighthouse' ? 'lighthouse' : 'custom' }).icon, 26)}</span><div><h2>${esc(poi.name)}</h2><p>${sub}</p></div><button class="btn icon bare" data-x aria-label="Close details">${svg('close')}</button></div>`;
 const tags = poi => (poi.secret ? `<span class="tag">${svg('hide', 14)} Hidden from players</span>` : '') + (poi.ruined ? '<span class="tag">In ruins</span>' : '');
 const editBar = poi => PLAYER ? '' : `<div class="acts"><button class="btn" data-do="edit">${svg('edit', 18)}Edit</button><button class="btn" data-do="move">${svg('move', 18)}Move</button><button class="btn" data-do="secret">${svg(poi.secret ? 'eye' : 'hide', 18)}${poi.secret ? 'Reveal' : 'Hide'}</button><button class="btn" data-do="del">${svg('trash', 18)}Delete</button></div>`;
 const notesHtml = poi => PLAYER || !poi.notes ? '' : `<h3>Storyteller notes</h3><p class="notes">${esc(poi.notes)}</p>`;
@@ -158,9 +166,11 @@ const clocksHtml = poi => { const n = placeClocks(world.doc, poi); return n ? `<
 function openPlace(poi) {
   const f = placeFacts(world, poi), inside = !!PLACE_KINDS[poi.kind] && !(PLAYER && world.doc.noDungeons); select(poi);
   const e = panel(`${headHtml(poi, kindLabel(world.doc.params.theme, poi.kind) + (f.near ? `, ${Math.max(1, Math.round(dist(poi.x, poi.y, f.near.x, f.near.y)))} miles from ${esc(f.near.name)}` : ''))}<div class="scroll">${tags(poi)}${frontHtml(poi)}${clocksHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
+  ${poi.kind === 'lighthouse' && !poi.ruined ? keeperHtml(poi) : ''}<div class="acts"><button class="btn small" data-do="look">${svg('search', 16)}Zoom to it</button></div>
   ${inside ? `<button class="preview" data-do="enter"><canvas></canvas><span>${svg('search', 18)}Open encounter map</span></button>` : ''}${crossHtml(poi)}${notesHtml(poi)}${f.twist && !PLAYER ? `<h3>What is really going on</h3><p>${esc(f.twist)}</p><h3>Ways it could go</h3><ul class="hooks">${f.ways.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}${f.hooks.length && !PLAYER ? `<h3>Rumour</h3><ul class="hooks"><li>${esc(f.hooks[0])}</li></ul>` : ''}${editBar(poi)}</div>`);
   if (inside) { const d = drawDungeon(genDungeon(world.doc, poi, 0), { gm: false, keys: false, ground: groundOf(poi) }).c, c = $('.preview canvas', e); c.width = 680; c.height = Math.round(680 * d.height / d.width); c.getContext('2d').drawImage(d, 0, 0, c.width, c.height); }
-  e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); };
+  e.onclick = ev => { const b = ev.target.closest('button'); if (!b || common(b, poi)) return; if (b.dataset.do === 'enter') openDungeon(poi); if (b.dataset.do === 'look') map.flyTo(poi.x, poi.y, 1100);
+    if (b.dataset.ask) askKeeper(poi, b.dataset.ask, $('.keeper', e)); if (b.dataset.job) { const q = world.byId.get(b.dataset.job); if (q) { map.flyTo(q.x, q.y, 1100); openPoi(q); } } };
 }
 function common(b, poi) {
   if (b.hasAttribute('data-x')) { closeInfo(); return true; } if (b.dataset.cross != null) { goRealm(b.dataset.cross, b.dataset.at); return true; } const k = b.dataset.do;
@@ -176,7 +186,7 @@ let placeAt = null;
 function pickSpot(msg, fn) { endPick(); map.mode = 'place'; map.c.style.cursor = 'crosshair'; const h = $('#hint'); h.innerHTML = `${esc(msg)} <button class="btn small">Cancel</button>`; h.hidden = false; $('button', h).onclick = endPick; placeAt = (x, y) => { if (fn(x, y) !== false) endPick(); }; }
 function endPick() { map.mode = null; map.trip = null; map.dirty = true; placeAt = null; $('#hint').hidden = true; map.c.style.cursor = ''; }
 function okSpot(x, y) { if (x < 0 || y < 0 || x > WW || y > WH) { toast('That is off the edge of the world'); return false; } return true; }
-const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).filter(k => !isRoad(k)).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="On the road">${Object.keys(ROAD).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option></optgroup>`; };
+const kindOptions = sel => { const th = world.doc.params.theme; return `<optgroup label="Settlements">${Object.keys(TOWN_KINDS).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${TOWN_KINDS[k].label}</option>`).join('')}</optgroup><optgroup label="With an encounter map">${Object.keys(PLACE_KINDS).filter(k => !isRoad(k)).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="On the road">${Object.keys(ROAD).map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${kindLabel(th, k)}</option>`).join('')}</optgroup><optgroup label="Marker only"><option value="custom" ${sel === 'custom' ? 'selected' : ''}>Landmark</option><option value="lighthouse" ${sel === 'lighthouse' ? 'selected' : ''}>Lighthouse</option></optgroup>`; };
 function dialog(html, onOk) {
   const d = $('#dlg'); d.innerHTML = `<form method="dialog">${html}</form>`; d.showModal(); const f = $('form', d);
   f.onsubmit = e => { e.preventDefault(); if (onOk(Object.fromEntries(new FormData(f)), e.submitter && e.submitter.value) !== false) d.close(); }; $$('[data-cancel]', d).forEach(b => b.onclick = () => d.close()); return d;
@@ -258,8 +268,8 @@ function startDunAnim() {
 }
 // what the sky can do here: blizzards only where it is cold enough to snow hard, sandstorms only in dry, sandy country
 function weatherFor(poi) {
-  const T = world.T, i = cellAt(poi.x, poi.y), b = T.biome[i], t = T.temp ? T.temp[i] : .5, desert = world.doc.params.theme === 'desert';
-  const cold = b === B.SNOW || b === B.TUNDRA || b === B.TAIGA || t < .3, hot = b === B.DESERT || b === B.JUNGLE || b === B.SAVANNA || t > .85;
+  const T = world.T, i = cellAt(poi.x, poi.y), b = T.biome[i], t = (T.temp ? T.temp[i] : .5) + (SEASON === 'winter' ? -.12 : 0), desert = world.doc.params.theme === 'desert';
+  const snowy = snowAt(T, i) > .5, cold = snowy || b === B.SNOW || b === B.TUNDRA || b === B.TAIGA || t < .3, hot = !snowy && (b === B.DESERT || b === B.JUNGLE || b === B.SAVANNA || t > .85);
   const sandy = b === B.DESERT || desert && b === B.SAVANNA;
   return ['clear', 'wind', 'rain', 'storm', ...(hot ? [] : ['snow']), ...(cold ? ['blizzard'] : []), ...(sandy ? ['sand'] : [])];
 }
@@ -503,14 +513,14 @@ function presView() {
   const here = hereId(), there = R.world.doc.realm || '';
   if (here !== there && (!here || (R.root.realms || []).some(d => d.realm === here))) { R.goRealm(here); presView.last = ''; return; }
   const m = map, [l, r] = m.inset, vw = Math.max(50, m.w - l - r), c = m.toWorld(l + vw / 2, m.h / 2), pm = R.map, s = m.s * pm.w / vw;
-  const key = [c[0].toFixed(2), c[1].toFixed(2), s.toFixed(4), INK.ink].join();
-  if (key !== presView.last) { presView.last = key; pm.anim = null; pm.zoomTo = null; pm.autoHome = false; pm.x = c[0]; pm.y = c[1]; pm.s = s; pm.limit(); pm.dirty = true; }
+  const key = [c[0].toFixed(2), c[1].toFixed(2), s.toFixed(4), INK.ink, map.time, SEASON].join();
+  if (key !== presView.last) { presView.last = key; pm.anim = null; pm.zoomTo = null; pm.autoHome = false; pm.x = c[0]; pm.y = c[1]; pm.s = s; pm.limit(); pm.dirty = true; R.setTime(map.time); R.setSeason(SEASON); const day = pres.document.getElementById('almanac'); if (day) day.hidden = true; }
   if (!dunAnimTimer) drawPresenter();
 }
 // after an edit, send the players' copy of the world again (only when what players see has changed)
 function presSend() {
   if (!pres || pres.closed || !pres.realmwright) return;
-  const s = JSON.stringify(playerDoc(root, true, true)); if (s === presDoc) return; presDoc = s;
+  const d = playerDoc(root, true, true); delete d.time; delete d.season; const s = JSON.stringify(d); if (s === presDoc) return; presDoc = s;
   pres.realmwright.load(JSON.parse(s), hereId()); presView.last = '';
 }
 function presButton() { for (const b of $$('#dun [data-d=present], #b-present')) b.setAttribute('aria-pressed', !!(pres && !pres.closed)); }
@@ -754,9 +764,12 @@ function find(q) {
   ul.onclick = e => { const b = e.target.closest('button'); if (!b) return; const r = res[+b.dataset.i]; ul.hidden = true; $('#find').value = ''; if (r.p) { openPoi(r.p); isTown(r.p.kind) ? visit(r.p) : map.flyTo(r.p.x, r.p.y, 14); } else map.flyTo(r.l.x, r.l.y, Math.min(map.w, map.h) * .7 / r.l.size); };
 }
 function wire() {
+  wireDay();
   const on = (q, ev, fn) => { const e = $(q); if (e) e.addEventListener(ev, fn); };
   on('#z-in', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, 2)); on('#z-out', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, .5)); on('#z-home', 'click', () => { closeInfo(); map.home(); });
   on('#b-tilt', 'click', () => map.toggleTilt());
+  on('#b-north', 'click', () => { map.setTurn(0, true); map.c.focus(); });
+  map.on.turn = a => { const b = $('#b-north'); if (b) { b.hidden = Math.abs(a) < .02; b.firstElementChild.style.transform = `rotate(${a}rad)`; } };
   map.on.tilt = (deg, target) => {
     const b = $('#b-tilt'); if (!b) return;
     const active = (target != null ? target : deg) > .5;
@@ -789,5 +802,5 @@ function wire() {
 function loadShared(doc, realm) {
   busy(() => { const v = map && { x: map.x, y: map.y, s: map.s }; setInk(doc.ink || 'white'); world = openDoc(doc); root = world.doc; const there = realm && docOf(root, realm); if (there && there !== root) { world = finishWorld({ doc: there, T: world.T }); setInk(there.ink || 'white'); } show(true); if (v) Object.assign(map, v); map.dirty = true; }, 'Updating the map');
 }
-window.realmwright = { load: loadShared, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { load: loadShared, setTime: h => showTime(h), setSeason: k => showSeason(k), get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();

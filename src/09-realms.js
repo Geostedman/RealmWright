@@ -12,7 +12,7 @@ const realmsOf = doc => doc.realms || [], allDocs = () => [root, ...realmsOf(roo
 
 function makeMirror(base, o) {
   const theme = o.theme, K = REALM_KINDS[theme], r = makeRng(`mirror:${base.params.seed}:${theme}:${o.realm}:${o.roll || 0}`), used = new Set(), copy = v => JSON.parse(JSON.stringify(v));
-  const d = { format: base.format, version: base.version, params: { ...base.params, theme, names: [] }, title: o.title, realm: o.realm, secret: !!o.secret, roll: o.roll || 0, ink: o.ink || (K ? K.ink : base.ink), party: copy(base.party || { level: 3, size: 4 }), nextId: o.realm.slice(1) * 100000, pois: [], roads: copy(base.roads), labels: [] };
+  const d = { format: base.format, version: base.version, params: { ...base.params, theme, names: [] }, title: o.title, realm: o.realm, secret: !!o.secret, roll: o.roll || 0, ink: o.ink || (K ? K.ink : base.ink), party: copy(base.party || { level: 3, size: 4 }), nextId: o.realm.slice(1) * 100000, pois: [], roads: copy(base.roads), labels: [], lit: true };
   const smaller = { city: 'town', town: 'village' };
   for (const p of base.pois) {
     if (p.gate || isRoad(p.kind)) continue; const town = isTown(p.kind), q = { id: p.id, kind: p.kind, x: p.x, y: p.y, seed: p.seed }, roll = r(), word = K && r.pick(K.names); if (p.port) q.port = true; if (p.folk) q.folk = p.folk;

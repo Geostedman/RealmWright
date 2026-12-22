@@ -1,0 +1,256 @@
+// ---------- solid buildings: every house, wall, tower and landmark as a small shaded model ----------
+// A solid is a list of flat faces in miles, relative to its town or place: x east, y south, z up.
+// The flat map draws them leaning straight up the page; the 3D view draws the same faces in perspective.
+
+const mixCol = (a, b, t) => { const p = rgbOf(a), q = rgbOf(b); return '#' + p.map((c, i) => Math.round(lerp(c, q[i], t)).toString(16).padStart(2, '0')).join(''); };
+const SOLID_LIGHT = [-.52, .38, .76];            // from the south-west and above, so the walls you see are lit unevenly
+const SOLID_LEAN = .62;                          // how far up the page a mile of height goes on the flat map
+const SOLID_TOWN = 150, SOLID_SITE = 60;         // tile scale at which models take over from flat shapes
+
+const solidOf = (x, y) => ({ x, y, sort: y, faces: [], base: null, h: 0 });
+function solidFace(S, pts, c, n, win) {
+  if (!n) {
+    const [a, b, d] = pts, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+    n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (n[2] < 0) n = n.map(q => -q);
+  }
+  const l = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(q => q / l);
+  S.faces.push({ p: pts, c, n, k: clamp(.58 + .42 * (n[0] * SOLID_LIGHT[0] + n[1] * SOLID_LIGHT[1] + n[2] * SOLID_LIGHT[2]), .3, 1), win });
+  for (const q of pts) S.h = Math.max(S.h, q[2]);
+}
+const wound = p => polyArea(p) < 0 ? p.slice().reverse() : p;
+// sides from one outline up to another with the same corners, and a lid. A tiny top makes a spire
+function solidRise(S, p0, z0, p1, z1, c, lid, win) {
+  if (polyArea(p0) < 0) { p0 = p0.slice().reverse(); p1 = p1.slice().reverse(); } if (!S.base) S.base = p0;
+  const n = p0.length, order = p0.map((_, i) => i).sort((a, b) => p0[a][1] + p0[(a + 1) % n][1] - p0[b][1] - p0[(b + 1) % n][1]);
+  for (const i of order) {
+    const j = (i + 1) % n, a = p0[i], b = p0[j], A = p1[i], B = p1[j], l = dist(a[0], a[1], b[0], b[1]); if (l < 1e-6) continue;
+    const ox = (b[1] - a[1]) / l, oy = -(b[0] - a[0]) / l, run = ((a[0] + b[0] - A[0] - B[0]) * ox + (a[1] + b[1] - A[1] - B[1]) * oy) / 2;
+    const top = dist(A[0], A[1], B[0], B[1]) < 1e-6 ? [[A[0], A[1], z1]] : [[B[0], B[1], z1], [A[0], A[1], z1]];
+    solidFace(S, [[a[0], a[1], z0], [b[0], b[1], z0], ...top], c, [ox * (z1 - z0), oy * (z1 - z0), run], win);
+  }
+  if (lid) solidFace(S, p1.map(q => [q[0], q[1], z1]), lid, [0, 0, 1]);
+}
+const solidBlock = (S, p, z0, z1, c, lid, win) => solidRise(S, p, z0, p, z1, c, lid === undefined ? c : lid, win);
+const shrink = (p, k, m = polyMid(p)) => p.map(q => [lerp(m[0], q[0], k), lerp(m[1], q[1], k)]);
+const ngon = (x, y, r, n = 8, a0 = .39) => Array.from({ length: n }, (_, i) => [x + Math.cos(a0 + i / n * 6.2832) * r, y + Math.sin(a0 + i / n * 6.2832) * r]);
+const slab = (x, y, w, d, a = 0) => [[-w, -d], [w, -d], [w, d], [-w, d]].map(q => [x + (q[0] * Math.cos(a) - q[1] * Math.sin(a)) / 2, y + (q[0] * Math.sin(a) + q[1] * Math.cos(a)) / 2]);
+const solidSpire = (S, p, z0, z1, c) => { const m = polyMid(p); solidRise(S, p, z0, p.map(() => m), z1, c, null); };
+// a ridged roof over four corners, with sloped ends if hip > 0
+function solidRoof(S, p, z0, z1, c, wall, hip) {
+  p = wound(p); if (!S.base) S.base = p; if (p.length !== 4) return solidRise(S, p, z0, shrink(p, .3), z1, c, c);
+  const o = dist(p[0][0], p[0][1], p[1][0], p[1][1]) > dist(p[1][0], p[1][1], p[2][0], p[2][1]) ? 0 : 1, [A, B1, E, F] = [0, 1, 2, 3].map(i => p[(o + i) % 4]), l = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+  const m1 = l(A, F, .5), m2 = l(B1, E, .5), r1 = [...l(m1, m2, hip || 0), z1], r2 = [...l(m1, m2, 1 - (hip || 0)), z1], g = q => [q[0], q[1], z0];
+  const ends = [[F, A, r1], [B1, E, r2]], sides = [[A, B1, r2, r1], [E, F, r1, r2]];
+  for (const e of ends) { const dx = e[1][0] - e[0][0], dy = e[1][1] - e[0][1]; hip ? solidFace(S, [g(e[0]), g(e[1]), e[2]], c) : solidFace(S, [g(e[0]), g(e[1]), e[2]], wall, [dy, -dx, 0]); }
+  for (const q of sides) solidFace(S, [g(q[0]), g(q[1]), q[2], q[3]], c);
+}
+// something flat on a wall that faces south: a door, a cave mouth, a glowing gate
+const solidSign = (S, x0, x1, y, z0, z1, c) => solidFace(S, [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], c, [0, 1, 0]);
+const solidArch = (S, x, w, y, z0, h, c) => { const p = [[x - w / 2, y, z0], [x + w / 2, y, z0]]; for (let i = 0; i <= 6; i++) { const a = i / 6 * Math.PI; p.push([x + Math.cos(a) * w / 2, y, z0 + h * .6 + Math.sin(a) * h * .4]); } solidFace(S, p, c, [0, 1, 0]); };
+
+// colours are names until drawn, so one model suits every palette
+let solidInk = null, solidCols = new Map();
+function solidColor(c, k, poi) {
+  if (solidInk !== INK) { solidInk = INK; solidCols.clear(); }
+  const key = c + '|' + k.toFixed(2) + '|' + (c[0] === 'R' && poi && poi.folk || ''); let v = solidCols.get(key); if (v) return v;
+  const col = !!INK.ground; let b;
+  if (c === 'dark') b = mixCol(INK.ink, INK.paper, INK.dark ? .15 : .08);
+  else if (c === 'gone') b = mixCol(INK.ink, INK.paper, INK.dark ? .25 : .62);
+  else if (c === 'glow') b = col ? '#ffd873' : INK.dark ? INK.ink : INK.paper;
+  else if (c === 'rift') b = col ? '#a98be0' : INK.sea;
+  else if (!col) b = c === 'red' || c[0] === 'R' ? mixCol(INK.paper, INK.ink, .22) : INK.paper;
+  else if (c[0] === 'R') b = raceRoof(poi || {}, INK.roofs[+c.slice(1) % INK.roofs.length]);
+  else b = { wall: mixCol(INK.paper, INK.street || INK.paper, .55), stone: mixCol(INK.rock[1], INK.paper, .35), rock: mixCol(INK.rock[1], INK.ink, .12), wood: INK.dark ? '#7a5a40' : '#b08358', cloth: mixCol(INK.farm[0], INK.paper, .3), red: INK.mark || INK.roofs[0], white: INK.dark ? '#d8d4c8' : INK.paper, shop: INK.shop || INK.roofs[0] }[c] || INK.paper;
+  v = c === 'dark' || c === 'glow' || c === 'rift' ? b : INK.dark && !col ? mixCol(b, INK.ink, (k - .3) * .3) : mixCol(b, INK.dark ? '#000000' : INK.ink, (1 - k) * (col ? .62 : .42));
+  solidCols.set(key, v); return v;
+}
+// at(x, y, z, S) gives the place on screen; eye is the direction to the viewer
+function drawSolids(g, list, at, eye, s, poi) {
+  if (!list.length) return; list.sort((a, b) => (a.x - b.x) * eye[0] + (a.y - b.y) * eye[1]);
+  g.save(); g.lineJoin = g.lineCap = 'round'; g.setLineDash([]);
+  const path = (p, S) => { g.beginPath(); for (let i = 0; i < p.length; i++) { const q = at(p[i][0], p[i][1], p[i][2] || 0, S); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } g.closePath(); };
+  g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = INK.ground ? .16 : .1;
+  for (const S of list) if (S.base) { const h = Math.min(S.h, .09) * .5; path(S.base.map(q => [q[0] + h, q[1] - h * .25]), S); g.fill(); }
+  g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
+  for (const S of list) for (const f of S.faces) {
+    if (f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] <= .001) continue;
+    path(f.p, S); if (f.ink !== INK || f.folk !== (poi && poi.folk)) { f.ink = INK; f.folk = poi && poi.folk; f.col = solidColor(f.c, f.k, poi); } g.fillStyle = f.col; g.fill(); g.lineWidth = lw; g.stroke();
+    if (f.win && s > 700 && f.n[1] > .25) {       // windows, and a door in the longest wall
+      const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l;
+      for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), e = (u, v) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), z0 + h * v]; path([e(t - w, door ? 0 : .4), e(t + w, door ? 0 : .4), e(t + w, door ? .62 : .75), e(t - w, door ? .62 : .75)], S); g.fillStyle = door ? solidColor('wood', .5) : INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink; g.fill(); }
+    }
+  }
+  g.restore();
+}
+
+// ----- towns -----
+const MARK_H = { castle: .05, civic: .03, market: .02, barracks: .026, prison: .034, guild: .028, academy: .03, arena: .034, chapel: .022, temple: .034 };
+function citySolids(C, poi, theme) {
+  if (C.solids) return C.solids; const out = C.solids = [], add = (x, y, r) => { const S = solidOf(x, y); S.r = r || .05; out.push(S); return S; }, hue = (m, k = 22) => hash01(k, Math.round(m[0] * 9999), Math.round(m[1] * 9999)), ruined = poi.ruined;
+  const tower = (q, r, h, cone) => { const S = add(q[0], q[1], r + h), p = ngon(q[0], q[1], r); solidBlock(S, p, 0, ruined ? h * (.4 + hue(q) * .5) : h, 'stone'); if (!ruined) { if (cone) solidSpire(S, ngon(q[0], q[1], r * 1.2), h, h + r * 2.1, 'R0'); else solidBlock(S, ngon(q[0], q[1], r * 1.2), h, h + r * .5, 'stone'); } };
+  const wall = (a, b, th, h) => { const l = dist(a[0], a[1], b[0], b[1]); if (l < 1e-5) return; const n = Math.max(1, Math.round(l / .035)), ang = Math.atan2(b[1] - a[1], b[0] - a[0]); for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), k = hue([x, y]); if (ruined && k < .35) continue; solidBlock(add(x, y, .05), slab(x, y, l / n + .001, th, ang), 0, ruined ? h * k : h, 'stone'); } };
+  for (const b of C.buildings) {
+    if (ruined && b.t < .4) continue; const S = add(b.m[0], b.m[1], .04), k = hue(b.m), size = Math.sqrt(Math.abs(polyArea(b.p))), h = clamp(size * .34, .0045, .011) * (.8 + k * .5), roof = b.shop ? 'shop' : 'R' + Math.floor(k * 64);
+    solidBlock(S, b.p, 0, ruined ? h * .7 : h, 'wall', ruined ? 'gone' : null, !ruined); if (ruined) continue;
+    solidRoof(S, b.p, h, h + clamp(size * .3, .004, .01), roof, 'wall', b.t > .5 ? .22 : 0);
+    if (b.deco && theme === 'steam') { const x = b.m[0] + size * .15, y = b.m[1]; solidBlock(S, slab(x, y, .004, .004), h, h + .022, 'stone', 'dark'); }
+    if (b.deco && theme === 'magi') solidSpire(S, ngon(b.m[0], b.m[1], .004, 5), h + .004, h + .026, 'rift');
+  }
+  const H = k => (MARK_H[k] || .026) * (ruined ? .55 : 1);
+  for (const k of C.marks) if (!k.own) {
+    const S = add(k.m[0], k.m[1], .16), h = H(k.kind), i = Math.floor(hue(k.m) * 64); solidBlock(S, k.p, 0, h, k.kind === 'barracks' || k.kind === 'prison' || k.kind === 'arena' ? 'stone' : 'wall', 'stone', !ruined); if (ruined) continue;
+    if (k.court) { solidFace(S, k.court.map(q => [q[0], q[1], h]), 'cloth', [0, 0, 1]); continue; }
+    if (k.kind === 'academy') { let r = Math.sqrt(Math.abs(polyArea(k.p))) * .36; solidBlock(S, ngon(k.m[0], k.m[1], r, 12), h, h + .008, 'wall'); for (let j = 0; j < 4; j++) { const a = j / 4 * 1.571, b = (j + 1) / 4 * 1.571; solidRise(S, ngon(k.m[0], k.m[1], r * Math.cos(a), 12), h + .008 + r * .8 * Math.sin(a), ngon(k.m[0], k.m[1], Math.max(.0005, r * Math.cos(b)), 12), h + .008 + r * .8 * Math.sin(b), 'R' + i, null); } }
+    else if (k.kind === 'chapel') { solidRoof(S, k.p, h, h + .012, 'R' + i, 'wall'); const p = slab(k.m[0], k.m[1], .008, .008); solidBlock(S, p, h, h + .022, 'wall'); solidSpire(S, p, h + .022, h + .042, 'R' + i); }
+    else if (k.kind !== 'prison') { k.p.length === 4 ? solidRoof(S, k.p, h, h + .014, 'R' + i, 'wall', .25) : solidRise(S, k.p, h, shrink(k.p, .55, k.m), h + .012, 'R' + i, 'R' + i); if (k.kind === 'civic') { const p = slab(k.m[0], k.m[1], .013, .013); solidBlock(S, p, h, h + .034, 'wall'); solidSpire(S, p, h + .034, h + .052, 'R' + i); } }
+  }
+  if (C.temple) { const S = add(C.temple.m[0], C.temple.m[1], .2), h = H('temple'), m = polyMid(C.temple.p); solidBlock(S, C.temple.p, 0, h, 'wall', ruined ? 'gone' : 'R1', !ruined); if (!ruined) { solidRise(S, C.temple.p, h, shrink(C.temple.p, .5, m), h + .012, 'R1', 'R1'); const p = ngon(m[0], m[1], .014); solidBlock(S, p, h, h + .036, 'wall'); solidSpire(S, ngon(m[0], m[1], .016), h + .036, h + .08, 'R1'); } }
+  if (C.castle) {
+    const K = { wall: C.castle.wall, keep: shrink(C.castle.keep, .7) }; K.wall.forEach((q, i) => wall(q, K.wall[(i + 1) % K.wall.length], .008, .032)); for (const q of K.wall) tower(q, .012, .046, true);
+    const m = polyMid(K.keep), S = add(m[0], m[1], .2); solidBlock(S, K.keep, 0, ruined ? .03 : .062, 'stone', ruined ? 'gone' : 'stone', !ruined); if (!ruined) { const p = shrink(K.keep, .55); solidBlock(S, p, .062, .078, 'wall', null); solidRise(S, p, .078, shrink(p, .3), .1, 'R0', 'R0'); }
+    for (const q of K.keep) tower(q, .009, .074, true);
+  }
+  if (C.walled) {
+    for (const q of C.wall) wall([q[0], q[1]], [q[2], q[3]], .009, .022); for (const q of C.towers) tower(q, .011, .032, true);
+    for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1; for (const d of [-.015, .015]) tower([q[0] - q[1] / l * d, q[1] + q[0] / l * d], .009, .038, false); }
+  }
+  return out;
+}
+
+// ----- lone places. Each fills a circle about a tenth of a mile across the middle -----
+const SITE_R = .11, siteCache = new Map();
+const hasSite = q => !isTown(q.kind);
+function siteSolids(q, theme) {
+  const key = [q.kind, q.seed, theme, q.ruined ? 1 : 0].join(); let out = siteCache.get(key); if (out) return out; out = [];
+  const r = makeRng('site:' + q.seed), fx = r.chance(.5) ? 1 : -1, add = (x, y) => { const S = solidOf(x, y); out.push(S); return S; };
+  const house = (x, y, w, d, h, a = 0) => { const S = add(x, y), p = slab(x, y, w, d, a); solidBlock(S, p, 0, h, 'wall', null, true); solidRoof(S, p, h, h + d * .5, 'R' + r.int(0, 60), 'wall'); return S; };
+  const block = (x, y, w, d, h, c = 'stone', a = 0) => { const S = add(x, y); solidBlock(S, slab(x, y, w, d, a), 0, h, c); return S; };
+  const tent = (x, y, w, d, h) => { const S = add(x, y), p = slab(x, y, w, d, r.range(-.25, .25)); solidRoof(S, p, 0, h, r.pick(['cloth', 'cloth', 'red']), 'cloth'); };
+  const stake = (x, y, h) => solidSpire(add(x, y), ngon(x, y, .0035, 4), 0, h, 'wood');
+  const banner = (x, y, h) => { const S = add(x, y); solidBlock(S, slab(x, y, .002, .002), 0, h, 'wood'); solidFace(S, [[x, y, h], [x + .022, y, h - .006], [x, y, h - .015]], 'red', [0, 1, 0]); };
+  const mound = (x, y, R, h) => { const S = add(x, y), n = 9, p = ngon(x, y, R, n, r() * 6).map(v => { const k = r.range(.86, 1.12); return [x + (v[0] - x) * k, y + (v[1] - y) * k * .8]; }); solidRise(S, p, 0, shrink(p, .74), h * .55, 'rock', null); solidRise(S, shrink(p, .74), h * .55, shrink(p, .34), h, 'rock', 'rock'); return S; };
+  const mouth = (S, x, y, w, h) => { solidBlock(S, slab(x, y, w * 1.4, .02), 0, h * 1.25, 'rock'); solidArch(S, x, w, y + .0101, 0, h, 'dark'); };
+  const light = (x, y) => {
+    const S = add(x, y); solidRise(S, ngon(x, y, .045, 10), 0, ngon(x, y, .036, 10), .012, 'rock', 'rock');
+    for (let i = 0; i < 5; i++) { const w = k => lerp(.024, .015, k / 5); solidRise(S, ngon(x, y, w(i), 10), .012 + i * .023, ngon(x, y, w(i + 1), 10), .035 + i * .023, i % 2 ? 'white' : 'red', null); }
+    solidBlock(S, ngon(x, y, .022, 10), .127, .132, 'stone'); solidBlock(S, ngon(x, y, .012, 8), .132, .15, 'glow'); solidSpire(S, ngon(x, y, .017, 8), .15, .172, 'red'); solidArch(S, x, .01, y + .0245, .012, .02, 'dark');
+  };
+  const K = {
+    lighthouse() { light(0, 0); house(fx * .065, .02, .05, .032, .017); block(fx * .065, .052, .035, .004, .006, 'wood'); },
+    tower() {
+      if (theme === 'pirate') { light(0, 0); return; }
+      const S = add(0, 0), w = .03; if (theme === 'desert') { solidRise(S, slab(0, 0, .045, .045), 0, slab(0, 0, .026, .026), .15, 'stone', null); solidSpire(S, slab(0, 0, .026, .026), .15, .172, 'glow'); return; }
+      solidRise(S, ngon(0, 0, w * 1.15), 0, ngon(0, 0, w * .9), .125, 'stone', null, true); solidBlock(S, ngon(0, 0, w * 1.2), .125, .142, 'wall', 'stone', true); solidSpire(S, ngon(0, 0, w * 1.3), .142, .2, 'R' + r.int(0, 60)); solidArch(S, 0, .014, w * 1.08, 0, .024, 'dark');
+      house(fx * .06, .015, .045, .03, .016);
+    },
+    dungeon() { const S = add(0, 0); solidBlock(S, slab(0, 0, .11, .07), 0, .046, 'stone'); solidBlock(S, slab(0, -.008, .06, .04), .046, .068, 'stone'); solidArch(S, 0, .026, .0352, 0, .034, 'dark'); for (const x of [-.056, .056]) for (const y of [-.034, .036]) { const Q = add(x, y); solidBlock(Q, ngon(x, y, .014), 0, .062, 'stone'); solidBlock(Q, ngon(x, y, .017), .062, .07, 'stone'); } banner(fx * .03, .06, .045); },
+    crypt() {
+      if (theme === 'desert') { const S = add(0, 0), p = slab(0, 0, .15, .15, .12); solidSpire(S, p, 0, .1, 'cloth'); block(0, .085, .03, .018, .016); return; }
+      const S = add(0, -.01); solidBlock(S, slab(0, -.01, .085, .062), 0, .008, 'stone'); const p = slab(0, -.012, .064, .046); solidBlock(S, p, .008, .036, 'stone', null); solidRoof(S, slab(0, -.012, .072, .05), .036, .054, 'rock', 'stone'); solidArch(S, 0, .016, .0112, .008, .02, 'dark');
+      for (let i = 0; i < 9; i++) { const x = (i % 5 - 2) * .034 + r.range(-.006, .006), y = i < 5 ? .055 : .08; block(x, y, .009, .003, r.range(.009, .014)); }
+    },
+    ruin() { const w = .075, d = .055, bit = (x, y, l, a) => { if (r.chance(.82)) block(x, y, l, .008, r.range(.008, .045), 'stone', a); }; for (let i = -3; i <= 3; i++) { bit(i * .0225, -d, .0225, 0); if (i) bit(i * .0225, d, .0225, 0); } for (let i = -2; i <= 2; i++) { bit(-w, i * .022, .022, 1.571); bit(w, i * .022, .022, 1.571); } const S = add(-fx * w, -d); solidBlock(S, ngon(-fx * w, -d, .02), 0, .06, 'stone', 'dark'); for (let i = 0; i < 6; i++) block(r.range(-.05, .05), r.range(-.03, .035), .01, .008, .005, 'rock', r() * 3); },
+    temple() {
+      const S = add(0, 0); solidBlock(S, slab(0, 0, .14, .1), 0, .006, 'stone'); solidBlock(S, slab(0, 0, .125, .085), .006, .012, 'stone'); const col = (x, y) => solidBlock(S, ngon(x, y, .0045, 6), .012, .05, 'white', null);
+      for (let i = -2; i <= 2; i++) col(i * .025, -.034); solidBlock(S, slab(0, 0, .085, .046), .012, .05, 'wall', null); solidArch(S, 0, .018, .0232, .012, .028, 'dark'); for (const y of [-.017, 0, .017]) { col(-.052, y); col(.052, y); } for (let i = -2; i <= 2; i++) col(i * .025, .034);
+      solidBlock(S, slab(0, 0, .122, .082), .05, .055, 'stone', null); solidRoof(S, slab(0, 0, .122, .082), .055, .08, 'R' + r.int(0, 60), 'white');
+    },
+    cave() { const S = mound(0, -.015, .085, .062); mouth(S, 0, .055, .034, .03); for (let i = 0; i < 4; i++) { const x = r.range(-.09, .09); solidSpire(add(x, .075), ngon(x, .075, r.range(.005, .01), 5), 0, r.range(.008, .02), 'rock'); } },
+    lair() { const S = mound(0, -.01, .09, .075); mouth(S, 0, .062, .046, .036); for (const x of [-.05, -.035, .035, .05]) solidSpire(add(x, .082), ngon(x, .082, .005, 5), 0, .026, 'white'); block(fx * .075, .07, .016, .008, .004, 'white', .5); },
+    mine() { const S = mound(-fx * .02, -.02, .08, .06), x = -fx * .02; mouth(S, x, .046, .028, .026); solidSign(S, x - .019, x - .014, .0565, 0, .032, 'wood'); solidSign(S, x + .014, x + .019, .0565, 0, .032, 'wood'); solidSign(S, x - .022, x + .022, .057, .028, .034, 'wood'); house(fx * .072, .03, .044, .03, .018); const c = add(x, .078); solidRise(c, slab(x, .078, .014, .01), .002, slab(x, .078, .02, .014), .013, 'wood', 'dark'); },
+    camp() { tent(-.055, -.02, .05, .036, .03); tent(.05, -.03, .055, .04, .034); tent(fx * .06, .045, .042, .032, .026); const S = add(-fx * .005, .025); solidBlock(S, ngon(-fx * .005, .025, .009, 7), 0, .003, 'rock'); solidSpire(S, ngon(-fx * .005, .025, .006, 5), .003, .018, 'glow'); banner(-fx * .035, .055, .05); for (let i = 0; i < 9; i++) stake(-.09 + i * .0225, -.07 - Math.sin(i / 8 * 3.14) * .012, r.range(.02, .028)); },
+    stones() { const n = 9; for (let i = 0; i < n; i++) { const a = i / n * 6.283, x = Math.cos(a) * .072, y = Math.sin(a) * .055; block(x, y, .016, .01, r.range(.026, .045), 'stone', a + 1.57); } const S = add(0, 0); for (const x of [-.015, .015]) solidBlock(S, slab(x, 0, .01, .012), 0, .042, 'stone'); solidBlock(S, slab(0, 0, .05, .014), .042, .051, 'stone'); block(0, .022, .03, .014, .008); },
+    wreck() { const S = add(0, 0), p = [[-.085, 0], [-.05, -.028], [.05, -.03], [.075, -.014], [.075, .014], [.05, .03], [-.05, .028]].map(v => [v[0] * fx, v[1]]); solidRise(S, shrink(p, .72), 0, p, .03, 'wood', 'dark'); solidBlock(S, slab(fx * .056, 0, .032, .044), .03, .046, 'wood'); solidBlock(S, slab(-fx * .01, 0, .005, .005), .03, .105, 'wood'); solidFace(S, [[-fx * .01, .003, .1], [-fx * .01, .003, .055], [-fx * .05, .003, .058]], 'cloth', [0, 1, 0]); for (let i = 0; i < 4; i++) block(r.range(-.08, .08), .055 + r.range(0, .02), .02, .004, .003, 'wood', r() * 3); },
+    battlefield() { for (let i = 0; i < 5; i++) block(-.07 + i * .02, -.03, .02, .008, r.range(.008, .024)); for (let i = 0; i < 12; i++) stake(r.range(-.09, .09), r.range(-.01, .075), r.range(.012, .024)); banner(-fx * .04, .01, .05); banner(fx * .055, .04, .042); block(fx * .02, .045, .026, .014, .01, 'wood', .4); },
+    portal() { const S = add(0, 0); solidBlock(S, ngon(0, 0, .062, 10), 0, .007, 'stone'); solidBlock(S, ngon(0, 0, .048, 10), .007, .014, 'stone'); solidArch(S, 0, .044, 0, .014, .078, 'rift'); for (const x of [-.028, .028]) { solidBlock(S, slab(x, 0, .012, .014), .014, .08, 'stone'); } solidBlock(S, slab(0, 0, .074, .016), .08, .092, 'stone'); for (const x of [-.07, .07]) solidSpire(add(x, .035), ngon(x, .035, .008, 5), 0, .034, 'rift'); },
+    custom() { const S = add(0, 0); solidBlock(S, slab(0, 0, .06, .06), 0, .007, 'stone'); solidBlock(S, slab(0, 0, .042, .042), .007, .014, 'stone'); solidRise(S, slab(0, 0, .022, .022), .014, slab(0, 0, .013, .013), .09, 'stone', null); solidSpire(S, slab(0, 0, .013, .013), .09, .104, 'glow'); },
+    road() { const S = add(fx * .02, .01), x = fx * .02; for (const w of [-.016, .016]) solidBlock(S, slab(x + w, .02, .009, .003), 0, .009, 'wood'); solidBlock(S, slab(x, .01, .05, .024), .005, .014, 'wood'); solidRoof(S, slab(x, .01, .044, .024), .014, .032, 'cloth', 'cloth'); tent(-fx * .055, -.02, .04, .03, .024); for (let i = 0; i < 4; i++) block(-fx * .03 + i * .011, .05, .009, .008, .008, 'wood', r() * 2); }
+  };
+  (K[q.kind] || (isRoad(q.kind) ? K.road : K.custom))();
+  if (siteCache.size > 500) siteCache.clear(); siteCache.set(key, out); return out;
+}
+
+// ----- the flat map -----
+function drawSolidsFlat(g, list, cx, cy, s, poi) {
+  const vis = list.filter(S => { const x = cx + S.x * s, y = cy + S.y * s, m = (S.r || .1) * s, up = (S.h * SOLID_LEAN) * s; return x > -m && x < TILE + m && y > -m && y - up < TILE + m; });
+  drawSolids(g, vis, (x, y, z) => [cx + x * s, cy + (y - z * SOLID_LEAN) * s], [0, .53, .85], s, poi);
+}
+function drawSitesFlat(g, world, s, ox, oy, span) {
+  if (s <= SOLID_SITE) return; const m = .3, theme = world.doc.params.theme;
+  const here = world.doc.pois.filter(q => hasSite(q) && q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m).sort((a, b) => a.y - b.y);
+  for (const q of here) drawSolidsFlat(g, siteSolids(q, theme).slice(), (q.x - ox) * s, (q.y - oy) * s, s, q);
+}
+// ----- the tilted map: the same models, standing up off the hills -----
+const tiltedAt = v => { const s = v.s, rad = v.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = v.tiltFocal(); return (x, y, up) => { const [a, b] = v.spin((x - v.x) * s, (y - v.y) * s), d = Math.max(F * .14, F - b * st - up * ct), c = b * ct - up * st; return [v.w / 2 + a * F / d, v.h / 2 + c * F / d]; }; };
+// the towns and places in sight, far to near, each with a way to get its models
+function tiltedPlaces(v) {
+  const s = v.s, ts = S0 * 2 ** clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), W = v.world, T = W.T, es = v.elevScale(), theme = W.doc.params.theme, put = tiltedAt(v), all = []; if (ts <= SOLID_SITE) return all;
+  const seen = (q, m) => { if (q.secret && v.viewer || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
+  if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2)) all.push([q, () => citySolids(getCity(W, q), q, theme)]);
+  for (const q of W.doc.pois) if (hasSite(q) && seen(q, .3 * s)) all.push([q, () => siteSolids(q, theme)]);
+  return all.sort((a, b) => a[0].y - b[0].y);
+}
+// without a graphics card: the slower way, on the page
+function drawSolidsTilted(v) {
+  const s = v.s, T = v.world.T, rad = v.tilt * Math.PI / 180, es = v.elevScale(), put = tiltedAt(v); v.g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  for (const [q, f] of tiltedPlaces(v)) {
+    const lift = new Map(), show = f().filter(S => { const e = elevAt(T, q.x + S.x, q.y + S.y) * es, p = put(q.x + S.x, q.y + S.y, e), m = ((S.r || .1) * 1.6 + S.h) * s; lift.set(S, e); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m; });
+    drawSolids(v.g, show, (x, y, z, S) => put(q.x + x, q.y + y, lift.get(S) + z * s), [0, Math.sin(rad), Math.cos(rad)], s, q);
+  }
+}
+
+// ----- the same models on the graphics card, sharing the depth of the terrain so hills hide what is behind them -----
+function cutPoly(p) {                            // corners in threes; copes with dented outlines
+  const flat = Math.abs(p[0][2] - p[2][2]) < 1e-9 && Math.abs(p[1][2] - p[2][2]) < 1e-9;
+  if (p.length < 5 || !flat) return p.slice(2).map((_, i) => [p[0], p[i + 1], p[i + 2]]);
+  const id = polyArea(p) < 0 ? p.slice().reverse() : p.slice(), out = [], side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (let guard = 0; id.length > 3 && guard < 400; guard++) {
+    let cut = -1; for (let i = 0; i < id.length && cut < 0; i++) { const a = id[(i + id.length - 1) % id.length], b = id[i], c = id[(i + 1) % id.length]; if (side(a, b, c) <= 0) continue; if (!id.some(q => q !== a && q !== b && q !== c && side(a, b, q) >= 0 && side(b, c, q) >= 0 && side(c, a, q) >= 0)) cut = i; }
+    if (cut < 0) cut = 0; out.push([id[(cut + id.length - 1) % id.length], id[cut], id[(cut + 1) % id.length]]); id.splice(cut, 1);
+  }
+  out.push(id); return out;
+}
+function solidProgram(t3) {
+  if (t3.sol !== undefined) return t3.sol; const gl = t3.gl; t3.sol = null;
+  const vs = `attribute vec4 a_pos; attribute vec4 a_col; uniform vec4 u_view; uniform vec4 u_tilt; uniform vec3 u_off; uniform vec2 u_turn; varying vec4 v_col;
+    void main() { float F = u_view.z; vec2 w = a_pos.xy * u_off.z + u_off.xy, p = vec2(w.x * u_turn.x - w.y * u_turn.y, w.x * u_turn.y + w.y * u_turn.x); float z = a_pos.w * u_view.w + a_pos.z * u_off.z;
+      float depth = max(F * 0.14, F - p.y * u_tilt.x - z * u_tilt.y), yc = p.y * u_tilt.y - z * u_tilt.x, n = F * 0.12, f = F * 8.0, zd = depth - u_tilt.z;
+      float zn = ((f + n) / (f - n)) + (-2.0 * f * n) / (f - n) / zd; gl_Position = vec4(p.x * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), zn * depth, depth); v_col = a_col; }`;
+  const fs = 'precision mediump float; varying vec4 v_col; void main() { gl_FragColor = v_col; }';
+  const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null; };
+  const a = make(gl.VERTEX_SHADER, vs), b = make(gl.FRAGMENT_SHADER, fs); if (!a || !b) return null;
+  const p = gl.createProgram(); gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
+  return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), kept: new Map() };
+}
+// one town's or place's models as corner lists: shadows, faces, ink lines, then windows
+function solidBuffers(t3, list, q, T) {
+  const gl = t3.gl, P = t3.sol, key = q.id; let B = P.kept.get(key);
+  if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); return B; }
+  if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
+  if (P.kept.size > 40) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
+  const shade = [], face = [], line = [], win = [], rgb = c => rgbOf(c).map(v => v / 255), ink = [...rgb(INK.ink), 1], dim = [...(INK.dark ? [0, 0, 0] : rgb(INK.ink)), INK.ground ? .16 : .1], cols = new Map(), rgbc = c => { let v = cols.get(c); if (!v) cols.set(c, v = [...rgb(c), 1]); return v; };
+  for (const S of list) {
+    const e = elevAt(T, q.x + S.x, q.y + S.y), put = (A, p, c) => A.push(p[0], p[1], p[2], e, c[0], c[1], c[2], c[3]);
+    if (S.base) { const h = Math.min(S.h, .09) * .5; for (const t of cutPoly(S.base.map(v => [v[0] + h, v[1] - h * .25, 0]))) for (const v of t) put(shade, v, dim); }
+    for (const f of S.faces) {
+      const c = rgbc(solidColor(f.c, f.k, q)); for (const t of cutPoly(f.p)) for (const v of t) put(face, v, c);
+      for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], ink); put(line, f.p[(i + 1) % f.p.length], ink); }
+      if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l, o = .00012, dark = rgbc(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbc(solidColor('wood', .5));
+        for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark); } }
+    }
+  }
+  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, parts: [shade, face, line, win].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(A), gl.STATIC_DRAW); return { b, n: A.length / 8 }; }) };
+  P.kept.set(key, B); return B;
+}
+function drawSolidsGL(t3, v) {
+  const P = solidProgram(t3); if (!P) return; const gl = t3.gl, show = tiltedPlaces(v); if (!show.length) return;
+  const rad = v.tilt * Math.PI / 180; gl.useProgram(P.p); gl.uniform4f(P.view, v.w, v.h, v.tiltFocal(), v.elevScale()); gl.uniform2f(P.turn, Math.cos(v.turn), Math.sin(v.turn));
+  gl.enableVertexAttribArray(P.pos); gl.enableVertexAttribArray(P.col); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  const sets = show.map(([q, f]) => [q, solidBuffers(t3, f(), q, v.world.T)]);
+  // each layer sits a hair nearer than the last: ground, shadows, faces, then the ink on their edges
+  [3, 5, 6.5, 6].forEach((lift, i) => {
+    if (i === 3 && v.s < 500) return; gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0); if (i === 0) { gl.enable(gl.BLEND); gl.depthMask(false); }
+    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(P.col, 4, gl.FLOAT, false, 32, 16); gl.drawArrays(i === 2 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
+    if (i === 0) { gl.disable(gl.BLEND); gl.depthMask(true); }
+  });
+}

@@ -154,7 +154,7 @@ function placeFacts(world, poi) {
     `${who.name} went in last month and is now oddly cheerful about it.`,
     `Whoever rules there has started sending polite letters to ${near ? near.name : 'travellers'}.`
   ];
-  return { desc: r.pick(L(PLACE_DESC[poi.kind] || PLACE_DESC.custom)), hooks: poi.kind === 'custom' ? [] : [r.pick(rumours)], near };
+  return { desc: r.pick(L(PLACE_DESC[poi.kind] || PLACE_DESC.custom)), hooks: poi.kind === 'custom' || poi.kind === 'lighthouse' ? [] : [r.pick(rumours)], near };
 }
 function nearestTown(doc, x, y, skip) {
   let b = null, bd = 1e9;
