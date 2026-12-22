@@ -31,8 +31,8 @@ function inPoly(p, x, y) {
 }
 
 function getCity(world, poi) {
-  const key = poi.id; let c = world.cities.get(key);
-  if (!c || c.stamp !== cityStamp(poi)) { c = genCity(world, poi); c.stamp = cityStamp(poi); world.cities.set(key, c); }
+  const key = poi.id; let c = world.cities.get(key); const stamp = cityStamp(poi) + harborStamp(world, poi);
+  if (!c || c.stamp !== stamp) { c = genCity(world, poi); c.stamp = stamp; world.cities.set(key, c); }
   return c;
 }
 const cityStamp = p => [p.x, p.y, p.kind, p.seed, p.ruined ? 1 : 0, (p.extraShops || []).length, (p.extraShops || []).filter(s => s.guild).map(s => s.id + s.name + s.type), p.guildMark, p.shopCount, JSON.stringify(p.shopEdits || 0), p.streets, JSON.stringify(p.markNames || 0), JSON.stringify(p.homes || 0), p.folk].join();
@@ -211,7 +211,7 @@ function genCity(world, poi) {
   C.homes = (poi.homes || []).map(h => { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], h.spot[0], h.spot[1]); if (d < bd) { bd = d; b = q; } } const v = { ...h, at: b ? b.m : h.spot }; if (b) b.home = v; return v; });
   // shops the storyteller put in a particular building, last so that nobody else has to move
   for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], s.spot[0], s.spot[1]); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
-  C.shops = all;
+  C.shops = all; addHarbor(world, poi, C);
   for (const b of C.buildings) { b.t = r(); if (!b.shop && b.t < .035 && !village) b.deco = 1; }
   return C;
 }

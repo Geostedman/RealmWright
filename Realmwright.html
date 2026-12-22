@@ -226,6 +226,7 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 .jobs h4 { margin: 14px 0 6px; } .jobs .job { border-left: 3px solid var(--ink); padding: 2px 0 2px 12px; margin: 10px 0 14px; } .jobs .job p { margin: 4px 0; }
 .h3row { flex-wrap: wrap; justify-content: flex-start; gap: 6px 8px; } .h3row h3 { flex: 1 1 100%; }
 .guilds > .btn + .btn { margin-top: 8px; }
+.boats th { text-align: left; font-weight: 600; padding: 4px 6px 4px 0; } .boats td, .boats th { vertical-align: top; } .boats td .note { display: block; margin: 0; } details .job { border-left: 3px solid var(--ink); padding: 2px 0 2px 12px; margin: 10px 0 14px; }
 </style>
 </head>
 <body>
@@ -1336,7 +1337,7 @@ function refreshWorld(world) {
   world.byId = new Map(doc.pois.map(p => [p.id, p]));
   world.towns = doc.pois.filter(p => isTown(p.kind));
   world.cities = world.cities || new Map();
-  world.roads = doc.roads.map(rd => roadLine(world, rd));
+  world.roads = doc.roads.map(rd => roadLine(world, rd)); world.lanes = seaLanes(world);
   layTerritory(world);
 }
 function nationAt(world, x, y) {
@@ -1667,8 +1668,8 @@ function inPoly(p, x, y) {
 }
 
 function getCity(world, poi) {
-  const key = poi.id; let c = world.cities.get(key);
-  if (!c || c.stamp !== cityStamp(poi)) { c = genCity(world, poi); c.stamp = cityStamp(poi); world.cities.set(key, c); }
+  const key = poi.id; let c = world.cities.get(key); const stamp = cityStamp(poi) + harborStamp(world, poi);
+  if (!c || c.stamp !== stamp) { c = genCity(world, poi); c.stamp = stamp; world.cities.set(key, c); }
   return c;
 }
 const cityStamp = p => [p.x, p.y, p.kind, p.seed, p.ruined ? 1 : 0, (p.extraShops || []).length, (p.extraShops || []).filter(s => s.guild).map(s => s.id + s.name + s.type), p.guildMark, p.shopCount, JSON.stringify(p.shopEdits || 0), p.streets, JSON.stringify(p.markNames || 0), JSON.stringify(p.homes || 0), p.folk].join();
@@ -1847,7 +1848,7 @@ function genCity(world, poi) {
   C.homes = (poi.homes || []).map(h => { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], h.spot[0], h.spot[1]); if (d < bd) { bd = d; b = q; } } const v = { ...h, at: b ? b.m : h.spot }; if (b) b.home = v; return v; });
   // shops the storyteller put in a particular building, last so that nobody else has to move
   for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = dist(q.m[0], q.m[1], s.spot[0], s.spot[1]); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
-  C.shops = all;
+  C.shops = all; addHarbor(world, poi, C);
   for (const b of C.buildings) { b.t = r(); if (!b.shop && b.t < .035 && !village) b.deco = 1; }
   return C;
 }
@@ -1937,6 +1938,65 @@ function segHits(poly, a, b) {
   if (inPoly(poly, a[0], a[1]) || inPoly(poly, b[0], b[1])) return true;
   for (let k = 1; k < 12; k++) if (inPoly(poly, lerp(a[0], b[0], k / 12), lerp(a[1], b[1], k / 12))) return true;
   return false;
+}
+
+// ---------- harbor offices: book passage, charter a boat or buy one ----------
+// Every town at the end of a marked sea route has one, down by the water, and so do other towns on the sea.
+// Nothing is saved: the office is worked out from the town and the routes, like the ordinary shops.
+// Sizes of boat, small to large: [price, charter for a day, what it carries]
+const BOATS = [[50, 1, '4 people, close to shore'], [250, 3, '8 people'], [900, 8, '12 people and a cart'], [3000, 15, '20 people with horses'], [10000, 40, '40 people and cargo'], [25000, 90, '80 people, armed'], [40000, 150, '100 people, in style']];
+const BOAT_NAMES = {
+  dark: 'Leaky rowboat|Eel boat|Black skiff|Coffin barge|Merchant cog|Plague ship, scrubbed|The late duke\'s galleon', high: 'Rowing boat|Fishing boat|Sailing boat|Keelboat|Merchant ship|War galley|Elven swanship',
+  steam: 'Rowing boat|Steam dinghy|Paddle launch|River steamer|Cargo steamer|Ironclad|Luxury liner', magi: 'Oarless skiff|Rune trawler|Crystal sloop|Levitating barge|Storm-sail trader|Spellgun frigate|Skyship, seaworthy',
+  pirate: 'Jolly boat|Fishing smack|Sloop|Schooner|Merchantman|Brigantine, armed|Galleon, no questions', norse: 'Oak rowboat|Faering|Small karve|Knarr|Trading knarr|Longship|Dragonship',
+  desert: 'Reed boat|Pearl diver\'s boat|Small dhow|River barge|Trading dhow|War dhow|Vizier\'s pleasure barge', shadow: 'Hollow rowboat|Net boat, no nets|Grey skiff|Funeral barge|Silent trader|Ghost galley|The ship that came back',
+  fey: 'Walnut boat|Lily-pad punt|Leaf-sail skiff|Swan-drawn barge|Petal trader|Thorn galley|Moonlight barque'
+};
+// what else an office sells, from the smallest harbor up: [service, price, smallest size of town that has it]
+const HARBOR_WARES = [['Sea rations, one week', 4, 0], ['Fishing nets and tackle', 3, 0], ['Hire a sailor, per day', 1, 1], ['Berth for your own boat, per week', 3, 1], ['Hire a captain, per day', 5, 2], ['Sea chart of the coast', 25, 2], ['Hull repairs, per day', 20, 2], ['Full crew, per day', 18, 3], ['Navigator for the open sea, per day', 8, 3], ['Armed escort ship, per day', 95, 4], ['Insurance against sea monsters', 60, 4]];
+// 0 village, 1 town, 2 smaller city, 3 big city, 4 capital
+const harborSize = (world, p) => p.kind === 'capital' ? 4 : p.kind === 'city' ? townFacts(world, p).pop >= BIG_CITY ? 3 : 2 : p.kind === 'town' ? 1 : 0;
+const HARBOR_BOATS = [2, 3, 4, 6, 7], HARBOR_LABEL = ['Boat hire', 'Boat hire', 'Harbor office', 'Harbor office', 'Grand harbor office'];
+
+// which towns the marked sea routes join: town id -> [{ to, mi, way }], where way points out to sea
+function seaLanes(world) {
+  const out = new Map(), at = p => { let b = null, bd = 4; for (const q of world.towns) { const d = dist(q.x, q.y, p[0], p[1]); if (d < bd) { bd = d; b = q; } } return b; };
+  world.doc.roads.forEach((rd, i) => {
+    if (rd.k !== 'sea') return; const P = rd.pts, a = at(P[0]), b = at(P[P.length - 1]); if (!a || !b || a === b) return; const mi = world.roads[i].len, mid = P[P.length >> 1];
+    for (const [p, q, l] of [[a, b, P], [b, a, P.slice().reverse()]]) { const way = l.find(v => dist(v[0], v[1], p.x, p.y) > 3) || mid, L = out.get(p.id) || [], had = L.find(o => o.to === q.id); if (had) { if (mi < had.mi) had.mi = mi; } else L.push({ to: q.id, mi, way: [way[0] - p.x, way[1] - p.y] }); out.set(p.id, L); }
+  });
+  return out;
+}
+const lanesOf = (world, p) => (world.lanes && world.lanes.get(p.id)) || [];
+function onSea(world, p) { const R = TOWN_KINDS[p.kind].r + CELL; for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8; if (world.T.water[cellAt(p.x + Math.cos(a) * R, p.y + Math.sin(a) * R)] === 1) return true; } return false; }
+const hasHarbor = (world, p) => !p.ruined && (lanesOf(world, p).length > 0 || p.port && p.kind !== 'village' && onSea(world, p));
+const harborStamp = (world, p) => '|' + (hasHarbor(world, p) ? 'harbor' + lanesOf(world, p).map(l => l.to + ':' + Math.round(l.way[0]) + ',' + Math.round(l.way[1])) : '');
+
+function addHarbor(world, poi, C) {
+  const lanes = lanesOf(world, poi); if (!hasHarbor(world, poi) || !lanes.length && !C.piers.length) return; const theme = world.doc.params.theme, r = makeRng(poi.seed + hashStr('harbor')), who = person(theme, r, poi), size = harborSize(world, poi);
+  const s = { id: 'x-harbor', harbor: size + 1, type: HARBOR_LABEL[size], purpose: lanes.length ? 'Passage across the water, and boats to charter or buy' : 'Boats to charter or buy', name: fillName(r.pick(L(size > 1 ? '{S} Harbor Office|The {A} Anchor|{S} & {N} Shipping|The {A} Tide Company' : '{S}\'s Boats|The {A} Oar|{F}\'s Landing|Rope & {N}')), theme, r, who), owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), wares: HARBOR_WARES.filter(w => w[2] <= size).map(w => [w[0], w[1]]), ...((poi.shopEdits || {})['x-harbor'] || {}) };
+  if (s.gone) return;
+  // in the building closest to a pier, preferring the piers that face the route
+  const w = lanes.length ? lanes[0].way : [0, 0], l = Math.hypot(w[0], w[1]) || 1, u = [w[0] / l, w[1] / l], spots = C.piers.length ? C.piers.map(q => [q.x, q.y, (1 - (q.x * u[0] + q.y * u[1]) / (Math.hypot(q.x, q.y) || 1)) * C.R * .12]) : [[u[0] * C.R, u[1] * C.R, 0]];
+  let b = null, bd = 1e9, spot = spots[0]; for (const q of C.buildings) if (!q.shop && !q.home) for (const v of spots) { const d = dist(q.m[0], q.m[1], v[0], v[1]) + v[2]; if (d < bd) { bd = d; b = q; spot = v; } }
+  if (b) b.shop = s; s.at = b ? b.m : [spot[0], spot[1]]; C.shops.unshift(s);
+}
+
+// ----- in the town's details -----
+function harborHtml(s, poi) {
+  if (!s.harbor) return ''; const size = s.harbor - 1, theme = world.doc.params.theme, coin = THEMES[theme].coin, names = L(BOAT_NAMES[theme] || BOAT_NAMES.high), num = n => n.toLocaleString('en');
+  const ways = lanesOf(world, poi).map(l => ({ ...l, q: world.byId.get(l.to) })).filter(l => l.q);
+  return `${ways.map(l => { const d = l.mi / PACE.sea, fare = Math.max(1, Math.round(d * 2)); return `<div class="job"><b>Crossing to ${esc(l.q.name)}</b><p class="note">${milesText(l.mi)}, ${timeText(d)} by ship.</p><p>${l.q.ruined ? 'No regular boats, as the town is in ruins. Charter one instead.' : `${num(fare)} ${coin} a head on deck${size > 1 ? `, ${num(fare * 4)} for a cabin` : ''}${size > 0 ? `, ${num(fare * 2)} for a horse` : ''}. ${['A boat goes when enough people turn up.', 'Boats leave every few days.', 'A boat leaves most days.', 'Boats leave every day.', 'Boats leave morning and evening.'][size]}`}</p><div class="acts"><button class="btn small" data-harbor="${l.to}">Show the other side</button></div></div>`; }).join('')}
+  <table class="boats"><tr><th>Boat</th><th>Charter, a day</th><th>Buy</th></tr>${BOATS.slice(0, HARBOR_BOATS[size]).map((b, i) => `<tr><td>${esc(names[i])}<span class="note">${esc(b[2])}</span></td><td>${num(b[1])} ${coin}</td><td>${num(b[0])} ${coin}</td></tr>`).join('')}</table>`;
+}
+// at the top of a town: where its boats go
+function seaHtml(poi) {
+  if (!hasHarbor(world, poi) || !getCity(world, poi).shops.some(s => s.harbor)) return ''; const to = lanesOf(world, poi).map(l => world.byId.get(l.to)).filter(Boolean);
+  return `<div class="acts"><button class="btn" data-harbor="${poi.id}">${svg('anchor', 18)}${to.length ? `Boats to ${esc(to.slice(0, 2).map(q => q.name).join(' and '))}${to.length > 2 ? ' and more' : ''}` : 'Boats for hire'}</button></div>`;
+}
+function harborClick(b) {
+  if (!b.dataset.harbor) return false; const p = world.byId.get(b.dataset.harbor), s = p && getCity(world, p).shops.find(q => q.harbor);
+  if (s) { openTown(p, s.id, true); map.flyTo(p.x + s.at[0], p.y + s.at[1], 1100); } else if (p) { openPoi(p); visit(p); } return true;
 }
 
 // ---------- dungeons: layouts and what lives in them ----------
@@ -2677,7 +2737,7 @@ const hintOf = s => /cellar|beneath|basement|underground/i.test(s || '') ? 'low'
 function siteOf(world, poi, ref) {
   const C = getCity(world, poi), theme = world.doc.params.theme; let key = ref, a = null, name = '', at = [0, 0];
   if (ref[0] === 's') { const s = C.shops.find(q => q.id === ref); if (s) { name = s.name; at = s.at; a = { plan: planOf(s.type, 'general'), label: s.type, who: { name: s.owner, folk: s.folk, does: s.trait, job: 'runs the place' }, secret: s.secret, hint: s.hint }; } }
-  if (ref[0] === 'x') { const s = C.shops.find(q => q.id === ref); if (s) { name = s.name; at = s.at; a = { plan: s.guild ? 'guild' : planOf(s.type, 'general'), label: s.type, who: { name: s.owner, folk: s.folk, does: s.trait, job: 'runs the place' }, secret: s.secret, hint: s.hint }; } }
+  if (ref[0] === 'x') { const s = C.shops.find(q => q.id === ref); if (s) { name = s.name; at = s.at; a = { plan: s.harbor ? 'ship' : s.guild ? 'guild' : planOf(s.type, 'general'), label: s.type, who: { name: s.owner, folk: s.folk, does: s.trait, job: 'runs the place' }, secret: s.secret, hint: s.hint }; } }
   if (ref[0] === 'm') { const k = C.marks.find(q => q.id === ref); if (k) { const w = k.keeper.split(', '); name = k.name; at = k.m; a = { plan: INSIDE[k.kind] ? k.kind : 'civic', label: k.label, who: { name: w[0], folk: w[1], job: `is the ${k.role.toLowerCase()} here` } }; } }
   if (ref[0] === 'h') { const h = C.homes.find(q => q.id === ref); if (h) { name = homeTitle(h); at = h.at; key = houseRef({ m: at }); /* the same house as before anyone was named in it */ a = { plan: planOf(h.name || '', 'house'), label: h.who ? 'Home' : 'Building', who: h.who && { name: h.who.name, folk: h.who.folk, does: h.who.trait, job: `is ${h.who.job}` }, secret: h.who && h.who.secret, hint: h.who && h.who.hint }; } }
   if (ref[0] === 'b') { const r = makeRng(poi.seed + hashStr(ref)), w = person(theme, r, poi), job = r.pick(JOBS); at = ref.slice(2).split(',').map(Number); name = `${w.sur} house`; a = { plan: 'house', label: 'Ordinary house', who: { name: w.name, folk: w.folk, does: r.pick(COMMON_TRAITS), work: job, job: `is ${job}` } }; }
@@ -3039,7 +3099,7 @@ const ICONS = {
   lighthouse: 'M8 21l1-12h6l1 12z M9 9V5h6v4 M9 5l3-3 3 3 M2 4l4 2 M22 4l-4 2 M8.500 15h7',
   tower: 'M7 21l1-11H6V4h2.500v2h2V4h3v2h2V4H18v6h-2l1 11z M11 15h2v3h-2z', temple: 'M2 9l10-6 10 6z M4 20h16 M6 9v11 M10 9v11 M14 9v11 M18 9v11', mine: 'M4 20L15 9 M6 6c5-3 11 0 13 7 M13 7l4 4', lair: 'M4 4c1 7 2 12 5 16 M10 3c0 7 1 12 3 17 M17 4c-1 6-1 11 0 16', camp: 'M2 20L12 4l10 16z M12 4v0 M9 20l3-6 3 6 M12 4l-2-2 M12 4l2-2',
   stones: 'M3 21V9l4-1v13z M10 21V5h4v16z M17 21v-11l4-1v12z M8 5h8', wreck: 'M2 14l19-4-3 8-12 3z M10 12L7 3 M8 5l8 3-5 3', battlefield: 'M4 3l14 15 M20 3L6 18 M3 15l6 6 M21 15l-6 6', portal: 'M12 2a7 10 0 1 0 0 20 7 10 0 1 0 0-20z M12 6a4 6 0 1 0 1 12 M12 9a2 3 0 1 0 1 5',
-  custom: 'M12 2l3 7 7 .6-5.300 4.700L18.300 22 12 18l-6.300 4 1.600-7.700L2 9.600 9 9z', shop: 'M3 9l2-6h14l2 6z M5 9v12h14V9 M9 21v-7h6v7 M3 9c0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0',
+  custom: 'M12 2l3 7 7 .6-5.300 4.700L18.300 22 12 18l-6.300 4 1.600-7.700L2 9.600 9 9z', anchor: 'M12 8v14 M12 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M8 12h8 M4 14c0 5 4 8 8 8s8-3 8-8', shop: 'M3 9l2-6h14l2 6z M5 9v12h14V9 M9 21v-7h6v7 M3 9c0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0 0 3 4.500 3 4.500 0',
   war: 'M4 3l14 15 M20 3L6 18 M3 15l6 6 M21 15l-6 6', outline: 'M5 8l6-5 8 4 1 8-7 6-8-4z', search: 'M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14z M15 15l6 6', plus: 'M12 4v16 M4 12h16', minus: 'M4 12h16', save: 'M12 3v12 M7 10l5 5 5-5 M4 20h16', open: 'M3 20V5h6l2 3h10v12z M3 11h18', share: 'M12 15V3 M7 8l5-5 5 5 M5 12v9h14v-9', close: 'M5 5l14 14 M19 5L5 19', dice: 'M4 4h16v16H4z M8 8h.01 M16 8h.01 M12 12h.01 M8 16h.01 M16 16h.01', edit: 'M4 20l1-5L16 4l4 4L9 19z M13 7l4 4', trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 11v6 M14 11v6', move: 'M12 2v20 M2 12h20 M9 5l3-3 3 3 M9 19l3 3 3-3 M5 9l-3 3 3 3 M19 9l3 3-3 3', eye: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z', hide: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0z M4 20L20 4', undo: 'M8 5L3 10l5 5 M3 10h11a6 6 0 0 1 0 12h-3', globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M2 12h20 M12 2c-6 6-6 14 0 20 M12 2c6 6 6 14 0 20', layers: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5', image: 'M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M15.500 8h.01', sliders: 'M4 7h9 M17 7h3 M15 5v4 M4 17h3 M11 17h9 M9 15v4', print: 'M6 9V3h12v6 M4 9h16v8h-3 M7 17H4V9 M7 14h10v7H7z', down: 'M6 9l6 6 6-6'
 };
 ICONS.palette = 'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500-.8-1.500.2-3 2-3H18a3 3 0 0 0 3-3C21 7 17 3 12 3z M7.500 12h.01 M9.500 8h.01 M14.500 8h.01';
@@ -4818,7 +4878,7 @@ function boardOf(p, gid) {
   for (let k = 0; k < 3 && near.length; k++) { let i = near.findIndex(o => !kinds.has(o.q.kind)); if (i < 0) i = 0; const { q, d } = near.splice(i, 1)[0]; kinds.add(q.kind); add(isRoad(q.kind) ? r.pick(JOB_ROAD) : lines[k % lines.length], q.id, null, { p: q.name }, d); }
   const other = world.towns.filter(q => q !== p && !q.secret && !q.ruined && hallOf(q, gid)).map(q => ({ q, d: dist(q.x, q.y, p.x, p.y) })).sort((a, b) => a.d - b.d).slice(0, 4);
   if (other.length) { const o = r.pick(other); add(r.pick(set.trip), o.q.id, null, { t: o.q.name }, o.d); }
-  const C = getCity(world, p), spots = [...C.marks.filter(k => k.kind !== 'guild'), ...C.shops.filter(s => !s.guild)]; if (spots.length) { const b = r.pick(spots); add(r.pick(set.town), p.id, b.id, { b: b.name }, 0); }
+  const C = getCity(world, p), spots = [...C.marks.filter(k => k.kind !== 'guild'), ...C.shops.filter(s => !s.guild && !s.harbor)]; if (spots.length) { const b = r.pick(spots); add(r.pick(set.town), p.id, b.id, { b: b.name }, 0); }
   const had = new Set(mine.map(j => j.id)), busyAt = new Set(mine.filter(j => j.state === 'taken').map(j => j.at + (j.ref || ''))); return [...open, ...out.filter(j => !had.has(j.id) && !busyAt.has(j.at + (j.ref || '')))];
 }
 function jobWhere(j, from) {
@@ -6041,7 +6101,7 @@ class MapView {
       boxes.push(b); hits.push({ b, poi: q, home: h }); jobs.push(() => { this.text(g, t, a[0], b[1] + 8, { size: 13, weight: 600, style: 'italic' }); if (hot) underline(b); }); } }
     // shops
     if (s > 420) for (const q of W.towns) { const T = TOWN_KINDS[q.kind], p = this.toScreen(q.x, q.y); if (!onScreen(p, T.r * s * 1.5) || !this.show.towns || q.ruined) continue; for (const sh of getCity(W, q).shops) { const a = this.toScreen(q.x + sh.at[0], q.y + sh.at[1]); if (!onScreen(a, 60)) continue; const hot = this.hover === sh.id || this.selShop === q.id + sh.id, fs = 13, w = this.measure(g, sh.name, fs, 600), ib = [a[0] - 11, a[1] - 11, a[0] + 11, a[1] + 11]; if (!hot && !free(ib)) continue; const lb = [a[0] - w / 2 - 3, a[1] + 12, a[0] + w / 2 + 3, a[1] + 28], nm = hot || (s > 700 && free(lb)); boxes.push(ib); if (nm) boxes.push(lb); hits.push({ b: ib, poi: q, shop: sh }); if (nm) hits.push({ b: lb, poi: q, shop: sh });
-      jobs.push(() => { g.beginPath(); g.arc(a[0], a[1], 11, 0, 7); g.fillStyle = hot ? INK.paper : INK.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(); g.save(); g.translate(a[0] - 7, a[1] - 7); g.scale(14 / 24, 14 / 24); g.lineWidth = 2.6; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(icon2d('shop')); g.restore(); if (nm) this.text(g, sh.name, a[0], a[1] + 20, { size: fs, weight: 600 }); }); } }
+      jobs.push(() => { g.beginPath(); g.arc(a[0], a[1], 11, 0, 7); g.fillStyle = hot ? INK.paper : INK.ink; g.fill(); g.lineWidth = 2; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(); g.save(); g.translate(a[0] - 7, a[1] - 7); g.scale(14 / 24, 14 / 24); g.lineWidth = 2.6; g.strokeStyle = hot ? INK.ink : INK.paper; g.stroke(icon2d(sh.harbor ? 'anchor' : 'shop')); g.restore(); if (nm) this.text(g, sh.name, a[0], a[1] + 20, { size: fs, weight: 600 }); }); } }
     if (this.show.labels && s > .9 && s < 40) for (const F of W.fronts) for (const f of F) {
       const p = this.toScreen(f.x, f.y), t = 'No man\'s land', fs = clamp(9 + s * 2.2, 12, 24), w = this.measure(g, t, fs, 700); if (!onScreen(p, w)) continue; const bs = []; for (let k = -2; k <= 2; k++) { const x = p[0] + Math.cos(this.lean(f.ang)) * k * w / 5, y = p[1] + Math.sin(this.lean(f.ang)) * k * w / 5; bs.push([x - w / 10, y - fs * .6, x + w / 10, y + fs * .6]); }
       if (!bs.every(free)) continue; boxes.push(...bs); g.save(); g.translate(p[0], p[1]); g.rotate(this.lean(f.ang)); this.text(g, t, 0, 0, { size: fs, weight: 700, style: 'italic', hw: 5 }); g.restore(); break;
@@ -7248,11 +7308,11 @@ function openTown(poi, shopId, still, markId) {
   const f = townFacts(world, poi), nat = nationAt(world, poi.x, poi.y), city = getCity(world, poi), shops = city.shops, marks = city.marks, homes = city.homes, coin = THEMES[world.doc.params.theme].coin; select(poi);
   const e = panel(`${headHtml(poi, `${esc(townKind(poi))}${nat ? ' in ' + esc(nat.name) : ''}`)}<div class="scroll">${tags(poi)}${frontHtml(poi)}<p>${esc(poi.desc || f.desc)}</p>
   <dl><div><dt>People</dt><dd>${poi.ruined ? 'Few, if any' : f.pop.toLocaleString('en')}</dd></div><div><dt>Ruled by</dt><dd>${esc(cap1(f.ruler))}</dd></div><div><dt>Speaks for the town</dt><dd>${esc(f.speaker)}, ${esc(f.speakerFolk)}</dd></div></dl>
-  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button>${PLAYER ? '' : `<button class="btn" data-do="convert">${svg('person', 18)}People and faction</button>`}</div>${jobsBox('here|' + poi.id)}${crossHtml(poi)}${notesHtml(poi)}
+  <div class="acts"><button class="btn solid" data-do="visit">${svg('search', 18)}Zoom to streets</button>${PLAYER ? '' : `<button class="btn" data-do="convert">${svg('person', 18)}People and faction</button>`}</div>${seaHtml(poi)}${jobsBox('here|' + poi.id)}${crossHtml(poi)}${notesHtml(poi)}
   ${PLAYER ? '' : `<h3>What is going on</h3><ul class="hooks">${f.hooks.map(h => `<li>${esc(h)}</li>`).join('')}</ul>`}
   ${marks.length ? `<h3>Big buildings</h3><div class="shops">${marks.map(k => `<details data-mark="${k.id}" ${k.id === markId ? 'open' : ''}><summary><b>${esc(k.name)}</b><span>${esc(k.label)}</span></summary><p>${esc(k.what)}.</p>${poi.ruined ? '' : `<p>${esc(k.role)}: <b>${esc(k.keeper.split(', ')[0])}</b>, ${esc(k.keeper.split(', ')[1])}.</p>`}${guildLinks(k.guild, poi)}<div class="acts">${enterBtn(k.id)}<button class="btn small" data-mgo="${k.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-mname="${k.id}">Rename</button>`}</div></details>`).join('')}</div>` : ''}
   ${homesHtml(homes, markId)}
-  ${poi.ruined ? '' : `<div class="h3row"><h3>Shops and services</h3>${PLAYER ? '' : `<button class="btn small" data-do="addshop">${svg('plus', 16)}Add shop</button><button class="btn small" data-do="addhall">${svg('plus', 16)}Guild hall</button>`}</div><div class="shops">${shops.map(s => `<details data-shop="${s.id}" ${s.id === shopId ? 'open' : ''}><summary><b>${esc(s.name)}</b><span>${esc(s.type)}</span></summary><p>${esc(s.purpose)}.</p><p>Run by <b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}${s.trait ? `, who ${esc(s.trait)}` : ''}.</p>${s.wares && s.wares.length ? `<table>${s.wares.map(w => `<tr><td>${esc(w[0])}</td><td>${w[1] ? `${w[1]} ${coin}` : 'free'}</td></tr>`).join('')}</table>` : ''}${PLAYER || !s.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(s.secret)}</p>`}${guildLinks(s.guild, poi)}<div class="acts">${enterBtn(s.id)}<button class="btn small" data-go="${s.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-edit="${s.id}">Edit</button>`}</div></details>`).join('')}</div>`}
+  ${poi.ruined ? '' : `<div class="h3row"><h3>Shops and services</h3>${PLAYER ? '' : `<button class="btn small" data-do="addshop">${svg('plus', 16)}Add shop</button><button class="btn small" data-do="addhall">${svg('plus', 16)}Guild hall</button>`}</div><div class="shops">${shops.map(s => `<details data-shop="${s.id}" ${s.id === shopId ? 'open' : ''}><summary><b>${esc(s.name)}</b><span>${esc(s.type)}</span></summary><p>${esc(s.purpose)}.</p><p>Run by <b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}${s.trait ? `, who ${esc(s.trait)}` : ''}.</p>${harborHtml(s, poi)}${s.wares && s.wares.length ? `<table>${s.wares.map(w => `<tr><td>${esc(w[0])}</td><td>${w[1] ? `${w[1]} ${coin}` : 'free'}</td></tr>`).join('')}</table>` : ''}${PLAYER || !s.secret ? '' : `<p class="secret"><b>Secret:</b> ${esc(s.secret)}</p>`}${guildLinks(s.guild, poi)}<div class="acts">${enterBtn(s.id)}<button class="btn small" data-go="${s.id}">Show on map</button>${PLAYER ? '' : `<button class="btn small" data-edit="${s.id}">Edit</button>`}</div></details>`).join('')}</div>`}
   ${editBar(poi)}</div>`);
   if (markId) { map.selShop = poi.id + markId; const d = $(`[data-mark="${markId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
   if (shopId) { map.selShop = poi.id + shopId; const d = $(`[data-shop="${shopId}"]`, e); if (d) d.scrollIntoView({ block: 'center' }); }
@@ -7276,7 +7336,7 @@ function openPlace(poi) {
     if (b.dataset.ask) askKeeper(poi, b.dataset.ask, $('.keeper', e)); if (b.dataset.job) { const q = world.byId.get(b.dataset.job); if (q) { map.flyTo(q.x, q.y, 1100); openPoi(q); } } };
 }
 function common(b, poi) {
-  if (b.hasAttribute('data-x')) { closeInfo(); return true; } if (guildClick(b)) return true; if (b.dataset.cross != null) { goRealm(b.dataset.cross, b.dataset.at); return true; } const k = b.dataset.do;
+  if (b.hasAttribute('data-x')) { closeInfo(); return true; } if (guildClick(b) || harborClick(b)) return true; if (b.dataset.cross != null) { goRealm(b.dataset.cross, b.dataset.at); return true; } const k = b.dataset.do;
   if (k === 'edit') { editPlace(poi); return true; }
   if (k === 'secret') { toggleSecret(poi); return true; }
   if (k === 'del') { dropPoi(poi); closeInfo(); toast(`${poi.name} removed. Undo brings it back.`); return true; }

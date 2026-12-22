@@ -83,7 +83,7 @@ function refreshWorld(world) {
   world.byId = new Map(doc.pois.map(p => [p.id, p]));
   world.towns = doc.pois.filter(p => isTown(p.kind));
   world.cities = world.cities || new Map();
-  world.roads = doc.roads.map(rd => roadLine(world, rd));
+  world.roads = doc.roads.map(rd => roadLine(world, rd)); world.lanes = seaLanes(world);
   layTerritory(world);
 }
 function nationAt(world, x, y) {
