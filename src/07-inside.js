@@ -8,7 +8,7 @@
 // The first room of each floor is the one all the others open from; # makes it a corridor.
 // floors: w wood, s stone, t tile, d dirt, g grass. Furniture is "thing*how many".
 const INSIDE = {
-  tavern: { size: [15, 12], g: 'Common room/w/bar,hearth,rtable*7,keg*2|Kitchen/s/oven,table,shelf*2,sack*2|Pantry/w/barrel*3,crate*2,sack', u: '#Landing/w/|Guest room/w/bed,wardrobe|Guest room/w/bed,table|Guest room/w/bed*2|Best room/w/bed,desk,rug,wardrobe', d: 'Beer cellar/s/keg*5,barrel*3,crate*2|Old tunnel/d/rubble*2,crate' },
+  tavern: { size: [15, 12], g: 'Common room/w/bar,booth*2,hearth,rtable*5,keg*2|Kitchen/s/oven,table,shelf*2,sack*2|Pantry/w/barrel*3,crate*2,sack', u: '#Landing/w/|Guest room/w/bed,wardrobe|Guest room/w/bed,table|Guest room/w/bed*2|Best room/w/bed,desk,rug,wardrobe', d: 'Beer cellar/s/keg*5,barrel*3,crate*2|Old tunnel/d/rubble*2,crate' },
   cafe: { size: [13, 10], g: 'Front room/t/counter,rtable*7,plant*2|Kitchen/s/oven,table*2,shelf,sack|Private booth/w/rtable,rug,shelf', u: 'Owner\'s rooms/w/bed,wardrobe,desk,rug|Store/w/crate*3,sack*2' },
   bakery: { size: [12, 10], g: 'Shop/t/counter,shelf*2,rtable|Bakehouse/s/oven*2,table*2,sack*2|Flour store/w/sack*5,barrel', u: 'Family room/w/table,hearth,rug|Bedroom/w/bed*2,wardrobe' },
   butcher: { size: [12, 9], g: 'Shop/t/counter,table*3,hook*3,barrel*2|Cutting room/s/table*2,hook*4|Smokehouse/s/hook*4,hearth', d: 'Cold cellar/s/hook*4,barrel*3,crate|Drain/s/rubble*2' },
@@ -182,7 +182,7 @@ function genInside(doc, site, level) {
 const cellsOf = o => { const l = []; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) l.push([x, y]); return l; };
 
 // where each thing stands: w against a wall, c in the open, f facing the door at the far end, rows in lines, u on the floor under the rest
-const STANDS = { aisle: 'c', crystal: 'c', bar: 'f', counter: 'f', altar: 'f', throne: 'f', stage: 'f', lectern: 'f', rtable: 'c', table: 'c', longtable: 'c', pit: 'm', hull: 'm', circle: 'm', pew: 'rows', mstall: 'c', rug: 'u', anvil: 'c', golem: 'c', cauldron: 'c', millstone: 'm', dummy: 'c', coffin: 'c', tomb: 'c', statue: 'w', cart: 'c', rubble: 'c', bones: 'c', telescope: 'm', bell: 'm', still: 'w' };
+const STANDS = { aisle: 'c', crystal: 'c', bar: 'f', counter: 'f', altar: 'f', throne: 'f', stage: 'f', lectern: 'f', rtable: 'c', table: 'c', longtable: 'c', pit: 'm', hull: 'm', circle: 'm', pew: 'rows', mstall: 'c', rug: 'u', anvil: 'c', golem: 'c', cauldron: 'c', millstone: 'm', dummy: 'c', coffin: 'c', tomb: 'c', statue: 'w', cart: 'c', rubble: 'c', bones: 'c', telescope: 'm', bell: 'm', still: 'w', booth: 'b' };
 const WIDE = { aisle: [3, 1], longtable: [3, 1], mstall: [2, 1], hull: [3, 6], pit: [9, 7], millstone: [3, 3], circle: [3, 3], stage: [5, 2], cannon: [1, 1] };
 function fitOut(D, r, keep, theme, poi) {
   const W = D.w, used = new Set(), at = (x, y) => y * W + x, mood = L(MOOD_DECOR[theme] || 'plant'), own = FOLK_DECOR[poi.folk] ? L(FOLK_DECOR[poi.folk]) : null;
@@ -194,6 +194,11 @@ function fitOut(D, r, keep, theme, poi) {
     const turn = (x, y) => y === o.y ? 0 : x === o.x + o.w - 1 ? 1 : y === o.y + o.h - 1 ? 2 : 3, lone = (x, y, w, h) => { for (let Y = y - 1; Y <= y + h; Y++) for (let X = x - 1; X <= x + w; X++) if (inside(X, Y) && used.has(at(X, Y))) return false; return true; };
     const place = t => {
       const how = STANDS[t] || 'w', [w, h] = WIDE[t] || [1, 1];
+      // booths stand in a row along a wall, with a clear way in. Small rooms get narrow ones
+      if (how === 'b') {
+        const rb = o.rb = o.rb || makeRng(hashStr(['booth', poi.id, o.x, o.y, o.w, o.h].join())), all = []; for (const deep of [2, 1]) { const l = []; for (let k = 0; k < 4; k++) { const side = k % 2, bw = side ? deep : 3, bh = side ? 3 : deep; for (let q = 0; q <= (side ? o.h : o.w) - 3; q++) { const x = k === 1 ? o.x + o.w - deep : k === 3 ? o.x : o.x + q, y = k === 0 ? o.y : k === 2 ? o.y + o.h - deep : o.y + q; l.push({ k, x, y, bw, bh, way: [side ? k === 1 ? x - 1 : x + bw : x + 1, side ? y + 1 : k === 0 ? y + bh : y - 1] }); } } rb.shuffle(l); if (o.booth) { const b = o.booth, next = c => c.k === b.k && Math.abs(c.x - b.x) + Math.abs(c.y - b.y) === 3; l.sort((a, b) => next(b) - next(a)); } all.push(...l); }
+        for (const c of all) { if (!open(...c.way) || !put(t, c.x, c.y, c.bw, c.bh, c.k, { way: c.way })) continue; const f = at(...c.way); if (!keep.has(f)) { keep.add(f); gates.push(c.way); } o.booth = c; return; } return;
+      }
       if (how === 'u') { const w2 = Math.min(o.w - 2, r.int(2, 4)), h2 = Math.min(o.h - 2, r.int(2, 3)); if (w2 > 0 && h2 > 0) D.items.push({ t, x: mid[0], y: mid[1], w: w2, h: h2, rot: 0, v: r.int(0, 3), under: 1 }); return; }
       if (how === 'f') {
         if (t === 'counter' || t === 'bar') { const y = o.y + (o.h > 4 ? 1 : 0), left = r.chance(.5), n = Math.min(8, o.w - 2); for (let len = n; len > 1; len--) for (const x of left ? [o.x, o.x + 1, o.x + 2] : [o.x + o.w - len, o.x + o.w - len - 1, o.x + o.w - len - 2]) if (x >= o.x && put('counter', x, y, len, 1, 0)) { if (t === 'bar') for (let q = x; q < x + len; q += 2) if (inside(q, y + 1)) D.items.push({ t: 'stool', x: q, y: y + 1, rot: 0, v: 0 }); o.staff = [x + (len >> 1), Math.max(o.y, y - 1)]; return; } return place('table'); }
