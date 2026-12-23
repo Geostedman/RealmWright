@@ -25,7 +25,7 @@ function setCal(t, c, clock) {
   if (clock) { if (c.hour === NOON) delete root.time; else root.time = c.hour; showTime(c.hour); }
 }
 const dayText = t => `Day ${t.sday} of ${seasonNow()}`;
-function trekLog(t, text) { t.log = [...(t.log || []), { n: t.day, d: dayText(t), t: text }].slice(-80); }
+function trekLog(t, text) { t.log = [...(t.log || []), { n: t.day, d: dayText(t), t: text }].slice(-80); tellTrek(text); }
 
 // ----- where they are -----
 const spotOf = (x, y) => { let b = null, bd = 1.2; for (const q of world.doc.pois) { if (gone(q)) continue; const d = dist(x, y, q.x, q.y); if (d < bd) { bd = d; b = q; } } return b; };
@@ -133,7 +133,7 @@ function wayPoints(r, a, b, ride) {
   const L = r.segs.filter(s => s.pts && s.pts.length > 1), ends = s => Math.min(dist(a[0], a[1], s.pts[0][0], s.pts[0][1]), dist(a[0], a[1], s.pts[s.pts.length - 1][0], s.pts[s.pts.length - 1][1])); if (L.length > 1 && ends(L[L.length - 1]) < ends(L[0])) L.reverse();
   for (const s of L) { const n = s.pts.length - 1, back = dist(cur[0], cur[1], s.pts[n][0], s.pts[n][1]) < dist(cur[0], cur[1], s.pts[0][0], s.pts[0][1]); run(back ? s.pts.slice().reverse() : s.pts, s.k); } run([[b[0], b[1]]], 'wild'); return out;
 }
-const nextTrouble = (t, at) => { const p = (RISKS[t.risk] || RISKS.some)[1]; return p ? at + .15 - Math.log(1 - Math.random()) / p : null; };
+const nextTrouble = (t, at) => { const foe = whoHunts(t.x, t.y), p = (RISKS[t.risk] || RISKS.some)[1] * (foe ? foe.hard ? 1.8 : 1.3 : whoHelps(t.x, t.y) ? .7 : 1); return p ? at + .15 - Math.log(1 - Math.random()) / p : null; };
 function setOff() {
   const M = map.trip, t = root.trek, r = M && M.routes[M.sel]; if (!r || !t) return; const ride = t.pace === 'ride'; snap();
   t.way = { id: M.id || null, name: M.b[2] || 'the spot they chose', pts: wayPoints(r, M.a, M.b, ride), at: 0, met: [] }; t.way.next = nextTrouble(t, 0); trekLog(t, `Set off${M.a[2] && M.a[2] !== 'The party' ? ` from ${M.a[2]}` : ''} for ${t.way.name}.`); endPick(); travel(Infinity, true);
@@ -183,11 +183,13 @@ function arrive(t, w, why, q) {
 function trouble(t, w) {
   const road = world.roads.some(R => { if (R.k === 'sea') return false; for (let k = 1; k < R.x.length; k++) if (Math.abs(R.x[k] - t.x) < 12 && Math.abs(R.y[k] - t.y) < 12 && segDist(t.x, t.y, R.x[k - 1], R.y[k - 1], R.x[k], R.y[k]) < 1.5) return true; return false; });
   const kinds = road ? ['ambush', 'toll', 'beast', 'wagon', 'caravan', 'stranger'] : ['beast', 'beast', 'ambush', 'stranger'], th = world.doc.params.theme; let kind = kinds[Math.floor(Math.random() * kinds.length)];
+  // somebody the party has wronged may be behind it, and somebody they helped may be close by
+  const foe = whoHunts(t.x, t.y), friend = !foe && whoHelps(t.x, t.y); let sent = foe && Math.random() < (foe.hard ? .75 : .4) ? foe : null; if (sent) kind = 'ambush';
   const show = () => {
-    const D = ROAD[kind], says = Array.isArray(D.desc) ? D.desc : L(D.desc); dialog(`<h2>${esc(kindLabel(th, kind))}</h2><p class="note">${dayText(t)}, ${esc(whereText(t).replace(/^(In|At) /, m => m.toLowerCase()))}</p><p>${esc(says[Math.floor(Math.random() * says.length)])}</p><p class="note">Only you see this until you use it.</p><div class="end"><button class="btn" value="skip">Skip it</button><button class="btn" value="other">Something else</button><button class="btn solid" value="use">Use this</button></div>`, (v, act) => {
-      if (act === 'other') { const l = kinds.filter(k => k !== kind); kind = l[Math.floor(Math.random() * l.length)]; setTimeout(show); return; }
+    const D = ROAD[kind], says = Array.isArray(D.desc) ? D.desc : L(D.desc); dialog(`<h2>${sent ? `Sent by ${esc(sent.name.replace(/^The /, 'the '))}` : esc(kindLabel(th, kind))}</h2><p class="note">${dayText(t)}, ${esc(whereText(t).replace(/^(In|At) /, m => m.toLowerCase()))}</p><p>${sent ? 'Armed people are waiting here. They know exactly who the party is, and what the party has done.' : esc(says[Math.floor(Math.random() * says.length)])}</p>${friend && /ambush|toll|beast/.test(kind) ? `<p>A patrol from ${esc(friend.replace(/^The /, 'the '))} is close by and would come to help.</p>` : ''}<p class="note">Only you see this until you use it.</p><div class="end"><button class="btn" value="skip">Skip it</button><button class="btn" value="other">Something else</button><button class="btn solid" value="use">Use this</button></div>`, (v, act) => {
+      if (act === 'other') { sent = null; const l = kinds.filter(k => k !== kind); kind = l[Math.floor(Math.random() * l.length)]; setTimeout(show); return; }
       if (act === 'skip') { setTimeout(() => travel(Infinity)); return; }
-      const q = addEncounter(kind, t.x, t.y, true); if (!q) return openParty(); w.met.push(q.id); t.been = { ...t.been, [q.id]: 1 }; trekLog(t, `${kindLabel(th, kind)}${q.name.includes(' near ') ? q.name.slice(q.name.indexOf(' near ')) : ''}.`); stash(); if (feat('maps')) openDungeon(q);
+      const q = addEncounter(kind, t.x, t.y, true); if (!q) return openParty(); if (sent) { q.sent = true; q.name = `Hunters from ${sent.name.replace(/^The /, 'the ')}`; q.desc = `They were sent after the party by ${sent.name.replace(/^The /, 'the ')}, and they were told not to come back alone.`; openPoi(q, true); toast(`${q.name} added, hidden from players for now`); } w.met.push(q.id); t.been = { ...t.been, [q.id]: 1 }; trekLog(t, sent ? `Ambush by ${q.name[0].toLowerCase() + q.name.slice(1)}.` : `${kindLabel(th, kind)}${q.name.includes(' near ') ? q.name.slice(q.name.indexOf(' near ')) : ''}.`); stash(); if (feat('maps')) openDungeon(q);
     }); const b = $('#dlg .solid'); if (b) b.focus();
   }; openParty(); show();
 }
@@ -198,18 +200,18 @@ function throughGate(q) { const there = gateTwin(q); if (!there) return toast('T
 // ----- the party's panel -----
 function openParty() {
   const t = root.trek, head = (sub) => `<div class="head partybox"><span class="badge">${svg('banner', 26)}</span><div><h2>The party</h2><p>${sub}</p></div><button class="btn icon bare" data-x aria-label="Close details">${svg('close')}</button></div>`; map.sel = map.selShop = null; const old = partyOpen() && $('#info .scroll').scrollTop; let e;
-  if (!t) {
+  if (!t || !feat('party')) {
     const c = world.towns.filter(q => !q.ruined && !q.secret).sort((a, b) => TOWN_KINDS[a.kind].rank - TOWN_KINDS[b.kind].rank)[0];
-    e = panel(`${head('Not on the map yet')}<div class="scroll"><p>Put the party on the map, then send them from place to place. The days pass as they travel, the seasons turn, and things can happen on the road.</p><div class="acts">${c ? `<button class="btn solid" data-p="home">Start in ${esc(c.name)}</button>` : ''}<button class="btn" data-p="spot">Choose a spot</button></div></div>`); e.dataset.home = c ? c.id : '';
+    e = panel(`${head(feat('party') ? 'Not on the map yet' : 'What they own and what they did')}<div class="scroll">${booksBar()}${!feat('party') ? '' : `<p>Put the party on the map, then send them from place to place. The days pass as they travel, the seasons turn, and things can happen on the road.</p><div class="acts">${c ? `<button class="btn solid" data-p="home">Start in ${esc(c.name)}</button>` : ''}<button class="btn" data-p="spot">Choose a spot</button></div>`}${fameList()}</div>`); e.dataset.home = c ? c.id : '';
   } else {
     const w = t.way, here = partyHere(), q = here && spotOf(t.x, t.y), hs = feat('heroes') ? root.heroes || [] : [], sel = (k, l, v) => `<select data-pset="${k}">${l.map(([id, n]) => `<option value="${id}" ${String(id) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select>`, b = (k, icon, text, solid) => `<button class="btn${solid ? ' solid' : ''}" data-p="${k}">${icon ? svg(icon, 18) : ''}${text}</button>`;
     e = panel(`${head(`${dayText(t)}, ${clockText(hourNow())}`)}<div class="scroll">${here ? `<p><b>${esc(whereText(t))}</b>${t.day > 1 ? `, ${t.day - 1} day${t.day === 2 ? '' : 's'} into the story` : ''}.</p>` : `<p>They are in ${esc((docOf(root, t.realm) || {}).title || 'another realm')}.</p>`}
     ${!here ? `<div class="acts">${b('realm', 'portal', 'Go to that realm', 1)}</div>` : w ? `<p>On the way to <b>${esc(w.name)}</b>: ${milesText(wayMiles(w))} left, about ${timeText(wayEnd(w) - w.at)}.</p><div class="acts">${b('on', '', 'Travel on', 1)}${b('day', '', 'Travel one day')}${wayAt(w, w.at)[2] ? '' : b('drop', '', 'Change plans')}</div>${wayAt(w, w.at)[2] ? '<p class="note">They are at sea. They can change plans once they land.</p>' : ''}` : `<div class="acts">${b('send', 'measure', 'Travel somewhere', 1)}${q && PLACE_KINDS[q.kind] && canEnter() ? b('enter', 'dungeon', 'Open encounter map') : ''}${q && q.gate && feat('worlds') ? b('gate', 'portal', 'Take them through') : ''}${q ? b('see', 'search', `About ${esc(q.name)}`) : ''}</div>`}
-    <div class="acts">${here ? b('find', 'search', 'Show on map') : ''}${b('camp', 'clock', 'Rest until morning')}</div>
+    <div class="acts">${here ? b('find', 'search', 'Show on map') : ''}${b('camp', 'clock', 'Rest until morning')}</div>${booksBar()}
     <h3>How they travel</h3><div class="partyset"><label>Pace ${sel('pace', [['foot', 'On foot'], ['ride', 'Riding']], t.pace)}</label><label data-feat="roadside">Things happen on the road ${sel('risk', Object.entries(RISKS).map(([k, r]) => [k, r[0]]), t.risk)}</label></div>${w ? '<p class="note">A new pace counts from the next journey.</p>' : ''}
     ${hs.length ? `<h3>Adventurers</h3>${hs.map(h => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><b>${esc(h.name)}</b><span>HP ${h.hp}/${h.max}</span></div>`).join('')}` : ''}
     <div data-feat="mist"><h3>Unexplored map</h3><label class="check"><input type="checkbox" data-pset="mist" ${root.mist ? 'checked' : ''}> Players see only what the party has explored</label>${root.mist ? `<p class="note">It clears as they travel. In each new town they hear of places nearby, which show as question marks.</p><div class="partyset"><label>How far they see ${sel('sight', SIGHTS.map(n => [n, n + ' miles']), t.sight)}</label></div>${here ? `<div class="acts"><button class="btn small" data-p="show" aria-pressed="${mistTool === 'show'}">Reveal brush</button><button class="btn small" data-p="hide" aria-pressed="${mistTool === 'hide'}">Cover brush</button><button class="btn small" data-p="cover">Cover everything again</button></div>` : ''}` : ''}</div>
-    ${jobsBox('log')}${(t.log || []).length ? `<h3>Travel log</h3><ul class="treklog">${t.log.slice().reverse().map(l => `<li><b>${esc(l.d)}</b>${esc(l.t)}</li>`).join('')}</ul>` : ''}
+    ${fameList()}${jobsBox('log')}${(t.log || []).length ? `<h3>Travel log</h3><ul class="treklog">${t.log.slice().reverse().map(l => `<li><b>${esc(l.d)}</b>${esc(l.t)}</li>`).join('')}</ul>` : ''}
     <div class="acts">${b('spot', 'move', 'Move without traveling')}${b('gone', 'trash', 'Take off the map')}</div></div>`);
     if (old) $('.scroll', e).scrollTop = old;
   }

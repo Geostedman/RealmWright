@@ -41,12 +41,12 @@ const jobList = () => world.doc.jobs || [], takenJobs = () => jobList().filter(j
 
 // what hangs on a hall's board now: the storyteller's own jobs first, then made-up ones nobody has touched
 function boardOf(p, gid) {
-  const g = guildById(gid), mine = jobList().filter(j => j.guild === gid && j.town === p.id), open = mine.filter(j => j.state === 'open'); if (!g || p.ruined) return open;
+  const g = guildById(gid), mine = jobList().filter(j => j.guild === gid && j.town === p.id), open = mine.filter(j => j.state === 'open'); if (!g || p.ruined || !standing('g:' + gid)) return open; const fair = FAME_PAY[standing('g:' + gid)];
   const round = (p.jobRound || {})[gid] || 0, r = makeRng(p.seed + hashStr(gid + ':' + round)), set = JOB_LINES[g.kind], like = L(set.like), theme = world.doc.params.theme, coin = THEMES[theme].coin, catches = r.some(JOB_CATCH, 6), lv = world.doc.payLevel || (world.doc.party || { level: 3 }).level, out = [];
   const add = (whole, at, ref, words, far) => {
     const [line, more] = whole.split('@');
     const n = out.length, who = person(theme, r), put = s => s.replace(/\{(\w)\}/g, (_, k, i) => { const w = k === 'n' ? who.name : words[k]; return i && !/[.:] $/.test(s.slice(0, i)) ? w.replace(/^The /, 'the ') : w; }), [title, say] = line.split(/: (.*)/s), base = (2 + lv) * r.int(2, 5) * 5 * (far > 120 ? 1.5 : ref ? .5 : 1), extra = r.chance(.35) ? ' ' + r.pick(JOB_EXTRA) : '';
-    out.push({ id: [gid, p.id, round, n].join('/'), guild: gid, town: p.id, title: put(title), say: cap1(put(say)), pay: `${Math.max(5, Math.round(base / 5) * 5)} ${coin}${extra}`, catch: catches[n], at, ref, ...(more ? { add: jobAdd(more, who, theme, lv, p.seed + n) } : {}), state: 'open' });
+    out.push({ id: [gid, p.id, round, n].join('/'), guild: gid, town: p.id, title: put(title), say: cap1(put(say)), pay: `${Math.max(5, Math.round(base * fair / 5) * 5)} ${coin}${extra}`, catch: catches[n], at, ref, ...(more ? { add: jobAdd(more, who, theme, lv, p.seed + n) } : {}), state: 'open' });
   };
   // places within a few days' travel. The guild's favorite sorts of place feel nearer, and so does a kind not used yet
   const near = world.doc.pois.filter(q => PLACE_KINDS[q.kind] && !q.secret).map(q => ({ q, d: dist(q.x, q.y, p.x, p.y) })).filter(o => o.d < 380).map(o => ({ ...o, w: o.d * r.range(.4, 1.6) - (like.includes(o.q.kind) ? 110 : 0) })).sort((a, b) => a.w - b.w), kinds = new Set(), lines = r.shuffle(set.place.slice());
@@ -55,9 +55,9 @@ function boardOf(p, gid) {
   if (other.length) { const o = r.pick(other); add(r.pick(set.trip), o.q.id, null, { t: o.q.name }, o.d); }
   const C = getCity(world, p), spots = [...C.marks.filter(k => k.kind !== 'guild'), ...C.shops.filter(s => !s.guild && !s.harbor && !s.yard && !s.quay)]; if (spots.length) { const b = r.pick(spots); add(r.pick(set.town), p.id, b.id, { b: b.name }, 0); }
   // and one or two about something new. These have their own random numbers, so the jobs above stay as they were
-  const r2 = makeRng(p.seed + hashStr(gid + ':new:' + round)); for (const [n, key] of r2.some(L(NEW_FOR[g.kind] || NEW_FOR.other), p.kind === 'capital' || p.kind === 'city' ? 2 : 1).entries()) {
+  const r2 = makeRng(p.seed + hashStr(gid + ':new:' + round)); for (const [n, key] of r2.some(L(NEW_FOR[g.kind] || NEW_FOR.other), (p.kind === 'capital' || p.kind === 'city' ? 2 : 1) + (standing('g:' + gid) > 3 ? 1 : 0)).entries()) {
     const [kind, line, found] = JOB_NEW[key], who = person(theme, r2, p), [title, say] = line.replace(/\{n\}/g, who.name).replace(/\{h\}/g, p.name).split(/: (.*)/s);
-    out.push({ id: [gid, p.id, round, 'n' + n].join('/'), guild: gid, town: p.id, title, say, pay: `${Math.round((2 + lv) * r2.int(3, 6))  * 5} ${coin}${r2.chance(.35) ? ' ' + r2.pick(JOB_EXTRA) : ''}`, catch: r2.pick(JOB_CATCH), at: null, make: { kind }, ...(found ? { add: jobAdd('who ' + found, who) } : {}), state: 'open' });
+    out.push({ id: [gid, p.id, round, 'n' + n].join('/'), guild: gid, town: p.id, title, say, pay: `${Math.round((2 + lv) * r2.int(3, 6) * fair) * 5} ${coin}${r2.chance(.35) ? ' ' + r2.pick(JOB_EXTRA) : ''}`, catch: r2.pick(JOB_CATCH), at: null, make: { kind }, ...(found ? { add: jobAdd('who ' + found, who) } : {}), state: 'open' });
   }
   const had = new Set(mine.map(j => j.id)), busyAt = new Set(mine.filter(j => j.state === 'taken').map(j => j.at + (j.ref || ''))); return [...open, ...out.filter(j => !had.has(j.id) && !(j.at ? gone(world.byId.get(j.at)) : j.make && goneKind(j.make.kind)) && (!j.at || !busyAt.has(j.at + (j.ref || ''))))];
 }
@@ -67,7 +67,7 @@ function jobWhere(j, from) {
 }
 function jobHtml(j, from, full, plain = PLAYER) {   // plain: as players see it
   const q = jobPlace(j), b = (act, text, solid) => `<button class="btn small${solid ? ' solid' : ''}" type="button" data-jobdo="${act}" data-id="${esc(j.id)}">${text}</button>`, g = guildById(j.guild), t = world.byId.get(j.town);
-  return `<div class="job"><b>${esc(j.title)}</b>${full && g ? `<p class="note">${esc(g.name)}${t ? `, ${esc(t.name)}` : ''}</p>` : ''}<p>${esc(j.say)}</p><p class="note">${q ? esc(jobWhere(j, from)) + '. ' : j.make && j.state === 'open' ? 'Within a few days of here. ' : ''}${j.pay ? `Pays ${esc(j.pay)}.` : ''}</p>${plain || !j.catch ? '' : `<p class="secret"><b>The catch:</b> ${esc(j.catch)}</p>`}${plain ? '' : questNote(j)}${plain || !j.make || q || j.state !== 'open' ? '' : `<p class="note">Taking this job puts a new encounter on the map.</p>`}<div class="acts">${q ? b('go', 'Show on map') : ''}${j.ref && canEnter() ? b('in', 'Look inside') : ''}${plain ? '' : j.state === 'taken' ? b('done', 'Mark as done', 1) + b('back', 'Give it up') : b('take', 'Party takes it', 1) + b('edit', 'Edit') + b('gone', 'Remove')}</div></div>`;
+  return `<div class="job"><b>${esc(j.title)}</b>${full && g ? `<p class="note">${esc(g.name)}${t ? `, ${esc(t.name)}` : ''}</p>` : j.from ? `<p class="note">For ${esc(j.from)}${t ? `, ${esc(t.name)}` : ''}</p>` : ''}<p>${esc(j.say)}</p><p class="note">${q ? esc(jobWhere(j, from)) + '. ' : j.make && j.state === 'open' ? 'Within a few days of here. ' : ''}${j.pay ? `Pays ${esc(j.pay)}.` : ''}</p>${plain || !j.catch ? '' : `<p class="secret"><b>The catch:</b> ${esc(j.catch)}</p>`}${plain ? '' : questNote(j)}${plain || !j.make || q || j.state !== 'open' ? '' : `<p class="note">Taking this job puts a new encounter on the map.</p>`}<div class="acts">${q ? b('go', 'Show on map') : ''}${j.ref && canEnter() ? b('in', 'Look inside') : ''}${plain ? '' : j.state === 'taken' ? b('done', 'Mark as done', 1) + b('back', 'Give it up') : b('take', 'Party takes it', 1) + b('edit', 'Edit') + b('gone', 'Remove')}</div></div>`;
 }
 // each list redraws itself in place. key: 'hall|guild|town' or 'seen|guild|town' (the same as players see it), 'guild|guild', 'here|place' or 'log'
 function jobsBox(key) {
@@ -76,7 +76,7 @@ function jobsBox(key) {
   if (what === 'hall' || what === 'seen') {
     const plain = PLAYER || what === 'seen';
     const p = world.byId.get(b), l = boardOf(p, a), mine = takenJobs().filter(j => j.guild === a && j.town === b);
-    html = `<h4>Job board</h4>${mine.map(j => `<p class="tag">${svg('person', 14)} The party has this job</p>${jobHtml(j, p, false, plain)}`).join('')}${l.map(j => jobHtml(j, p, false, plain)).join('') || (mine.length ? '' : '<p class="note">Nothing on the board right now.</p>')}${plain ? '' : `<div class="acts"><button class="btn small" data-jobdo="more" data-id="${a}|${b}">${svg('dice', 16)}New jobs</button><button class="btn small" data-jobdo="write" data-id="${a}|${b}">${svg('plus', 16)}Write a job</button></div>`}`;
+    html = `<h4>Job board</h4>${mine.map(j => `<p class="tag">${svg('person', 14)} The party has this job</p>${jobHtml(j, p, false, plain)}`).join('')}${l.map(j => jobHtml(j, p, false, plain)).join('') || (mine.length ? '' : `<p class="note">${standing('g:' + a) ? 'Nothing on the board right now.' : 'This guild will not give the party any work.'}</p>`)}${plain ? '' : `<div class="acts"><button class="btn small" data-jobdo="more" data-id="${a}|${b}">${svg('dice', 16)}New jobs</button><button class="btn small" data-jobdo="write" data-id="${a}|${b}">${svg('plus', 16)}Write a job</button></div>`}`;
   }
   if (what === 'guild') { const l = takenJobs().filter(j => j.guild === a), n = jobList().filter(j => j.guild === a && j.state === 'done').length; html = `${l.length ? `<h3>The party's jobs</h3>${l.map(j => jobHtml(j, world.byId.get(j.town))).join('')}` : ''}${n ? `<p class="note">Jobs finished for this guild: ${n}.</p>` : ''}<p class="note">Each hall has its own job board. Pick a hall to see it.</p>`; }
   if (what === 'here') { const l = takenJobs().filter(j => j.at === a); html = l.length ? `<h3>The party's jobs here</h3>${l.map(j => jobHtml(j, null, true)).join('')}` : ''; }
@@ -86,7 +86,7 @@ function jobsBox(key) {
 function jobsChanged() { for (const e of $$('[data-jobs]')) e.outerHTML = jobsBox(e.dataset.jobs); map.dirty = true; }
 function findJob(id) { const j = jobList().find(q => q.id === id); if (j) return j; const [g, t] = id.split('/'), p = world.byId.get(t); return p && boardOf(p, g).find(q => q.id === id); }
 // a made-up job is only written down once something happens to it
-function setJob(j, with_) { change(d => { const l = d.jobs = (d.jobs || []).slice(), i = l.findIndex(q => q.id === j.id), n = { ...j, ...with_ }; i < 0 ? l.push(n) : l[i] = n; putQuest(d, n); }, { light: true }); jobsChanged(); }
+function setJob(j, with_, also) { change(d => { if (also) also(); const l = d.jobs = (d.jobs || []).slice(), i = l.findIndex(q => q.id === j.id), n = { ...j, ...with_ }; i < 0 ? l.push(n) : l[i] = n; putQuest(d, n); }, { light: true }); jobsChanged(); }
 function jobClick(b) {
   const a = b.dataset.jobdo; if (!a) return false; const id = b.dataset.id;
   if (a === 'more') { const [g, t] = id.split('|'), p = world.byId.get(t); change(() => { p.jobRound = { ...(p.jobRound || {}), [g]: ((p.jobRound || {})[g] || 0) + 1 }; }, { light: true }); jobsChanged(); return true; }
@@ -96,9 +96,10 @@ function jobClick(b) {
   if (a === 'go' && q) { if (j.ref) { const s = siteOf(world, q, j.ref); if (s) { map.flyTo(s.x, s.y, 1100); j.ref[0] === 'm' ? openTown(q, null, true, j.ref) : openTown(q, j.ref, true); } } else { openPoi(q); isTown(q.kind) ? visit(q) : map.flyTo(q.x, q.y, 14); } }
   if (a === 'in' && q) enterSite(q, j.ref); if (a === 'edit') editJob(j);
   if (a === 'take' && j.make && !q) { takeNew(j); return true; }
-  if (a === 'take') { setJob(j, { state: 'taken' }); toast(q ? `Job taken. ${q.name} is marked on the map${questSpot(j) ? `, and ${questName(j.add)} is there now` : ''}` : 'Job taken'); } if (a === 'back') setJob(j, { state: 'open' }); if (a === 'gone') { setJob(j, { state: 'gone' }); toast('Job removed. Undo brings it back.'); }
-  if (a === 'done') { setJob(j, { state: 'done' }); toast(j.pay ? `Job done. The party earns ${j.pay}` : 'Job done'); } return true;
+  if (a === 'take') { setJob(j, { state: 'taken' }); toast(q ? `Job taken. ${q.name} is marked on the map${questSpot(j) ? `, and ${questName(j.add)} is there now` : ''}` : 'Job taken'); } if (a === 'back') setJob(j, { state: j.from ? 'gone' : 'open' }, () => jobDropped(j)); if (a === 'gone') { setJob(j, { state: 'gone' }); toast('Job removed. Undo brings it back.'); }
+  if (a === 'done') finishJob(j); return true;
 }
+function finishJob(j) { setJob(j, { state: 'done' }, () => jobPaid(j)); booksChanged(); toast(j.pay ? `Job done. The party earns ${j.pay}` : 'Job done'); }
 function editJob(j) {
   const p = world.byId.get(j.town), isNew = !j.id, l = world.doc.pois.filter(q => q !== p && (PLACE_KINDS[q.kind] || isTown(q.kind) || q.kind === 'custom' || q.kind === 'lighthouse')).map(q => ({ q, d: dist(q.x, q.y, p.x, p.y) })).sort((a, b) => a.d - b.d), opt = (v, t) => `<option value="${v}" ${v === (j.at || '') ? 'selected' : ''}>${esc(t)}</option>`;
   dialog(`<h2>${isNew ? 'Write a job' : 'Edit job'}</h2><label>Job<input name="title" value="${esc(j.title)}" required maxlength="100"></label><label>What they ask<textarea name="say" rows="3">${esc(j.say)}</textarea></label><label>Where<select name="at">${opt('', 'Nowhere in particular')}<optgroup label="A new encounter, made when the party takes the job">${NEW_KINDS.map(k => `<option value="new:${k}" ${j.make && !jobPlace(j) && j.make.kind === k ? 'selected' : ''}>New: ${esc(kindLabel(world.doc.params.theme, k).toLowerCase())}</option>`).join('')}</optgroup><optgroup label="On the map already">${opt(p.id, p.name + ' (here)')}${l.map(o => opt(o.q.id, `${o.q.name}, ${kindLabel(world.doc.params.theme, o.q.kind).toLowerCase()}, ${Math.max(1, Math.round(o.d))} mi${o.q.secret ? ' (hidden)' : ''}`)).join('')}</optgroup></select></label><label>Reward<input name="pay" value="${esc(j.pay)}" maxlength="120"></label><label>The catch<textarea name="catch" rows="2" placeholder="Only you see this">${esc(j.catch)}</textarea></label><p class="note">Players do not see a job at a hidden place until you reveal the place.</p>${dlgEnd(isNew ? 'Put it on the board' : 'Save changes')}`, v => {

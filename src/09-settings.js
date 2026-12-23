@@ -15,6 +15,13 @@ const FEATURES = [
     ['party', 'Travel', 'The party\'s banner, their journeys and the days that pass'],
     ['mist', 'Unexplored map', 'Players see only where the party has been', 'party']
   ]],
+  ['The story', [
+    ['stash', 'Party stash', 'Money and goods, which shops and jobs really use'],
+    ['fame', 'Reputation', 'What factions and guilds think of the party'],
+    ['tale', 'Session journal', 'What happened, and a recap for next time'],
+    ['talk', 'Talk to anyone', 'A rumor, a want and a secret for all townsfolk'],
+    ['handouts', 'Handouts', 'Letters, wanted posters and treasure maps']
+  ]],
   ['How it looks', [
     ['view3d', '3D view', 'Tilting and turning the map'],
     ['models', '3D buildings and trees', 'Off draws flat shapes, which is quicker'],
@@ -79,7 +86,7 @@ function wearFeatures() {
   let e = document.getElementById('feat-css'); if (!e) { e = document.createElement('style'); e.id = 'feat-css'; document.head.append(e); }
   e.textContent = [...FEATURE.keys()].filter(id => !feat(id)).map(id => `[data-feat~="${id}"]{display:none!important}`).join('');
   [SOLID_TOWN, SOLID_SITE] = feat('models') ? [150, 60] : [Infinity, Infinity];
-  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers input').forEach(i => i.checked = map.show[i.dataset.layer]);
+  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers input').forEach(i => i.checked = map.show[i.dataset.layer]); const party = $('#b-party'); if (party) party.hidden = !feat('party') && !anyBooks();
 }
 // switch to another set of features, and bring everything on screen into line
 function setFeatures(next) {
@@ -89,7 +96,7 @@ function setFeatures(next) {
   if (turned.every(id => LAYERS.includes(id))) return;
   if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
   if (!feat('measure') && map.trip) endPick(); if (!feat('factions') && facs) closeFactions(); if (!feat('paint') && terr) closeTerrain();
-  if (!feat('party')) { stopTrek(); if (mistTool) setMistTool(null); if (partyOpen()) closeInfo(); } if (!feat('mist') && mistTool) setMistTool(null); if (hit('mist')) { map.invalidate(); if (map.t3d) map.t3d.mesh = null; }
+  if (!feat('party')) { stopTrek(); if (mistTool) setMistTool(null); } if (!feat('handouts') && handNow) handHide(); if (partyOpen() && hit('party', 'stash', 'fame', 'tale', 'handouts')) feat('party') || anyBooks() ? openParty() : closeInfo(); if (!feat('mist') && mistTool) setMistTool(null); if (hit('mist')) { map.invalidate(); if (map.t3d) map.t3d.mesh = null; }
   if (hit('sound')) soundSync(); if (hit('time')) showTime(root.time); if (hit('seasons')) showSeason(root.season);
   if (hit('models', 'shadows', 'factions', 'ferries', 'lighthouses', 'roadside', 'worlds')) map.invalidate(true);
   if (hit('worlds')) { if (!feat('worlds') && hereId()) goRealm(''); drawRealms(); }

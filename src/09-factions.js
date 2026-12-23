@@ -122,7 +122,7 @@ function drawFactions() {
   <h3>Draw territory</h3><div class="tools" role="radiogroup" aria-label="Drawing tool">${TOOLS.map(t => `<button class="btn" role="radio" aria-checked="${facs.tool === t[0]}" data-fac="tool" data-k="${t[0]}">${svg(t[2], 16)}${t[1]}</button>`).join('')}</div><p class="note" id="tool-help">${TOOL_HELP[facs.tool]}</p>
   <div class="sl"><label for="fac-size">Brush size</label><input type="range" id="fac-size" data-facs="size" min="12" max="200" value="${facs.size}" aria-describedby="fac-ends"><div class="ends" id="fac-ends"><span>Fine</span><span>Broad</span></div></div>
   <h3>Relations</h3>${live.length < 2 ? '<p class="note">Add another faction to set relations.</p>' : `<div class="ties">${live.filter(q => q[1] !== k).map(([q, i]) => `<label><span><i style="background:${factionColor(q, i)}"></i>${esc(q.name)}</span><select data-tie="${i}">${[['ally', 'Allied'], ['neutral', 'Neutral'], ['war', 'At war']].map(t => `<option value="${t[0]}" ${tieOf(d, k, i) === t[0] ? 'selected' : ''}>${t[1]}</option>`).join('')}</select></label>`).join('')}</div><p class="note">Where enemies share a border, a no man's land opens up between them. Towns caught in it are on the front line.</p>`}
-  <button class="btn wide" data-fac="del">${svg('trash', 18)}Remove this faction</button>` : '<p>Nobody claims any land here yet.</p>'}
+  ${fameBox('f' + k)}<button class="btn wide" data-fac="del">${svg('trash', 18)}Remove this faction</button>` : '<p>Nobody claims any land here yet.</p>'}
   ${d.claims ? `<button class="btn wide" data-fac="reset">${svg('undo', 18)}Clear all drawn territory</button>` : ''}</div>`;
   $('#forge .scroll').scrollTop = top; map.dirty = true;
 }
