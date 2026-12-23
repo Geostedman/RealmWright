@@ -81,6 +81,7 @@ const stamp = (ctx, s, x, y) => ctx.drawImage(s.c, x - s.ox, y - s.oy, s.w, s.h)
 
 // Icons share one 24x24 grid, used both on the map and in the panels
 const ICONS = {
+  more: 'M4.5 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0z M11.4 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0z M18.3 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0z',
   capital: 'M3 21V9l2.5 1.5V6L8 7.5V4l4-2 4 2v3.500L18.500 6v4.500L21 9v12h-6v-5a3 3 0 0 0-6 0v5z', city: 'M3 21V10h3V7h2v3h2V5l2-2 2 2v5h2V7h2v3h3v11h-6v-4a3 3 0 0 0-6 0v4z', town: 'M2 21v-8l5-4 5 4 5-7 5 7v8z M6 21v-4h2v4 M16 21v-4h2v4', village: 'M4 21v-8l8-7 8 7v8z M10 21v-5h4v5',
   dungeon: 'M5 21V11a7 7 0 0 1 14 0v10z M9 21V8 M12 21V7 M15 21V8 M5 14h14', crypt: 'M8 2h8l3 6-3 14H8L5 8z M12 6v8 M9.500 9h5', cave: 'M2 21c1-9 4-16 10-16s9 7 10 16z M8 21c0-5 1-8 4-8s4 3 4 8', ruin: 'M3 21h18 M5 21V8h3v13 M11 21v-9l3 2v7 M17 21V5h3v16 M4 8h5 M16 5h5',
   lighthouse: 'M8 21l1-12h6l1 12z M9 9V5h6v4 M9 5l3-3 3 3 M2 4l4 2 M22 4l-4 2 M8.500 15h7',

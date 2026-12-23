@@ -57,7 +57,7 @@ const TOUR = [
   ['The party', 'Your adventurers live here. Edit them, see what they own, put them on the map and send them traveling. The days pass as they go.', '#b-party', () => closeInfo(), 'heroes'],
   ['Encounter maps', 'Dungeons, ruins and even shops have a battle map inside, with your party and the enemies as markers. Click a place like this one and press the encounter map button.', '#info', () => GUIDE.find(s => s[0] === 'map')[3](), 'maps'],
   ['Change anything', 'Shape world has the land, the moods, the factions and more. Undo is always there if you change your mind.', '#b-world', () => { closeInfo(); map.home(); }],
-  ['Keep it and share it', 'Save gives you a file with everything in it. Share makes a copy for your players, without your secrets.', '#b-save, #b-share', () => closeInfo()]
+  ['Keep it and share it', 'Share makes a copy for your players, without your secrets. Under More, Save gives you a file with everything in it.', '#b-share, #top .drop', () => closeInfo()]
 ];
 let tour = null;
 function tourStart(then) {

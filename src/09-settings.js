@@ -50,7 +50,7 @@ const FEATURES = [
     ['folk', 'Townsfolk markers', 'Shopkeepers, guests and regulars', 'maps'],
     ['initiative', 'Initiative', 'The turn order', 'maps'],
     ['versus', 'Fight opening', 'A banner with both sides when initiative starts', 'initiative'],
-    ['hpbars', 'Health bars for players', 'Off hides how hurt everyone is on their screens', 'maps'],
+    ['hpbars', 'Health bars for players', 'Off hides everyone\'s HP on their screens', 'maps'],
     ['spells', 'Spell areas', 'Circles and cones that select everyone inside', 'maps'],
     ['conditions', 'Conditions', 'Poisoned, prone and so on, with rounds left', 'maps'],
     ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],
@@ -88,7 +88,7 @@ function wearFeatures() {
   let e = document.getElementById('feat-css'); if (!e) { e = document.createElement('style'); e.id = 'feat-css'; document.head.append(e); }
   e.textContent = [...FEATURE.keys()].filter(id => !feat(id)).map(id => `[data-feat~="${id}"]{display:none!important}`).join('');
   [SOLID_TOWN, SOLID_SITE] = feat('models') ? [150, 60] : [Infinity, Infinity];
-  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers input').forEach(i => i.checked = map.show[i.dataset.layer]); const party = $('#b-party'); if (party) party.hidden = !feat('party') && !feat('heroes') && !anyBooks();
+  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers [data-layer]').forEach(i => i.checked = map.show[i.dataset.layer]); const party = $('#b-party'); if (party) party.hidden = !feat('party') && !feat('heroes') && !anyBooks();
 }
 // switch to another set of features, and bring everything on screen into line
 function setFeatures(next) {
@@ -112,12 +112,19 @@ const setFeature = (id, on) => { const n = new Set(OFF); on ? n.delete(id) : n.a
 
 function openSettings() {
   const d = $('#dlg');
-  d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><p>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
+  d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><input type="search" name="look" placeholder="Search settings" aria-label="Search settings" autocomplete="off"><p data-intro>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
   <label class="detail">Drawing detail<select name="speed"><option value="auto">Automatic: lighter if this computer struggles</option><option value="full">Full detail</option><option value="lite">Lighter, for older computers</option></select></label>
-  <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div></div>
+  <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div><p class="note" data-none role="status"></p></div>
   <div class="end"><button type="button" class="btn" data-all>Turn everything on</button>${MODE === 'app' ? '<button type="button" class="btn" data-guide>Show me around</button>' : ''}<button class="btn solid">Done</button></div></form>`;
-  const sync = () => { $('[name=speed]', d).value = SPEED === 'auto-lite' ? 'auto' : SPEED; $$('input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
-  $('form', d).onchange = e => { if (e.target.name === 'speed') return setSpeed(e.target.value); setFeature(e.target.value, e.target.checked); sync(); };
+  const sync = () => { $('[name=speed]', d).value = SPEED === 'auto-lite' ? 'auto' : SPEED; $$('.setlist input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
+  // every word typed has to be in the name, the explanation or the heading of a setting
+  const look = $('[name=look]', d), find = () => {
+    const words = look.value.toLowerCase().split(/\s+/).filter(Boolean), has = t => words.every(w => t.toLowerCase().includes(w)); let n = 0;
+    for (const f of $$('.setlist fieldset', d)) { let some = 0; for (const l of $$('label', f)) { l.hidden = !has($('legend', f).textContent + ' ' + l.textContent); if (!l.hidden) some++; } f.hidden = !some; n += some; }
+    const s = $('.detail', d); s.hidden = !has(s.textContent); if (!s.hidden) n++; $('[data-intro]', d).hidden = !!words.length; $('[data-none]', d).textContent = n ? '' : `No setting has "${look.value.trim()}" in it.`;
+  };
+  look.oninput = find; look.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); if (e.key === 'Escape' && look.value) { e.preventDefault(); look.value = ''; find(); } };
+  $('form', d).onchange = e => { if (e.target === look) return; if (e.target.name === 'speed') return setSpeed(e.target.value); setFeature(e.target.value, e.target.checked); sync(); };
   $('[data-all]', d).onclick = () => { setFeatures(new Set()); sync(); $('.end .solid', d).focus(); };
   const g = $('[data-guide]', d); if (g) g.onclick = () => { d.close(); tourStart(() => guideStart(true)); };
   sync(); d.showModal();

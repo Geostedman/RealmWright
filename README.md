@@ -38,7 +38,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Add place**: put new towns, dungeons or landmarks on the map at any time
 - **Spells and areas**, beside an encounter map, puts a circle, cone, line or square on the grid. Everyone inside is selected, ready for damage or a condition. Areas such as Web can stay for a number of rounds
 - **Roll initiative** opens a fight with a VS banner: the party on one side, the foes on the other, on your screen and the players' screen. Foes hidden by the fog of war are not named there
-- **Players see HP bars**, at the top of an encounter map and in Settings: turn it off and players no longer see how hurt anybody is. You still do, on your own map
+- **Players see HP bars**, under View on an encounter map and in Settings: turn it off and players no longer see how hurt anybody is. You still do, on your own map
 - **Conditions**, such as poisoned or prone, show as badges on markers. Right-click a marker to add them, with rounds that count down as you step through initiative
 - **Sound**, the speaker button, plays background sound that follows the map: tavern chatter, rain, dripping caves, and drums in a fight
 - **Party stash** counts the money and goods the party owns. There is a shared pool and a purse for each adventurer, and you pick whose money pays. Items are shared or carried by one adventurer. Chests, jobs and shops add to it and take from it, and shops buy things back. Boats, charters and sea passage are paid from it too
@@ -46,7 +46,8 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Session journal** writes down where the party went, who they met and what they earned, then turns it into a "last time on" recap
 - **Talk to anyone** in town, or tap them in a building. Everyone has a rumor, a want and a secret, and many lead to real places on the map
 - **Handouts** are letters, wanted posters and treasure maps made from your world, shown on the players' screen
-- **Settings**, the gear at the top right, turns features on or off one by one: 3D, shadows, seasons, factions, guilds, shopping, fog of war, initiative and more. Things are only hidden, never deleted. The settings apply to all your worlds, the players' screen and the files you share. **Drawing detail**, at the top, can be full, lighter for older computers, or automatic, which switches to lighter if the map cannot keep up
+- **Beside an encounter map**, the panel has three tabs: Rooms, Party and Fight. It turns to Fight when you roll initiative. What the map shows is under View, and the rest is under More
+- **Settings**, under More at the top right, has a search box and turns features on or off one by one: 3D, shadows, seasons, factions, guilds, shopping, fog of war, initiative and more. Things are only hidden, never deleted. The settings apply to all your worlds, the players' screen and the files you share. **Drawing detail**, at the top, can be full, lighter for older computers, or automatic, which switches to lighter if the map cannot keep up
 - **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser
 - **Share**: writes one `.html` file with the world inside
   - *For players*: view only. Notes, secrets and hidden places are removed from the file

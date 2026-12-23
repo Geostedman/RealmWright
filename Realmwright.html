@@ -136,7 +136,7 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
   #dun .body { flex-direction: column; } #dun aside { width: auto; border-left: 0; border-top: 2px solid var(--ink); height: 42%; } #dun header .btn span { display: none; } #hint { top: 112px; width: max-content; max-width: 94vw; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-@media (max-width: 1560px) { #dun header.tight .btn[title] span { display: none; } }
+@media (max-width: 1420px) { #dun header.tight .btn[title] span { display: none; } }
 @media (max-width: 1100px) { #dun header .btn[title] span { display: none; } }
 .clocks { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-weight: 600; } .clocks span { display: flex; gap: 3px; }
 #dun header .clocks { margin: 0; font-size: 0; }
@@ -192,7 +192,7 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 #dun .etag { font-size: 12px; font-weight: 600; padding: 1px 7px; border: 1.5px solid color-mix(in srgb, var(--ink) 55%, transparent); border-radius: 99px; background: var(--shade); }
 
 #dun header { gap: 8px; }
-@media (max-width: 1520px) { #dun header .btn[title] span { display: none; } }
+@media (max-width: 1240px) { #dun header .btn[title] span { display: none; } }
 
 .fogbar { padding: 10px 18px 12px; border-bottom: 1.5px solid var(--ink); } .fogbar p { margin: 6px 0 8px; font-size: .9em; } .fogbar .row { display: flex; flex-wrap: wrap; gap: 6px; } .fogbar .check { font-weight: 600; }
 .heroes { padding: 10px 18px 12px; border-bottom: 1.5px solid var(--ink); } .heroes h3 { margin: 0 0 6px; font-size: 1em; } .heroes p { margin: 4px 0 8px; font-size: .9em; }
@@ -301,6 +301,16 @@ dialog:has(.welcome) { width: 660px; } .welcome .moods { grid-template-columns: 
 @keyframes vs-left { from { transform: translateX(-100%); } } @keyframes vs-right { from { transform: translateX(100%); } } @keyframes vs-up { from { opacity: 0; transform: translateY(8vmin) scale(.8); } } @keyframes vs-hit { from { opacity: 0; transform: scale(4) rotate(-12deg); } }
 @media (orientation: portrait) { .versus .us { clip-path: polygon(0 0, 100% 0, 100% 43%, 0 57%); padding: 0 0 50vh; } .versus .them { clip-path: polygon(0 57.6%, 100% 43.6%, 100% 100%, 0 100%); padding: 50vh 0 0; } .versus li, .versus li img, .versus .vq { width: 27vmin; } .versus ul:not(:has(li:nth-child(3))) :is(li, img, .vq) { width: 42vmin; } .versus ul:not(:has(li:nth-child(3))) :is(img, .vq) { height: 42vmin; line-height: 42vmin; } .versus li img, .versus .vq { height: 27vmin; } .versus .vq { line-height: 27vmin; } }
 @media (prefers-reduced-motion: reduce) { .versus * { animation: none !important; } }
+
+/* lists that open below a button, and the panel beside an encounter map */
+.drop, .drop[open] { position: relative; padding: 0; border: 0; background: none; } .drop > summary { padding: 0 13px; justify-content: center; align-items: center; gap: 8px; } .drop > summary span { color: inherit; font-size: 15px; } .drop[open] > summary { background: var(--ink); color: var(--paper); }
+.drop-in { position: absolute; right: 0; top: calc(100% + 6px); z-index: 9; width: 250px; max-height: calc(100vh - 90px); overflow-y: auto; padding: 12px 14px; display: grid; gap: 11px; background: var(--paper); border: 2px solid var(--ink); border-radius: 12px 16px 11px 17px / 16px 11px 17px 12px; box-shadow: 0 6px 18px rgb(0 0 0 / .18); } .drop.to-right .drop-in { right: auto; left: 0; }
+.drop-in hr { width: 100%; margin: 0; border: 0; border-top: 1.5px solid var(--ink); } .drop-in select { flex: 1; } .drop-in .btn.btn.btn.btn { width: 100%; padding: 0 10px; justify-content: flex-start; border-color: transparent; } .drop-in .btn.btn.btn.btn:hover { background: var(--shade); } .drop-in .btn.sound-btn[aria-pressed=true] { background: var(--shade); color: var(--ink); } #top .drop-in .btn.btn.btn span, #dun header .drop-in .btn.btn.btn.btn span { display: inline; }
+#top .drop-in:has(.btn), #dun .drop-in:has(> .btn) { gap: 2px; padding: 6px; }
+#tools:has(> .pop:not([hidden])) { z-index: 5; } #layers { width: 268px; max-height: calc(100vh - 90px); overflow-y: auto; } #layers #colors { width: auto; max-height: none; overflow: visible; display: grid; gap: 9px; } #layers #colors fieldset:first-child { border-top: 1.5px solid var(--ink); padding-top: 8px; }
+#dun .tabs { position: sticky; top: 0; z-index: 2; display: flex; background: var(--paper); border-bottom: 2px solid var(--ink); } #dun .tabs button { flex: 1; min-height: 44px; font: 600 16px/1 var(--serif); color: var(--mute); background: none; border: 0; border-bottom: 4px solid transparent; cursor: pointer; } #dun .tabs button:hover { background: var(--shade); } #dun .tabs button[aria-selected=true] { color: var(--ink); border-color: var(--ink); }
+#dun aside[data-tab=rooms] > :is(.books, .heroes, .party, .initiative, .areas), #dun aside[data-tab=party] > :not(.tabs, .books, .heroes, .party), #dun aside[data-tab=fight] > :not(.tabs, .initiative, .areas) { display: none; }
+@media (max-width: 760px) { .drop-in, .drop.to-right .drop-in { position: fixed; left: 12px; right: 12px; top: auto; width: auto; margin-top: 6px; } }
 </style>
 </head>
 <body>
@@ -3564,6 +3574,7 @@ const stamp = (ctx, s, x, y) => ctx.drawImage(s.c, x - s.ox, y - s.oy, s.w, s.h)
 
 // Icons share one 24x24 grid, used both on the map and in the panels
 const ICONS = {
+  more: 'M4.5 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0z M11.4 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0z M18.3 12a.6.6 0 1 0 1.2 0 .6.6 0 1 0-1.2 0z',
   capital: 'M3 21V9l2.5 1.5V6L8 7.5V4l4-2 4 2v3.500L18.500 6v4.500L21 9v12h-6v-5a3 3 0 0 0-6 0v5z', city: 'M3 21V10h3V7h2v3h2V5l2-2 2 2v5h2V7h2v3h3v11h-6v-4a3 3 0 0 0-6 0v4z', town: 'M2 21v-8l5-4 5 4 5-7 5 7v8z M6 21v-4h2v4 M16 21v-4h2v4', village: 'M4 21v-8l8-7 8 7v8z M10 21v-5h4v5',
   dungeon: 'M5 21V11a7 7 0 0 1 14 0v10z M9 21V8 M12 21V7 M15 21V8 M5 14h14', crypt: 'M8 2h8l3 6-3 14H8L5 8z M12 6v8 M9.500 9h5', cave: 'M2 21c1-9 4-16 10-16s9 7 10 16z M8 21c0-5 1-8 4-8s4 3 4 8', ruin: 'M3 21h18 M5 21V8h3v13 M11 21v-9l3 2v7 M17 21V5h3v16 M4 8h5 M16 5h5',
   lighthouse: 'M8 21l1-12h6l1 12z M9 9V5h6v4 M9 5l3-3 3 3 M2 4l4 2 M22 4l-4 2 M8.500 15h7',
@@ -5637,7 +5648,7 @@ const TOUR = [
   ['The party', 'Your adventurers live here. Edit them, see what they own, put them on the map and send them traveling. The days pass as they go.', '#b-party', () => closeInfo(), 'heroes'],
   ['Encounter maps', 'Dungeons, ruins and even shops have a battle map inside, with your party and the enemies as markers. Click a place like this one and press the encounter map button.', '#info', () => GUIDE.find(s => s[0] === 'map')[3](), 'maps'],
   ['Change anything', 'Shape world has the land, the moods, the factions and more. Undo is always there if you change your mind.', '#b-world', () => { closeInfo(); map.home(); }],
-  ['Keep it and share it', 'Save gives you a file with everything in it. Share makes a copy for your players, without your secrets.', '#b-save, #b-share', () => closeInfo()]
+  ['Keep it and share it', 'Share makes a copy for your players, without your secrets. Under More, Save gives you a file with everything in it.', '#b-share, #top .drop', () => closeInfo()]
 ];
 let tour = null;
 function tourStart(then) {
@@ -6093,7 +6104,7 @@ function hallBoard(site, D) {
 const onBoard = (gx, gy) => dun.board && dist(gx, gy, dun.board.x, dun.board.y) < .85;
 // at the table the storyteller has the list beside the map. Without that list, the board opens as players see it
 function readBoard() {
-  const b = dun.board, e = $('#dun .quests'); if (e) { e.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+  const b = dun.board, e = $('#dun .quests'); if (e) { setDunTab('rooms'); e.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
   const d = $('#dlg'); d.innerHTML = `<form method="dialog"><h2>${esc(guildById(b.guild).name)}</h2>${jobsBox(`seen|${b.guild}|${b.town}`)}<div class="end"><button class="btn solid">Close</button></div></form>`; d.onclick = ev => { const q = ev.target.closest('[data-jobdo]'); if (q) jobClick(q); }; d.showModal();
 }
 function drawBoardMark(g, img) {
@@ -7879,7 +7890,7 @@ const FEATURES = [
     ['folk', 'Townsfolk markers', 'Shopkeepers, guests and regulars', 'maps'],
     ['initiative', 'Initiative', 'The turn order', 'maps'],
     ['versus', 'Fight opening', 'A banner with both sides when initiative starts', 'initiative'],
-    ['hpbars', 'Health bars for players', 'Off hides how hurt everyone is on their screens', 'maps'],
+    ['hpbars', 'Health bars for players', 'Off hides everyone\'s HP on their screens', 'maps'],
     ['spells', 'Spell areas', 'Circles and cones that select everyone inside', 'maps'],
     ['conditions', 'Conditions', 'Poisoned, prone and so on, with rounds left', 'maps'],
     ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],
@@ -7917,7 +7928,7 @@ function wearFeatures() {
   let e = document.getElementById('feat-css'); if (!e) { e = document.createElement('style'); e.id = 'feat-css'; document.head.append(e); }
   e.textContent = [...FEATURE.keys()].filter(id => !feat(id)).map(id => `[data-feat~="${id}"]{display:none!important}`).join('');
   [SOLID_TOWN, SOLID_SITE] = feat('models') ? [150, 60] : [Infinity, Infinity];
-  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers input').forEach(i => i.checked = map.show[i.dataset.layer]); const party = $('#b-party'); if (party) party.hidden = !feat('party') && !feat('heroes') && !anyBooks();
+  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers [data-layer]').forEach(i => i.checked = map.show[i.dataset.layer]); const party = $('#b-party'); if (party) party.hidden = !feat('party') && !feat('heroes') && !anyBooks();
 }
 // switch to another set of features, and bring everything on screen into line
 function setFeatures(next) {
@@ -7941,12 +7952,19 @@ const setFeature = (id, on) => { const n = new Set(OFF); on ? n.delete(id) : n.a
 
 function openSettings() {
   const d = $('#dlg');
-  d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><p>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
+  d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><input type="search" name="look" placeholder="Search settings" aria-label="Search settings" autocomplete="off"><p data-intro>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
   <label class="detail">Drawing detail<select name="speed"><option value="auto">Automatic: lighter if this computer struggles</option><option value="full">Full detail</option><option value="lite">Lighter, for older computers</option></select></label>
-  <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div></div>
+  <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div><p class="note" data-none role="status"></p></div>
   <div class="end"><button type="button" class="btn" data-all>Turn everything on</button>${MODE === 'app' ? '<button type="button" class="btn" data-guide>Show me around</button>' : ''}<button class="btn solid">Done</button></div></form>`;
-  const sync = () => { $('[name=speed]', d).value = SPEED === 'auto-lite' ? 'auto' : SPEED; $$('input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
-  $('form', d).onchange = e => { if (e.target.name === 'speed') return setSpeed(e.target.value); setFeature(e.target.value, e.target.checked); sync(); };
+  const sync = () => { $('[name=speed]', d).value = SPEED === 'auto-lite' ? 'auto' : SPEED; $$('.setlist input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
+  // every word typed has to be in the name, the explanation or the heading of a setting
+  const look = $('[name=look]', d), find = () => {
+    const words = look.value.toLowerCase().split(/\s+/).filter(Boolean), has = t => words.every(w => t.toLowerCase().includes(w)); let n = 0;
+    for (const f of $$('.setlist fieldset', d)) { let some = 0; for (const l of $$('label', f)) { l.hidden = !has($('legend', f).textContent + ' ' + l.textContent); if (!l.hidden) some++; } f.hidden = !some; n += some; }
+    const s = $('.detail', d); s.hidden = !has(s.textContent); if (!s.hidden) n++; $('[data-intro]', d).hidden = !!words.length; $('[data-none]', d).textContent = n ? '' : `No setting has "${look.value.trim()}" in it.`;
+  };
+  look.oninput = find; look.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); if (e.key === 'Escape' && look.value) { e.preventDefault(); look.value = ''; find(); } };
+  $('form', d).onchange = e => { if (e.target === look) return; if (e.target.name === 'speed') return setSpeed(e.target.value); setFeature(e.target.value, e.target.checked); sync(); };
   $('[data-all]', d).onclick = () => { setFeatures(new Set()); sync(); $('.end .solid', d).focus(); };
   const g = $('[data-guide]', d); if (g) g.onclick = () => { d.close(); tourStart(() => guideStart(true)); };
   sync(); d.showModal();
@@ -9249,7 +9267,7 @@ function roomAt(D, x, y) { let i = D.rooms.findIndex(o => o.cells.some(c => c[0]
 // change the encounter without losing the spot being looked at
 function changeRoom(fn) {
   const k = dun; let poi = k.poi; if (poi.inside) poi = editSite(poi, fn); else { change(() => fn(poi), { light: true }); if (!$('#info').hidden) openPlace(poi); }
-  openDungeon(poi, k.level, k.level); Object.assign(dun, { x: k.x, y: k.y, s: k.s, hot: k.hot }); dunDraw(); const li = $(`#dun li[data-r="${k.hot}"]`); if (li) { li.classList.add('on'); li.scrollIntoView({ block: 'nearest' }); }
+  openDungeon(poi, k.level, k.level); Object.assign(dun, { x: k.x, y: k.y, s: k.s, hot: k.hot }); dunDraw(); const li = $(`#dun li[data-r="${k.hot}"]`); if (li) { li.classList.add('on'); seeRoom(k.hot); }
 }
 function addToRoom(q) { const l = dun.level; changeRoom(p => { p.extras = { ...(p.extras || {}) }; p.extras[l] = [...(p.extras[l] || []), { ...q, id: 'e' + world.doc.nextId++ }]; }); }
 function dropExtra(id) { const l = dun.level; changeRoom(p => { if (id.startsWith('q:')) { p.quests = p.quests.filter(q => 'q:' + q.job !== id); return; } p.extras = { ...p.extras, [l]: p.extras[l].filter(q => q.id !== id) }; }); toast('Removed. Undo brings it back.'); }
@@ -9672,6 +9690,9 @@ const PEOPLE = [['settlements', 'Settlements', 'Wilderness', 'Crowded', 0, 100],
 const SHAPES = [['continents', 'Continents'], ['pangaea', 'One great land'], ['twin', 'Two rivals'], ['islands', 'Archipelago'], ['inland', 'Inland sea']];
 const SEEDS = L('Aldermoor|Wintersun|Old Copper|Nine Keys|Saltglass|Hearthfall|Mothwing|Grey Harbour|Lanternfish|Thornapple|Quiet Giant|Emberlight|Paper Moon|Foxglove|Long Division|Seventh Bell');
 
+// a button that opens a small list below it. It closes by itself: see the pointerdown and Escape handlers
+const dropMenu = (name, icon, inner) => `<details class="drop"><summary class="btn" aria-label="${name}">${svg(icon)}<span>${name}</span></summary><div class="drop-in">${inner}</div></details>`, dropsShut = but => { let n = 0; for (const d of $$('details.drop[open]')) if (!but || !d.contains(but)) { d.open = false; n++; } return n; };
+const colorsHtml = () => `${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}`;
 function build() {
   document.body.className = 'ink mode-' + MODE;
   document.body.innerHTML = `
@@ -9680,14 +9701,14 @@ function build() {
     ${PLAYER ? `<h1 class="title"></h1>` : `<button class="btn" id="b-world" aria-expanded="false" aria-controls="forge">${svg('sliders')}<span>Shape world</span></button><input id="title" class="title" aria-label="World name" spellcheck="false" maxlength="60">`}
     <div class="find" data-feat="search"><label>${svg('search', 18)}<input id="find" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></label><ul id="found" hidden></ul></div>
     ${PLAYER ? '' : `<button class="btn" id="b-add" data-feat="adding">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button><button class="btn" id="b-party" title="The party: where they are, and where they go next">${svg('banner')}<span>Party</span></button>
-    <span class="gap"></span><button class="btn" id="b-present" data-feat="present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" id="b-open">${svg('open')}<span>Open</span></button><button class="btn" id="b-save">${svg('save')}<span>Save</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button><button class="btn icon" id="b-set" title="Settings" aria-label="Settings" aria-haspopup="dialog">${svg('gear')}</button>`}
+    <span class="gap"></span><button class="btn" id="b-present" data-feat="present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button>
+    ${dropMenu('More', 'more', `<button class="btn" id="b-save">${svg('save')}<span>Save to a file</span></button><button class="btn" id="b-open">${svg('open')}<span>Open a file</span></button><button class="btn" id="b-png">${svg('image')}<span>Save picture</span></button><button class="btn sound-btn" id="b-sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button><button class="btn" id="b-set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button>`)}`}
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
-  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" data-feat="view3d" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag or Shift-drag: up and down to tilt, sideways to turn"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-north" hidden aria-label="Face north again" title="Face north again"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l4 10H8z" fill="currentColor"/><path d="M8 12l4 10 4-10"/></svg></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon sound-btn" id="b-sound" data-feat="sound" aria-label="Sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}</button><button class="btn icon" id="b-full" hidden></button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
-    <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label ${FEATURE.get(l[0])[3] ? `data-feat="${FEATURE.get(l[0])[3]}"` : ''}><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
-    <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
-    <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
+  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" data-feat="view3d" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag or Shift-drag: up and down to tilt, sideways to turn"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-north" hidden aria-label="Face north again" title="Face north again"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l4 10H8z" fill="currentColor"/><path d="M8 12l4 10 4-10"/></svg></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button>${PLAYER ? `<button class="btn icon sound-btn" id="b-sound" data-feat="sound" aria-label="Sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}</button>` : ''}<button class="btn icon" id="b-full" hidden></button>${PLAYER ? `<button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>` : ''}
+    <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label ${FEATURE.get(l[0])[3] ? `data-feat="${FEATURE.get(l[0])[3]}"` : ''}><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}${PLAYER ? '' : `<div id="colors">${colorsHtml()}</div>`}</div>
+    ${PLAYER ? `<button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button><div id="colors" class="pop" hidden>${colorsHtml()}</div>` : ''}</div>
   <div id="almanac">${calHtml()}${dayHtml()}</div><div id="realms" role="group" aria-label="Realm" hidden></div>
   <div id="hint" role="status" hidden></div><div id="toast" role="status" aria-live="polite"></div>
   <div id="busy" hidden><div><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.globe}"/></svg><p>Raising mountains</p></div></div>
@@ -9712,7 +9733,7 @@ function start() {
   let doc = EMBED && EMBED.doc, fresh = false;
   if (!doc && MODE === 'app') { try { doc = JSON.parse(localStorage.getItem(KEY)); } catch { /* storage blocked */ } }
   if (doc) setInk(doc.ink || 'white'); else fresh = true;
-  busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh ? MODE !== 'app' : MODE === 'app') toggleForge(innerWidth > 900); map.home(); if (MODE === 'app') fresh ? welcome() : guideRead().done && guideStart(); });
+  busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh && MODE !== 'app') toggleForge(innerWidth > 900); map.home(); if (MODE === 'app') fresh ? welcome() : guideRead().done && guideStart(); });
 }
 function show(keepView) {
   showTime(root.time); showSeason(root.season);
@@ -9935,11 +9956,17 @@ function weatherFor(poi) {
   return ['clear', 'wind', 'rain', 'storm', ...(hot ? [] : ['snow']), ...(cold ? ['blizzard'] : []), ...(sandy ? ['sand'] : [])];
 }
 // from: the floor the party was on, so they arrive by the stairs between the two, or stay put when it is the same floor
+// the panel beside an encounter map shows one of these at a time
+let dunTab = 'rooms';
+const dunTabs = D => `<div class="tabs" role="tablist" aria-label="Beside the map">${[['rooms', D.field ? 'Places' : 'Rooms'], ['party', 'Party'], ['fight', 'Fight']].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="${k === dunTab}">${n}</button>`).join('')}</div>`;
+function setDunTab(k) { dunTab = k; const e = $('#dun aside'); if (!e) return; e.dataset.tab = k; e.scrollTop = 0; $$('[data-tab]', e).forEach(b => b.setAttribute('aria-selected', b.dataset.tab === k)); }
+// a room picked on the map is shown in the panel, but never in the place of a fight that is going on
+function seeRoom(i, smooth) { const li = $(`#dun li[data-r="${i}"]`); if (!li) return; if (dunTab !== 'rooms') { if (dun.init) return; setDunTab('rooms'); } li.scrollIntoView({ block: 'nearest', ...(smooth ? { behavior: 'smooth' } : {}) }); }
 function openDungeon(poi, level = 0, from = null) {
   if (!feat('maps')) return; stopDunAnim(); const stood = dun && dun.tokens && from === level ? new Map(dun.tokens.filter(t => t.role === 'hero').map(t => [t.hero, t])) : null;
   const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = feat('grid') && !(dun && dun.grid === false);
   const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = feat('anim') && !(dun && dun.anim === false), light = feat('light') && !(dun && dun.light === false), weather = D.field && WEATHERS[poi.weather] ? poi.weather : 'clear', skies = D.field ? weatherFor(poi) : [];
-  const party = world.doc.party || { level: 3, size: 4 }; level = D.level;
+  const party = world.doc.party || { level: 3, size: 4 }; level = D.level; if (!dun || dun.poi.id !== poi.id) dunTab = 'rooms';
   // everyone is placed first and only then left out, so the rest stand where they always do
   const all = spawnEnemyTokens(D, party); all.push(...spawnPeople(D, all)); const tokens = all.filter(t => t.role === 'npc' ? feat('folk') && (!t.stall || feat('markets')) : feat('foes')); foeLoad(poi, level, tokens); tokens.push(...heroTokens(D, tokens, from).map(t => { const o = stood && stood.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; }));
   dun = { poi, D, gm, grid, showEnemies, anim, light, fogTool: null, fogVer: 0, sel: new Set(), box: null, frame: 0, tokens, hoverTok: null, dragTok: null, level, x: 0, y: 0, s: 1, hot: -1 };
@@ -9948,8 +9975,10 @@ function openDungeon(poi, level = 0, from = null) {
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
   el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
-  <label class="check" data-feat="grid"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check" data-feat="anim"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check" data-feat="weather">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${skies.concat(skies.includes(weather) ? [] : [weather]).map(k => `<option value="${k}" ${k === weather ? 'selected' : ''}>${WEATHERS[k].name}</option>`).join('')}</select></label>` : ''}${darknessOf(D) ? `<label class="check" data-feat="light" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" ${feat('foes') || feat('folk') && D.house ? '' : 'hidden'} title="${D.house ? 'Show markers for everyone in the building' : 'Automatically place draggable tokens where enemies spawn'}"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> ${D.house ? 'People' : 'Enemy markers'}</label>${gm && tokens.some(t => t.role !== 'hero') ? `<button class="btn small" data-d="respawn" title="Put everyone but the adventurers back where they started" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check" data-feat="maps" title="Off hides how hurt everyone is on the players' screens. You still see it"><input type="checkbox" data-d="hpbars" ${feat('hpbars') ? 'checked' : ''}> Players see HP bars</label><label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="present" data-feat="present" aria-pressed="${!!(pres && !pres.closed)}" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn icon sound-btn" data-d="sound" data-feat="sound" aria-label="Sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}</button><button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button>${PLAYER ? '' : `<button class="btn icon" data-d="set" title="Settings" aria-label="Settings" aria-haspopup="dialog">${svg('gear')}</button>`}</header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside>${dun.shop ? `<div class="shopbar"><button class="btn small solid" data-d="shop">${svg('person', 16)}${dun.shop.s.merchants ? 'Everything in this market' : `What ${esc(dun.shop.s.owner.split(' ')[0])} sells`}</button></div>` : ''}${booksBar()}${fogBar()}${heroesHtml()}<div class="initiative" data-feat="initiative">${initHtml()}</div><div class="areas" data-feat="spells">${areaHtml()}</div><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}${dun.board ? `<div class="quests">${jobsBox(`hall|${dun.board.guild}|${dun.board.town}`)}</div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.filter(t => t !== 'Trapped' || feat('traps')).map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${(feat('traps') ? [...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])] : []).map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot && feat('treasure') ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(feat('treasure') && o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}${lootBtn(i)}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  ${PLAYER ? '' : `<button class="btn" data-d="present" data-feat="present" aria-pressed="${!!(pres && !pres.closed)}" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button>`}
+  ${dropMenu('View', 'layers', `<label class="check" data-feat="grid"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check" data-feat="anim"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${darknessOf(D) ? `<label class="check" data-feat="light" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check" data-feat="weather">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${skies.concat(skies.includes(weather) ? [] : [weather]).map(k => `<option value="${k}" ${k === weather ? 'selected' : ''}>${WEATHERS[k].name}</option>`).join('')}</select></label>` : ''}${PLAYER ? '' : `<label class="check" ${feat('foes') || feat('folk') && D.house ? '' : 'hidden'} title="${D.house ? 'Show markers for everyone in the building' : 'Automatically place draggable tokens where enemies spawn'}"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> ${D.house ? 'People' : 'Enemy markers'}</label><hr><label class="check" data-feat="maps" title="Off hides how hurt everyone is on the players' screens. You still see it"><input type="checkbox" data-d="hpbars" ${feat('hpbars') ? 'checked' : ''}> Players see HP bars</label><label class="check" title="Off shows you the map as players see it"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label>`}`)}
+  ${dropMenu('More', 'more', `${PLAYER ? '' : `${gm && tokens.some(t => t.role !== 'hero') ? `<button class="btn" data-d="respawn" ${showEnemies ? '' : 'hidden'}>${svg('undo')}<span>Put everyone back</span></button>` : ''}<button class="btn" data-d="reroll" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png">${svg('image')}<span>Save picture</span></button><button class="btn sound-btn" data-d="sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button>${PLAYER ? '' : `<button class="btn" data-d="set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button>`}`)}</header>
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside data-tab="${dunTab}">${dunTabs(D)}${dun.shop ? `<div class="shopbar"><button class="btn small solid" data-d="shop">${svg('person', 16)}${dun.shop.s.merchants ? 'Everything in this market' : `What ${esc(dun.shop.s.owner.split(' ')[0])} sells`}</button></div>` : ''}${booksBar()}${fogBar()}${heroesHtml()}<div class="initiative" data-feat="initiative">${initHtml()}</div><div class="areas" data-feat="spells">${areaHtml()}</div><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}${dun.board ? `<div class="quests">${jobsBox(`hall|${dun.board.guild}|${dun.board.town}`)}</div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.filter(t => t !== 'Trapped' || feat('traps')).map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${(feat('traps') ? [...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])] : []).map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot && feat('treasure') ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(feat('treasure') && o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}${lootBtn(i)}</li>`).join('')}</ol></aside>` : ''}</div>`;
   el.hidden = false; paintDungeon(); if (gm) { for (const c of dun.img.anim.chests || []) if (c.room != null && isLooted(c.room)) c.opened = true; tellVisit(poi); } fitDungeon(); startDunAnim(); soundButtons();
   // the bar above can change height by itself, and the map must keep the size that clicks are measured by
   new ResizeObserver(() => { const c = $('#dun .stage canvas'); if (c && !el.hidden && dun && dun.img && (Math.abs(c.height - c.clientHeight * dun.d) > 2 || Math.abs(c.width - c.clientWidth * dun.d) > 2)) fitDungeon(); }).observe($('.stage', el));
@@ -10175,7 +10204,7 @@ function initStart() {
     const list = [...hs.map(t => { const n = parseInt(v['h_' + t.hero]); return { key: t.id, name: t.name, ids: [t.id], hero: true, bonus: 0, roll: isNaN(n) ? d20() : n }; }),
       ...[...groups.entries()].map(([k, g]) => ({ key: k, name: g.ids.length > 1 ? `${g.name} ×${g.ids.length}` : g.name, ids: g.ids, bonus: g.bonus, roll: d20() + g.bonus }))];
     if (!list.length) { toast('Nobody to put in the turn order yet'); return; }
-    dun.init = { list, turn: 0, round: 1, no: 1 + Math.floor(Math.random() * 1e6) }; initSort(); if (!initAlive(dun.init.list[0])) initStep(1, true); initPanel(true); dunDraw(); setTimeout(versusStart, 60);
+    setDunTab('fight'); dun.init = { list, turn: 0, round: 1, no: 1 + Math.floor(Math.random() * 1e6) }; initSort(); if (!initAlive(dun.init.list[0])) initStep(1, true); initPanel(true); dunDraw(); setTimeout(versusStart, 60);
   });
 }
 function initStep(d, quiet) {
@@ -10219,7 +10248,7 @@ function focusRoom2(i) {
   const D = dun.D, o = D.rooms[i];
   if (i < 0 || !o || dun.focus === i) { dun.focus = null; toast(pres && !pres.closed ? "Players' screen shows everything revealed again" : 'Showing the whole map'); fitDungeon(); return; }
   dun.focus = i; dun.hot = i; $$('#dun li[data-r]').forEach((l, k) => l.classList.toggle('on', k === i));
-  const li = $(`#dun li[data-r="${i}"]`); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  seeRoom(i, true);
   const b = roomBox(o), P = dun.img.P, r = $('#dun .stage').getBoundingClientRect(), bw = (b[2] - b[0] + 3) * P, bh = (b[3] - b[1] + 3) * P;
   dun.s = clamp(Math.min(r.width / bw, r.height / bh), .3, 3); dun.x = r.width / 2 - ((b[0] + b[2]) / 2 * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - ((b[1] + b[3]) / 2 * P + dun.img.pad) * dun.s;
   toast(`Focused on ${o.n}. ${o.name}${pres && !pres.closed ? ", on the players' screen too" : ''}. Double-click it again to see everything.`); dunDraw();
@@ -10345,7 +10374,7 @@ function wireDungeon() {
   const hold = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch {} };
   const redo = l => { const k = dun; openDungeon(k.poi, l, k.level); };
   const mark = () => $$('li[data-r]', el).forEach((l, i) => l.classList.toggle('on', i === dun.hot));
-  const focusRoom = idx => { if (idx < 0 || idx >= dun.D.rooms.length) return; dun.hot = idx; mark(); const li = $('li[data-r="' + idx + '"]', el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  const focusRoom = idx => { if (idx < 0 || idx >= dun.D.rooms.length) return; dun.hot = idx; mark(); seeRoom(idx, true); };
   const showTip = (text, sx, sy) => {
     const tip = $('.dun-tip', el); if (!tip) return;
     if (!text) { tip.hidden = true; return; }
@@ -10356,7 +10385,7 @@ function wireDungeon() {
   el.addEventListener('click', e => {
     const jb = e.target.closest('[data-jobdo]'); if (jb) { jobClick(jb); return; } const rm = e.target.closest('[data-rm]'); if (rm) return dropExtra(rm.dataset.rm); if (e.target.closest('.stat')) return; const b = e.target.closest('button'), li = e.target.closest('li[data-r]');
     if (li) { dun.hot = +li.dataset.r; const o = dun.D.rooms[dun.hot], P = dun.img.P, r = $('.stage', el).getBoundingClientRect(); dun.s = Math.max(dun.s, .9); dun.x = r.width / 2 - (o.cx * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - (o.cy * P + dun.img.pad) * dun.s; mark(); dunDraw(); return; }
-    if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d;
+    if (!b) return; if (b.dataset.tab) return setDunTab(b.dataset.tab); if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d;
     if (k === 'close') closeDungeon(); if (b.closest('.areas')) return areaClick(b); if (b.dataset.icond) { const t = dun.tokens.find(q => q.id === b.dataset.icond); if (t) condDialog([t]); return; }
     if (k === 'shop' && dun.shop) openShop(dun.shop.town, dun.shop.s);
     if (k === 'trouble') newInside(dun.poi, s => openDungeon(s), true);
@@ -10495,7 +10524,7 @@ function wireDungeon() {
       const tr = dun.gm ? hitDunProp(dun.img.anim && dun.img.anim.traps, gx, gy) : null;
       if (tr) { tr.disarmed = !tr.disarmed; if (tr.room != null) focusRoom(tr.room); toast(tr.disarmed ? 'Trap disarmed / sprung' : 'Trap re-armed'); dunDraw(); return; }
       dun.hot = dun.D.rooms.findIndex(o => o.cells.some(c => c[0] === x && c[1] === y));
-      mark(); const li = $('li[data-r="' + dun.hot + '"]', el); if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); dunDraw();
+      mark(); seeRoom(dun.hot, true); dunDraw();
     }
     drag = null;
   });
@@ -10554,15 +10583,18 @@ function wire() {
     const d = $('.tilt-deg', b); if (d) d.textContent = r > 0 ? r + '°' : '';
     b.classList.toggle('has-deg', r > 0);
   };
-  const pops = [['#b-layers', '#layers'], ['#b-colors', '#colors']], popUp = id => pops.forEach(([b, p]) => { const show = p === id && $(p).hidden; $(p).hidden = !show; $(b).setAttribute('aria-expanded', show); });
+  const pops = [['#b-layers', '#layers'], ['#b-colors', '#colors']].filter(q => $(q[0])), popUp = id => pops.forEach(([b, p]) => { const show = p === id && $(p).hidden; $(p).hidden = !show; $(b).setAttribute('aria-expanded', show); });
   pops.forEach(([b, p]) => on(b, 'click', () => popUp(p)));
-  on('#layers', 'change', e => setFeature(e.target.dataset.layer, e.target.checked));
+  on('#layers', 'change', e => { if (e.target.dataset.layer) setFeature(e.target.dataset.layer, e.target.checked); });
   on('#colors', 'change', e => { world.doc.ink = e.target.value; setInk(e.target.value); if (!$('#dun').hidden) { paintDungeon(); dunDraw(); } const p = world.byId.get(map.sel); if (p && !$('#info').hidden) openPoi(p, true); if (!PLAYER) stash(); });
   on('#b-png', 'click', () => { map.c.toBlob(b => download(b, fileName(world.doc.title) + ' map.png')); });
   on('#find', 'input', e => find(e.target.value)); on('#find', 'keydown', e => { if (e.key === 'Enter') { const b = $('#found button'); if (b) b.click(); } if (e.key === 'Escape') { e.target.value = ''; find(''); } });
-  document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; dropsShut(e.target); });
+  document.addEventListener('click', e => { if (e.target.closest('.drop-in button')) dropsShut(); });
+  document.addEventListener('toggle', e => { const d = e.target; if (d.matches && d.matches('.drop') && d.open) d.classList.toggle('to-right', d.getBoundingClientRect().right < 270); }, true);
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
   addEventListener('keydown', e => { if ((e.key === 'n' || e.key === 'N') && dun && dun.init && feat('initiative') && !$('#dun').hidden && !$('#dlg').open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { initStep(1); return; }
+  if (e.key === 'Escape' && !$('#dlg').open && dropsShut()) return;
   if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && dun.aim) { dun.sel.clear(); aimStop(); } else if (dun && (dun.held || dun.sel && dun.sel.size)) { dun.held = null; dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); mistTool ? setMistTool(null) : terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
   on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-party', 'click', () => partyOpen() ? closeInfo() : openParty()); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());

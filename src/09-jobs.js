@@ -132,7 +132,7 @@ function hallBoard(site, D) {
 const onBoard = (gx, gy) => dun.board && dist(gx, gy, dun.board.x, dun.board.y) < .85;
 // at the table the storyteller has the list beside the map. Without that list, the board opens as players see it
 function readBoard() {
-  const b = dun.board, e = $('#dun .quests'); if (e) { e.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+  const b = dun.board, e = $('#dun .quests'); if (e) { setDunTab('rooms'); e.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
   const d = $('#dlg'); d.innerHTML = `<form method="dialog"><h2>${esc(guildById(b.guild).name)}</h2>${jobsBox(`seen|${b.guild}|${b.town}`)}<div class="end"><button class="btn solid">Close</button></div></form>`; d.onclick = ev => { const q = ev.target.closest('[data-jobdo]'); if (q) jobClick(q); }; d.showModal();
 }
 function drawBoardMark(g, img) {

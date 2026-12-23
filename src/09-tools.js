@@ -738,7 +738,7 @@ function roomAt(D, x, y) { let i = D.rooms.findIndex(o => o.cells.some(c => c[0]
 // change the encounter without losing the spot being looked at
 function changeRoom(fn) {
   const k = dun; let poi = k.poi; if (poi.inside) poi = editSite(poi, fn); else { change(() => fn(poi), { light: true }); if (!$('#info').hidden) openPlace(poi); }
-  openDungeon(poi, k.level, k.level); Object.assign(dun, { x: k.x, y: k.y, s: k.s, hot: k.hot }); dunDraw(); const li = $(`#dun li[data-r="${k.hot}"]`); if (li) { li.classList.add('on'); li.scrollIntoView({ block: 'nearest' }); }
+  openDungeon(poi, k.level, k.level); Object.assign(dun, { x: k.x, y: k.y, s: k.s, hot: k.hot }); dunDraw(); const li = $(`#dun li[data-r="${k.hot}"]`); if (li) { li.classList.add('on'); seeRoom(k.hot); }
 }
 function addToRoom(q) { const l = dun.level; changeRoom(p => { p.extras = { ...(p.extras || {}) }; p.extras[l] = [...(p.extras[l] || []), { ...q, id: 'e' + world.doc.nextId++ }]; }); }
 function dropExtra(id) { const l = dun.level; changeRoom(p => { if (id.startsWith('q:')) { p.quests = p.quests.filter(q => 'q:' + q.job !== id); return; } p.extras = { ...p.extras, [l]: p.extras[l].filter(q => q.id !== id) }; }); toast('Removed. Undo brings it back.'); }
