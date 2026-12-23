@@ -155,8 +155,9 @@ function guildClick(b) {
   if (b.dataset.mixguilds != null) { mixGuilds(); return true; }
   if (b.dataset.newguild != null) { editGuild(null); return true; } return false;
 }
-const shownGuilds = () => [...(hallsOf(ADV).length ? [ADV_GUILD] : []), ...(world.doc.guilds || [])];
-const guildsHtml = () => `<div class="guilds" data-feat="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${shownGuilds().length ? `<div class="facs">${shownGuilds().map(g => { const n = hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${n} hall${n === 1 ? '' : 's'}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${(world.doc.guilds || []).length > 1 ? `<button class="btn wide" data-mixguilds>${svg('dice', 18)}Mix guilds between towns</button>` : ''}${jobsBox('log')}</div>`;
+// saying exactly which capitals have a hall means laying out every one of them, so the list does not
+const shownGuilds = () => [...(world.towns.some(p => wantsAdv(world, p)) ? [ADV_GUILD] : []), ...(world.doc.guilds || [])];
+const guildsHtml = () => `<div class="guilds" data-feat="guilds"><h3>Guilds</h3><p class="note">A guild can have halls in many towns.</p>${shownGuilds().length ? `<div class="facs">${shownGuilds().map(g => { const n = g.id === ADV ? 0 : hallsOf(g.id).length; return `<button data-guild="${g.id}"><b>${esc(g.name)}</b><span>${g.id === ADV ? 'In capitals' : `${n} hall${n === 1 ? '' : 's'}`}</span></button>`; }).join('')}</div>` : ''}<button class="btn wide" data-newguild>${svg('plus', 18)}Add a guild</button>${(world.doc.guilds || []).length > 1 ? `<button class="btn wide" data-mixguilds>${svg('dice', 18)}Mix guilds between towns</button>` : ''}${jobsBox('log')}</div>`;
 // for player copies: a hidden guild leaves no trace, and nobody gets the notes
 function hideGuilds(d) {
   if (!d.guilds) return; for (const g of d.guilds) if (g.secret) for (const p of d.pois) { if (g.kind === 'adventurers' && (p.guildMark === g.id || (p.extraShops || []).some(s => s.guild === g.id))) p.noAdv = true; for (const s of p.extraShops || []) if (s.guild === g.id && p.insides) delete p.insides[s.id]; if (p.guildMark === g.id) p.quietHall = true; closeHall(p, g.id); }

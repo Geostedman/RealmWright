@@ -223,6 +223,7 @@ function buildRoads(world, r) {
   for (const e of links) layRoad(world, towns[e.a], towns[e.b], e.same ? (rank(e) <= 1 ? 'road' : 'trail') : 'sea');
 }
 // Cheapest path over the grid, reusing roads that exist. Adds only the new stretches.
+let roadGrid = null;
 function layRoad(world, a, b, kind) {
   const { doc, T } = world, s = cellAt(a.x, a.y), g = cellAt(b.x, b.y), sea = kind === 'sea';
   if (!world.roadEdges) {
@@ -231,31 +232,33 @@ function layRoad(world, a, b, kind) {
   }
   if (s === g) return false;
   const ES = world.roadEdges, gx = g % GW, gy = (g / GW) | 0, E = sea ? null : elevGridOf(T);
-  const cost = new Map([[s, 0]]), from = new Map(), heap = new Heap(4096), closed = new Set();
+  // plain arrays for the whole grid, wiped by moving on to the next stamp. What a square costs by itself is worked out once
+  const R = roadGrid || (roadGrid = { cost: new Float64Array(GW * GH), from: new Int32Array(GW * GH), seen: new Int32Array(GW * GH), shut: new Int32Array(GW * GH), n: 0 }), { cost, from, seen, shut } = R, now = ++R.n, heap = new Heap(4096), OLD = ES.at;
+  const own = sea ? T.seaCost || (T.seaCost = new Float64Array(GW * GH)) : T.landCost || (T.landCost = new Float64Array(GW * GH)); cost[s] = 0; seen[s] = now;
   heap.push(0, s);
   let found = false, guard = 0;
   while (heap.n && guard++ < 260000) {
-    const i = heap.pop(); if (closed.has(i)) continue; closed.add(i);
+    const i = heap.pop(); if (shut[i] === now) continue; shut[i] = now;
     if (i === g) { found = true; break; }
-    const x = i % GW, y = (i / GW) | 0, ci = cost.get(i);
+    const x = i % GW, y = (i / GW) | 0, ci = cost[i];
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const X = x + dx, Y = y + dy; if ((!dx && !dy) || X < 0 || Y < 0 || X >= GW || Y >= GH) continue;
-      const j = Y * GW + X; if (closed.has(j)) continue;
+      const j = Y * GW + X; if (shut[j] === now) continue;
       let c;
-      if (sea) c = T.water[j] === 1 ? 1.05 + .6 * T.wob(X / 14, Y / 14) * T.wob(X / 14, Y / 14) + (T.shore[j] > -.04 ? 1.5 : 0) : (dist(x, y, s % GW, (s / GW) | 0) < 4 || dist(X, Y, gx, gy) < 4) ? 6 : 0;
+      if (sea) c = T.water[j] === 1 ? own[j] || (own[j] = 1.05 + .6 * T.wob(X / 14, Y / 14) * T.wob(X / 14, Y / 14) + (T.shore[j] > -.04 ? 1.5 : 0)) : (dist(x, y, s % GW, (s / GW) | 0) < 4 || dist(X, Y, gx, gy) < 4) ? 6 : 0;
       else if (T.water[j]) c = j === g ? 1 : 0;
       else {
-        c = (1.1 + .75 * T.wob(X / 9, Y / 9) + .35 * T.wob2(X / 3.3, Y / 3.3)) * [1, 2.2, 7][T.relief[j]] * [1, 1, 1.5, 1.2, 1.3, 1, 1.25, 1.8, 1, 1.3, 2.6, 1.7][T.biome[j]] + (T.flow[j] > 400 ? .8 : 0);
+        c = own[j] || (own[j] = (1.1 + .75 * T.wob(X / 9, Y / 9) + .35 * T.wob2(X / 3.3, Y / 3.3)) * [1, 2.2, 7][T.relief[j]] * [1, 1, 1.5, 1.2, 1.3, 1, 1.25, 1.8, 1, 1.3, 2.6, 1.7][T.biome[j]] + (T.flow[j] > 400 ? .8 : 0));
         const gr = Math.abs(E[j] - E[i]) * ELEV_FT / (CELL * FT_PER_MI * (dx && dy ? 1.4142 : 1)); c *= 1 + 9 * gr + 420 * gr * gr;   // a 5% climb costs 2.5 times as much as the flat
-        if (ES.has(Math.min(i, j) * 4e5 + Math.max(i, j))) c *= .35;
+        if (OLD && OLD[i] && OLD[j] && ES.has(Math.min(i, j) * 4e5 + Math.max(i, j))) c *= .35;
       }
       if (!c) continue;
       const nc = ci + c * (dx && dy ? 1.4142 : 1);
-      if (nc < (cost.has(j) ? cost.get(j) : 1e9)) { cost.set(j, nc); from.set(j, i); heap.push(nc + dist(X, Y, gx, gy) * (sea ? 1 : .1), j); }
+      if (nc < (seen[j] === now ? cost[j] : 1e9)) { cost[j] = nc; seen[j] = now; from[j] = i; heap.push(nc + dist(X, Y, gx, gy) * (sea ? 1 : .1), j); }
     }
   }
   if (!found) return false;
-  const cells = [g]; while (cells[cells.length - 1] !== s) cells.push(from.get(cells[cells.length - 1]));
+  const cells = [g]; while (cells[cells.length - 1] !== s) cells.push(from[cells[cells.length - 1]]);
   cells.reverse();
   const at = new Map(); for (const q of doc.pois) if (isTown(q.kind)) at.set(cellAt(q.x, q.y), q);
   const pt = c => { const q = at.get(c); if (q) return [q.x, q.y, 1]; const p = cellPos(T, c); return [p[0], p[1], 0]; };
@@ -271,7 +274,7 @@ function layRoad(world, a, b, kind) {
   flush();
   return true;
 }
-const addEdge = (set, a, b) => set.add(Math.min(a, b) * 4e5 + Math.max(a, b));
+const addEdge = (set, a, b) => { const at = set.at || (set.at = new Uint8Array(GW * GH)); at[a] = at[b] = 1; set.add(Math.min(a, b) * 4e5 + Math.max(a, b)); };
 
 // ----- realms: each capital claims the land it can reach most easily -----
 function claimLand(world) {

@@ -237,7 +237,8 @@ function smoothField(n, M, h, fine, fn) {
   for (let j = 0; j < n; j++) { const c = Math.floor((j - M) / k), w = W[j - M - c * k], o = (c - lo) * n; for (let i = 0; i < n; i++) A[j * n + i] = w[0] * R[o - n + i] + w[1] * R[o + i] + w[2] * R[o + n + i] + w[3] * R[o + 2 * n + i]; }
   return A;
 }
-function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
+// Painted in steps: each `yield` is a place to stop until the next frame
+function* paintTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   const c = document.createElement('canvas'); c.width = c.height = Math.round(TILE * dpr);
   const g = c.getContext('2d'), s = S0 * 2 ** z, T = world.T, ox = tx * TILE / s, oy = ty * TILE / s, span = TILE / s;
   g.scale(dpr, dpr); g.fillStyle = INK.paper; g.fillRect(0, 0, TILE, TILE); g.lineCap = g.lineJoin = 'round';
@@ -245,10 +246,13 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   const X = x => (x - ox) * s, Y = y => (y - oy) * s;
   const wash = INK.ground && washFor(world), spread = c => { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low'; g.drawImage(c, X(0), Y(0), WW * s, WH * s); };
 
+  // the streets of towns in view take a while to lay out, so do them one at a time
+  for (const q of world.towns) { const K = TOWN_KINDS[q.kind], m = K.r * 2.4 + 200 / s; if (s <= 60 && K.r * s <= 16 || q.x < ox - m || q.y < oy - m || q.x > ox + span + m || q.y > oy + span + m) continue; const C = yield* growCity(world, q); if (s > SOLID_TOWN && !C.solids) { citySolids(C, q, world.doc.params.theme, T); yield; } }
+
   // --- shoreline field on a 4px lattice with a margin for the ripple lines
   const Q = 4, M = 7, n = TILE / Q + 1 + M * 2, F = new Float32Array(n * n); let anyW = false, anyL = false;
   const calm = smoothField(n, M, Q / s, .12, (i, j) => sampleGrid(T.shore, ox + i * Q / s, oy + j * Q / s));
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const wx = ox + (i - M) * Q / s, wy = oy + (j - M) * Q / s; const out = wx < 0 || wy < 0 || wx > WW || wy > WH; const v = out ? (world.doc.params.landmass === 'inland' ? sampleGrid(T.shore, wx, wy) : -.05) : shoreNear(T, wx, wy, 5 / s, Q / s, calm[j * n + i]); F[j * n + i] = v; if (v < 0) anyW = true; else anyL = true; }
+  yield; for (let j = 0; j < n; j++, j % 40 || (yield)) for (let i = 0; i < n; i++) { const wx = ox + (i - M) * Q / s, wy = oy + (j - M) * Q / s; const out = wx < 0 || wy < 0 || wx > WW || wy > WH; const v = out ? (world.doc.params.landmass === 'inland' ? sampleGrid(T.shore, wx, wy) : -.05) : shoreNear(T, wx, wy, 5 / s, Q / s, calm[j * n + i]); F[j * n + i] = v; if (v < 0) anyW = true; else anyL = true; }
   const iso = (A, lev, below, fn) => {          // marching squares on the visible part
     for (let j = M; j < n - M - 1; j++) for (let i = M; i < n - M - 1; i++) {
       const a = A[j * n + i] - lev, b = A[j * n + i + 1] - lev, d = A[(j + 1) * n + i] - lev, e = A[(j + 1) * n + i + 1] - lev;
@@ -262,7 +266,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   };
   const linesOf = (A, lev) => { const p = new Path2D(); iso(A, lev, null, (a, b) => { p.moveTo(a[0], a[1]); p.lineTo(b[0], b[1]); }); return p; };
 
-  if (wash && anyL) spread(wash.land);
+  yield; if (wash && anyL) spread(wash.land);
   // --- woods: a toned patch with a drawn edge, so they read as woods at any zoom
   if (anyL) {
     const W = smoothField(n, M, Q / s, .045, (i, j) => .5 - woodAt(T, ox + i * Q / s, oy + j * Q / s)), any = W.some(v => v < 0);
@@ -271,6 +275,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
     if (wash && wash.snow) spread(wash.snow);
   }
 
+  yield;
   // --- whole-map topographic contour lines: take over early from symbolic mountain icons,
   // with smooth octave fade-in of intermediate intervals as you zoom deeper
   if (!mode3d && s > 5.5 && anyL) {
@@ -283,10 +288,10 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
     g.strokeStyle = INK.ink;
     const a = smooth(5.5, 6.8, s) * .48;
     const u = clamp(Math.log2(s / 6), 0, 5), oct = Math.floor(u), sub = smooth(.15, .85, u - oct);
-    const step = .05 / 2 ** oct;                 // half-step: 250ft at s=6 -> 125ft at s=12 -> 62.5ft at s=24 -> 31ft at s=48 -> 15.5ft at s=96
+    yield; const step = .05 / 2 ** oct;                 // half-step: 250ft at s=6 -> 125ft at s=12 -> 62.5ft at s=24 -> 31ft at s=48 -> 15.5ft at s=96
     const k0 = Math.max(1, Math.floor(lo / step)), lines = [];
     // one walk over the squares, sorting each piece of line to the height it belongs to
-    for (let j = M; j < n - M - 1; j++) for (let i = M; i < n - M - 1; i++) {
+    for (let j = M; j < n - M - 1; j++, j % 24 || (yield)) for (let i = M; i < n - M - 1; i++) {
       const o = j * n + i, a = E[o], b = E[o + 1], d = E[o + n], e = E[o + n + 1], top = Math.max(a, b, d, e), x = (i - M) * Q, y = (j - M) * Q;
       for (let k = Math.max(k0, Math.floor(Math.min(a, b, d, e) / step)); k * step <= top; k++) {
         const l = k * step, p = [[x, y, a - l], [x + Q, y, b - l], [x + Q, y + Q, e - l], [x, y + Q, d - l]], cut = [];
@@ -335,7 +340,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
       bend(R, i, i, last); g.stroke();
     }
   } }); } };
-  if (anyL) riverPass(false);
+  yield; if (anyL) riverPass(false);
   let seaShape = null;
 
   // --- sea, ripples, coast
@@ -349,6 +354,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
       g.strokeStyle = INK.ink; [[6, .5, .9], [11.5, .3, .8], [18, .16, .8]].forEach(q => { g.globalAlpha = q[1]; g.lineWidth = q[2]; g.stroke(linesOf(D, q[0])); }); g.globalAlpha = 1;
       g.lineWidth = s < 1 ? 1.5 : 2; g.stroke(linesOf(F, 0)); seaShape = sea;
     }
+    yield;
     // a few ships, serpents and wave marks at sea
     const gp = 92, px = gp / s;
     for (let j = Math.floor((oy - px) / px); j <= (oy + span + px) / px; j++) for (let i = Math.floor((ox - px) / px); i <= (ox + span + px) / px; i++) {
@@ -357,14 +363,15 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
       const open = T.water[cellAt(x, y)] === 1, k = open && h < .035 && s < 60 ? 'ship' : open && h < .055 && s < 12 ? 'serpent' : open && h < .065 && s < 12 ? 'whirl' : 'wave'; g.globalAlpha = k === 'wave' ? .45 : .9; stamp(g, glyph(k, i & 3, k === 'wave' ? 15 : 30, dpr), X(x), Y(y)); g.globalAlpha = 1;
     }
   }
-  if (!anyL) { drawRoads(true); if (s > 60) for (const q of world.towns) if (q.port && q.x > ox - 3 && q.y > oy - 3 && q.x < ox + span + 3 && q.y < oy + span + 3) drawCity(g, world, q, X(q.x), Y(q.y), s, dpr, mode3d); if (!mode3d) { drawBridgesFlat(g, world, s, ox, oy, span); drawSitesFlat(g, world, s, ox, oy, span); } return c; }
-  riverPass(true);
+  if (!anyL) { drawRoads(true); if (s > 60) for (const q of world.towns) if (q.port && q.x > ox - 3 && q.y > oy - 3 && q.x < ox + span + 3 && q.y < oy + span + 3) yield* drawCity(g, world, q, X(q.x), Y(q.y), s, dpr, mode3d); if (!mode3d) { yield* drawBridgesFlat(g, world, s, ox, oy, span); yield* drawSitesFlat(g, world, s, ox, oy, span); } return c; }
+  yield; riverPass(true);
   // past the shore it is all sea: the same water as around it, over the ripples and the coast line
   if (seaShape && rivers.some(R => R.box[0] < ox + span + 1 && R.box[2] > ox - 1 && R.box[1] < oy + span + 1 && R.box[3] > oy - 1)) {
     let water = INK.sea; if (wash) { water = g.createPattern(wash.sea, 'no-repeat'); water.setTransform(new DOMMatrix([WW * s / wash.sea.width, 0, 0, WH * s / wash.sea.height, X(0), Y(0)])); }
     g.save(); g.clip(seaShape); riverPass(true, water); g.restore();
   }
 
+  yield;
   // --- trees, hills, mountains: jittered grid, drawn back to front
   const list = [], fights = world.fights.size > 0, theme = world.doc.params.theme, old = world.doc.params.age > 62, tseed = T.seed ^ (z * 7919);
   const towns = world.towns.filter(q => { const m = TOWN_KINDS[q.kind].r * 1.4 + 40 / s; return q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m; });
@@ -390,6 +397,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
       for (const f of C.farms) { const p = f.p.map(v => [X(q.x + v[0]), Y(q.y + v[1])]); fields.push(p); for (let k = 0; k < p.length; k++) { const v = p[(k + 1) % p.length]; block(p[k][0], p[k][1], v[0], v[1], 1); } }
     }
   }
+  yield;
   // does a drawing of this size, standing here, touch any of them?
   const clash = (wx, wy, sz, wide) => {
     const x = X(wx), y = Y(wy), r = sz * wide;
@@ -408,7 +416,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
     const hg = Math.max(20, 1.9 * s); scatter(hg, hg * 1.5, (s > 20 / 1.9 ? T.seed : tseed) + 60, (x, y, p, h) => { const i = cellAt(x, y); if (T.relief[i] !== 1 || mine(i) || p > .62 || !land(x, y, .006) || built(x, y) || clash(x, y, hg * .5, .7)) return; list.push([y, 'hill', h & 3, hg * .95, x, fade]); });
   }
   const step = plantStep(z), gap = plantGap(z), tz = plantSize(gap * s, z), pm = tz * (1.4 + (s > SOLID_SITE && !mode3d ? Math.hypot(SUN.dx, SUN.dy) * 1.2 : 0)) / s, roomy = gap * s > 14 ? 1.5 : 1;   // roomy: bigger plants, so show a larger share of them
-  for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {
+  for (let J = Math.floor((oy - pm) / gap); J <= (oy + span + pm) / gap; J++, J % 8 || (yield)) for (let I = Math.floor((ox - pm) / gap); I <= (ox + span + pm) / gap; I++) {
     const q = plantIn(T.seed + 70, step, I, J) || [(I + .5) * gap, (J + .5) * gap, hash01(T.seed + 69, I, J), hash3(T.seed + 68, I, J)], [x, y, p, h] = q; if (x < 0 || y < 0 || x >= WW || y >= WH) continue;
     const c = cellAt(x, y), i = fuzzy(x, y, h), r = T.relief[c]; let b = T.biome[i]; if (T.water[i]) b = T.biome[c]; if (b < 2) continue; let k = null, sz = tz; const v = h >>> 5;
     const wood = woodAt(T, x, y);
@@ -430,19 +438,21 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
     sz *= .85 + (h >>> 24) / 255 * .3; if (s > 2 && clash(x, y, k === 'tuft' || k === 'rock' || k === 'dune' || k === 'marsh' || k === 'drift' ? sz * .5 : sz, k === 'tuft' ? .4 : k === 'dune' || k === 'marsh' || k === 'drift' || k === 'rock' ? .8 : .34)) continue;
     list.push([y, k, v % 4, sz, x, 1, v]);
   }
+  yield;
   // close up, trees are models
   let trees = null; if (s > SOLID_SITE && (!mode3d || grovesOn)) { trees = list.filter(q => TREE3D.has(q[1])); const rest = list.filter(q => !TREE3D.has(q[1])); list.length = 0; list.push(...rest); }
   const tc = Math.cos(turn), ts = Math.sin(turn), upright = (gl, x, y) => { if (!turn) return stamp(g, gl, x, y); g.save(); g.translate(x, y); g.rotate(-turn); stamp(g, gl, 0, 0); g.restore(); };
-  list.sort((a, b) => (a[0] - b[0]) * tc + (a[4] - b[4]) * ts); for (const q of list) { if (q[5] <= 0) continue; g.globalAlpha = q[5]; upright(glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
+  list.sort((a, b) => (a[0] - b[0]) * tc + (a[4] - b[4]) * ts); let nth = 0; for (const q of list) { if (q[5] <= 0) continue; if (++nth % 250 === 0) { g.globalAlpha = 1; yield; } g.globalAlpha = q[5]; upright(glyph(q[1], q[2], q[3], dpr, old && q[1] === 'peak'), X(q[4]), Y(q[0])); } g.globalAlpha = 1;
   if (trees && trees.length) { if (mode3d) c.grove = keepGrove(z + '/' + tx + '/' + ty, trees, ox, oy, s); else groveFlat(g, trees, X, Y, dpr); }
 
+  yield;
   // --- borders, roads, towns
   if (feat('factions')) hatchFronts(world, g, s, ox, oy, span, X, Y); if (s < 120 && feat('factions')) drawBorders(world, g, s, X, Y, seg, curve);
   drawRoads(false);
   // under a modelled bridge there is water, not road
   if (s > SOLID_TOWN) for (const B of bridgesIn(world, ox, oy, span)) { const h = B.l / 2 + 1 / s, w = .034, c = [[-h, -w], [h, -w], [h, w], [-h, w]].map(q => [X(B.x + B.u[0] * q[0] - B.u[1] * q[1]), Y(B.y + B.u[1] * q[0] + B.u[0] * q[1])]); g.save(); g.beginPath(); c.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.clip(); riverPass(true); g.restore(); }
-  for (const q of towns) if (TOWN_KINDS[q.kind].r * s > 16) drawCity(g, world, q, X(q.x), Y(q.y), s, dpr, mode3d);
-  if (!mode3d) { drawBridgesFlat(g, world, s, ox, oy, span); drawSitesFlat(g, world, s, ox, oy, span); }
+  for (const q of towns) if (TOWN_KINDS[q.kind].r * s > 16) yield* drawCity(g, world, q, X(q.x), Y(q.y), s, dpr, mode3d);
+  if (!mode3d) { yield* drawBridgesFlat(g, world, s, ox, oy, span); yield* drawSitesFlat(g, world, s, ox, oy, span); }
   return c;
 
   function drawRoads(seaOnly) {
@@ -471,7 +481,7 @@ function renderTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   }
 }
 
-function drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
+function* drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   const C = getCity(world, poi), reach = C.R * 2.4 * s; if (cx + reach < 0 || cy + reach < 0 || cx - reach > TILE || cy - reach > TILE) return;
   const poly = p => { g.beginPath(); p.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.closePath(); };
   const vis = (m, r) => { const x = cx + m[0] * s, y = cy + m[1] * s; return x > -r && y > -r && x < TILE + r && y < TILE + r; };
@@ -524,7 +534,7 @@ function drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
     for (const q of C.gates) { const a = Math.atan2(q[1], q[0]), k = Math.max(5, (q === C.front ? .056 : .034) * s); g.save(); g.translate(cx + q[0] * s, cy + q[1] * s); g.rotate(a); g.fillStyle = INK.paper; g.fillRect(-k * .42, -k * .34, k * .84, k * .68); g.lineWidth = clamp(s / 200, 1.2, 4); for (const y of [-.5, .5]) { g.beginPath(); g.arc(0, y * k, k * .3, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore(); }
   }
   g.restore();
-  if (model && !mode3d) drawSolidsFlat(g, citySolids(C, poi, theme, world.T), cx, cy, s, poi);
+  if (model && !mode3d) yield* drawSolidsFlat(g, citySolids(C, poi, theme, world.T), cx, cy, s, poi);
   function tower(q, r) { const k = Math.max(2.2, r * s); g.beginPath(); g.arc(cx + q[0] * s, cy + q[1] * s, k, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 200, 1.2, 4); g.stroke(); }
   function roof(b) {
     const p = b.p, pt = (q) => [cx + q[0] * s, cy + q[1] * s]; g.lineWidth = clamp(s / 800, .6, 1.4); g.beginPath();
@@ -550,14 +560,14 @@ class Tilt3D {
     this.initGL();
   }
   initGL() {
-    const gl = this.glC.getContext('webgl', { alpha: false, antialias: true, depth: true, stencil: true, preserveDrawingBuffer: true });
+    const gl = this.glC.getContext('webgl', { alpha: false, antialias: !LITE, depth: true, stencil: true, preserveDrawingBuffer: true });
     if (!gl) return;
     const hasDeriv = !!gl.getExtension('OES_standard_derivatives');
     const anisoExt = gl.getExtension('EXT_texture_filter_anisotropic')
       || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic')
       || gl.getExtension('MOZ_EXT_texture_filter_anisotropic');
     this.anisoExt = anisoExt;
-    this.maxAniso = anisoExt ? Math.min(8, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4) : 0;
+    this.maxAniso = anisoExt ? Math.min(LITE ? 2 : 8, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4) : 0;
 
     const vsSrc = `
       attribute vec4 a_pos;
@@ -750,7 +760,7 @@ class Tilt3D {
       gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
     }
     // High-resolution heightfield grid for crisp sculpted ridges even on small coastal ranges
-    this.NX = 168; this.NY = 112;
+    this.NX = LITE ? 120 : 168; this.NY = LITE ? 80 : 112;
     const idx = new Uint16Array((this.NX - 1) * (this.NY - 1) * 6);
     let o = 0;
     for (let j = 0; j < this.NY - 1; j++) {
@@ -766,6 +776,8 @@ class Tilt3D {
     this.verts = new Float32Array(this.NX * this.NY * 10); // x,y,elev,ridge, u,v, nx,ny,nz, climate temp
     this.elevBuf = new Float32Array(this.NX * this.NY);
   }
+  // let go of the graphics card's memory, before starting again with other settings
+  free() { const x = this.gl && this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
   boundsFor(v, deg, extra) {
     const rad = deg * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = v.tiltFocal();
     const unproj = (px, py) => {
@@ -784,7 +796,7 @@ class Tilt3D {
     const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
     // Power-of-two texture dimensions enable mipmaps + anisotropic filtering in WebGL1
     const pow2 = n => { let p = 512; while (p < n && p < 2048) p <<= 1; return p; };
-    const maxTex = this.gl ? Math.min(2048, this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) || 2048) : 1400;
+    const maxTex = this.gl ? Math.min(LITE ? 1024 : 2048, this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) || 2048) : 1400;
     const tw = this.gl ? Math.min(maxTex, pow2(uSpan * Math.min(v.dpr, 1.5))) : Math.max(64, Math.min(1400, Math.round(uSpan)));
     const th = this.gl ? Math.min(maxTex, pow2(vSpan * Math.min(v.dpr, 1.5))) : Math.max(64, Math.min(1400, Math.round(vSpan)));
     if (paint && (this.texC.width !== tw || this.texC.height !== th)) { this.texC.width = tw; this.texC.height = th; }
@@ -813,12 +825,10 @@ class Tilt3D {
       let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = v.tiles.get('3d/' + (z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = v.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
       for (let j = 0; j < 4; j++) { const p = v.tiles.get('3d/' + (z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = v.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
     }
-    need.sort((a, b) => a[0] - b[0]); const t0 = performance.now();
-    // while the view is moving, leave a few frames free between tiles so it keeps gliding
-    const go = this.moving(v), rest = go && t0 < (this.tileAt || 0);
-    if (!rest) for (const q of need) { v.tiles.set(q[3], { c: renderTile(v.world, z, q[1], q[2], v.dpr, true, v.face), ver: v.ver, face: v.face, used: v.tick, z }); if (go || performance.now() - t0 > 24) break; }
-    if (!rest) this.tileAt = performance.now() * 2 - t0;
-    this.left = need.filter(q => { const t = v.tiles.get(q[3]); return !t || t.ver !== v.ver || t.face !== v.face; }).length; this.fresh = need.length > 0; v.pending = this.fresh;
+    need.sort((a, b) => a[0] - b[0]); const fresh = q => { const t = v.tiles.get(q[3]); return !!t && t.ver === v.ver && t.face === v.face; };
+    // a little of the painting each frame, less while the view is moving so it keeps gliding
+    this.made = (paint ? 0 : this.made || 0) + workTiles(v, '3d|' + v.ver + '|' + v.face, need, this.moving(v) ? 5 : 12, fresh, q => paintTile(v.world, z, q[1], q[2], v.dpr, true, v.face), (q, c) => v.tiles.set(q[3], { c, ver: v.ver, face: v.face, used: v.tick, z }));
+    this.left = need.reduce((n, q) => n + !fresh(q), 0); this.fresh = need.length > 0; v.pending = this.fresh;
     if (v.tiles.size > 260) { const old = [...v.tiles].filter(t => t[1].z > 1 && t[1].used < v.tick).sort((a, b) => a[1].used - b[1].used).slice(0, v.tiles.size - 210); old.forEach(t => v.tiles.delete(t[0])); }
     if (!paint) return;
     // Paper edge frame & faction tint draped directly onto the 3D terrain surface
@@ -890,7 +900,7 @@ class Tilt3D {
   }
   // nothing on screen has changed and tiles are still on the way: draw some, without repainting the view
   waiting(v) {
-    const m = this.mesh, c = this.cache; if (!this.fresh || !this.left || !m || !c || m.world !== v.world || m.ver !== v.ver || c.ink !== INK || c.face !== v.face || performance.now() - this.paintedAt > this.wait) return false;
+    const m = this.mesh, c = this.cache; if (!this.fresh || !this.left || !m || !c || m.world !== v.world || m.ver !== v.ver || c.ink !== INK || c.face !== v.face || this.made && performance.now() - this.paintedAt > this.wait) return false;
     this.renderSurface(v, m.b, m, false); return true;
   }
   // is the view being moved right now?
@@ -913,7 +923,7 @@ class Tilt3D {
     }
     const b = m.b, c = this.cache, same = fits && !stale && c && c.ink === INK && c.tint === v.show.tint && c.face === v.face;
     // handing the picture to the graphics card is slow, so show new tiles a few times a second rather than after each one
-    if (!same || this.fresh && (!this.left || now - this.paintedAt > this.wait)) {
+    if (!same || this.fresh && this.made && (!this.left || now - this.paintedAt > this.wait)) {
       this.renderSurface(v, b, m, true); this.paintedAt = performance.now();
       if (this.gl) {
         const gl = this.gl;
@@ -1003,7 +1013,7 @@ class MapView {
   }
   setWorld(w, keepView) { this.world = w; this.sel = null; this.invalidate(true); if (!keepView) this.home(); this.dirty = true; }
   invalidate(hard) { this.ver++; if (hard) this.tiles.clear(); this.dirty = true; }
-  resize() { const r = this.el.getBoundingClientRect(); this.w = Math.max(50, r.width); this.h = Math.max(50, r.height); this.dpr = clamp(Math.round((window.devicePixelRatio || 1) * 4) / 4, 1, 2); this.c.width = this.w * this.dpr; this.c.height = this.h * this.dpr; this.dirty = true; if (this.autoHome) this.home(); }
+  resize() { const r = this.el.getBoundingClientRect(); this.w = Math.max(50, r.width); this.h = Math.max(50, r.height); const was = this.dpr; this.dpr = clamp(Math.round(sharp() * 4) / 4, 1, 2); if (was && was !== this.dpr) this.invalidate(); this.c.width = this.w * this.dpr; this.c.height = this.h * this.dpr; this.dirty = true; if (this.autoHome) this.home(); }
   get smin() { const [l, r] = this.inset; return Math.min((this.w - l - r) / WW, this.h / WH) * .75; }
   get inset() { return this.pad ? this.pad() : [0, 0]; }  // panels covering left and right edges
   home() { const [l, r] = this.inset; const w = this.w - l - r; this.s = Math.min(w / WW, (this.h - 96) / WH) * .97; this.x = WW / 2 - (l - r) / 2 / this.s; this.y = WH / 2 - 26 / this.s; this.anim = null; this.dirty = true; this.autoHome = true; this.setTurn(0, true); }
@@ -1125,9 +1135,18 @@ class MapView {
     if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } const w2 = this.toWorld(z.px, z.py); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; this.dirty = true; }
     if (this.vel && !this.c.classList.contains('drag')) { this.x -= this.vel[0] / this.s; this.y -= this.vel[1] / this.s; const f = Math.exp(-dt * 7); this.vel[0] *= f; this.vel[1] *= f; if (Math.abs(this.vel[0]) + Math.abs(this.vel[1]) < .4) this.vel = null; this.dirty = true; }
     if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.party ? 'party' : h.memo ? h.memo.id : h.home ? h.poi.id + h.home.id : h.mark ? h.poi.id + h.mark.id : h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode || this.brush ? 'crosshair' : h && (h.poi || h.party || h.memo || (h.label && !this.viewer)) ? 'pointer' : ''; }
-    if (this.dirty || this.pending) this.draw();
+    const busy = this.dirty || this.pending; watchPace(now - (this.lastAt || now), busy && this.wasBusy); this.wasBusy = this.dirty; this.lastAt = now; if (busy) return this.draw();
+    // nothing else to do: measure how long new places take to play, then show their clocks together
+    if (this.unclocked && this.unclocked.length) { const t0 = performance.now(); while (this.unclocked.length && performance.now() - t0 < 6) placeClocks(this.world.doc, this.unclocked.pop()); if (!this.unclocked.length) this.dirty = true; }
+  }
+  // paint some missing tiles of the flat map. Says whether it is worth showing the map again: when all are done, or a few times a second
+  flatWork(ms) {
+    const { z, d, sun, need } = this.want, fresh = q => { const t = this.tiles.get(q[3]); return !!t && t.ver === this.ver && t.sun === sun; }; SUN = sunAt(this.hour); if (this.want.ver !== this.ver) return true;
+    this.made += workTiles(this, 'flat|' + this.ver + '|' + sun, need, ms, fresh, q => paintTile(this.world, z, q[1], q[2], d), (q, c) => this.tiles.set(q[3], { c, ver: this.ver, sun, used: this.tick, z }));
+    return this.made > 0 && (need.every(fresh) || performance.now() - this.shownAt > 110);
   }
   draw() {
+    if (!this.dirty && this.tilt <= .01 && this.pending && !this.flatWork(12)) return;
     if (!this.dirty && this.tilt > .01 && this.t3d && this.t3d.waiting(this)) return;
     this.dirty = false; this.limit();
     if (this.tilt > .01) { if (!this.t3d) this.t3d = new Tilt3D(); this.t3d.render(this); if (!this.t3d.gl) drawSolidsTilted(this); this.overlay(this.g, true); return; }
@@ -1141,9 +1160,9 @@ class MapView {
       let done = false; for (let u = 1; u <= 6 && z - u >= 0 && !done; u++) { const p = this.tiles.get((z - u) + '/' + (x >> u) + '/' + (y >> u)); if (p) { p.used = this.tick; const f = 2 ** u, q = p.c.width / f; g.drawImage(p.c, (x - ((x >> u) << u)) * q, (y - ((y >> u) << u)) * q, q, q, px, py, qx - px, qy - py); done = true; } }
       for (let j = 0; j < 4; j++) { const p = this.tiles.get((z + 1) + '/' + (x * 2 + (j & 1)) + '/' + (y * 2 + (j >> 1))); if (p) { p.used = this.tick; g.drawImage(p.c, px + (j & 1) * size / 2, py + (j >> 1) * size / 2, size / 2 + .5, size / 2 + .5); } }
     }
-    need.sort((a, b) => a[0] - b[0]); const t0 = performance.now(); for (const q of need) { this.tiles.set(q[3], { c: renderTile(this.world, z, q[1], q[2], d), ver: this.ver, sun, used: this.tick, z }); if (performance.now() - t0 > 14) break; } this.pending = need.length > 0;
+    need.sort((a, b) => a[0] - b[0]); this.want = { z, d, sun, need, ver: this.ver }; this.pending = need.length > 0; this.made = 0; this.shownAt = performance.now();
     if (this.tiles.size > 170) { const old = [...this.tiles].filter(t => t[1].z > 1 && t[1].used < this.tick).sort((a, b) => a[1].used - b[1].used).slice(0, this.tiles.size - 140); old.forEach(t => this.tiles.delete(t[0])); }
-    this.overlay(g);
+    this.overlay(g); if (this.pending) this.flatWork(this.anim || this.zoomTo || this.vel || this.c.classList.contains('drag') ? 5 : 10);
   }
   // text with a paper-coloured halo
   text(g, str, x, y, o) { g.font = `${o.style || ''} ${o.weight || 600} ${o.size}px ${SERIF}`; g.textAlign = o.align || 'center'; g.textBaseline = 'middle'; if ('letterSpacing' in g) g.letterSpacing = (o.space || 0) + 'px'; g.lineJoin = 'round'; g.globalAlpha = o.alpha || 1; g.strokeStyle = o.halo || INK.paper; g.lineWidth = o.hw || 4; g.strokeText(str, x, y); g.fillStyle = o.color || INK.ink; g.fillText(str, x, y); g.globalAlpha = 1; if ('letterSpacing' in g) g.letterSpacing = '0px'; }
@@ -1163,7 +1182,7 @@ class MapView {
     const minS = { capital: 0, city: .3, town: .62, village: 1.5 }, cand = [];
     for (const q of W.doc.pois) { if (hidden(q) && q.id !== this.sel || veiled(q)) continue; const p = this.toScreen(q.x, q.y); if (!onScreen(p, 140)) continue; const T = TOWN_KINDS[q.kind], rank = q.id === this.sel ? -2 : q.user ? (T ? T.rank : 2.5) - .5 : T ? T.rank : 2.5; if (q.id !== this.sel && !q.user && s < (T ? minS[q.kind] : .95)) continue; cand.push({ q, p, T, rank }); }
     cand.sort((a, b) => a.rank - b.rank || a.q.seed - b.q.seed);
-    const clockT = performance.now();
+    this.unclocked = [];
     for (const { q, p, T } of cand) {
       const hot = q.id === this.sel || q.id === this.hover;
       if (T && T.r * s > 42) { // the town itself is drawn: only its name floats above it
@@ -1176,7 +1195,7 @@ class MapView {
       const sz = T ? [30, 25, 21, 16][T.rank] : 21, fs = T ? [17, 15, 13.5, 12.5][T.rank] : 12.5, top = T ? sz * .72 : sz * 1.4, ib = [p[0] - sz / 2 - 1, p[1] - top, p[0] + sz / 2 + 1, p[1] + (T ? sz * .35 : 1)];
       if (!hot && !free(ib)) continue; const ly = T ? p[1] + sz * .3 + fs * .62 : p[1] + fs * .75, w = this.measure(g, q.name, fs, T && T.rank < 2 ? 700 : 600), lb = [p[0] - w / 2 - 3, ly - fs * .6, p[0] + w / 2 + 3, ly + fs * .6], wantName = hot || s > (T ? minS[q.kind] : 2.2); const nm = wantName && (hot || free(lb)); boxes.push(ib); if (nm) boxes.push(lb);
       // how long it takes to play; measuring a new place takes a moment, so spread that over frames
-      let n = 0; if (PLACE_KINDS[q.kind] && feat('clocks')) { if (hot || lengthKnown(W.doc, q) || performance.now() - clockT < 8) n = placeClocks(W.doc, q); else this.dirty = true; }
+      let n = 0; if (PLACE_KINDS[q.kind] && feat('clocks')) { if (hot || lengthKnown(W.doc, q)) n = placeClocks(W.doc, q); else this.unclocked.push(q); }
       const cy = nm ? ly + fs * .6 + 7 : p[1] + 9, cb = [p[0] - n * 6.5 - 1, cy - 7, p[0] + n * 6.5 + 1, cy + 7];
       if (n && (hot || free(cb))) { boxes.push(cb); hits.push({ b: cb, poi: q }); jobs.push(() => drawClocks(g, n, p[0], cy)); }
       hits.push({ b: nm ? [Math.min(ib[0], lb[0]), ib[1], Math.max(ib[2], lb[2]), lb[3]] : ib, poi: q });

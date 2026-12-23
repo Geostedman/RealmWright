@@ -84,18 +84,25 @@ function solidColor(c, k, poi) {              // without k: the color before lig
   solidCols.set(key, v); return v;
 }
 // at(x, y, z, S) gives the place on screen; eye is the direction to the viewer
-function drawSolids(g, list, at, eye, s, poi) {
-  if (!list.length) return; list.sort((a, b) => (a.x - b.x) * eye[0] + (a.y - b.y) * eye[1]);
+function drawSolids(...a) { for (const _ of solidSteps(...a)); }
+// flat: [cx, cy, s] on the untilted map, where the sums are simple enough to do without `at`
+function* solidSteps(g, list, at, eye, s, poi, flat) {
+  if (!list.length) return; const FX = flat ? flat[0] : 0, FY = flat ? flat[1] : 0; let nth = 0; list.sort((a, b) => (a.x - b.x) * eye[0] + (a.y - b.y) * eye[1]);
   g.save(); g.lineJoin = g.lineCap = 'round'; g.setLineDash([]);
-  const path = (p, S) => { g.beginPath(); for (let i = 0; i < p.length; i++) { const q = at(p[i][0], p[i][1], p[i][2] || 0, S); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } g.closePath(); };
+  const path = (p, S) => { g.beginPath(); if (flat) { for (let i = 0; i < p.length; i++) { const v = p[i], x = FX + v[0] * s, y = FY + (v[1] - (v[2] || 0) * SOLID_LEAN) * s; i ? g.lineTo(x, y) : g.moveTo(x, y); } return g.closePath(); } for (let i = 0; i < p.length; i++) { const q = at(p[i][0], p[i][1], p[i][2] || 0, S); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } g.closePath(); };
   // shadows: every face the sun can see, pressed flat on the ground away from it. All in one path, so none is darker where two meet
   const L = SUN.light, fine = s > 600; g.beginPath();
-  if (SUN.dark > .02) for (const S of list) for (const f of S.faces) {
-    if (f.tiny && !fine || f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2] <= .001) continue; const p = f.p.map(q => at(q[0] + q[2] * SUN.dx, q[1] + q[2] * SUN.dy, 0, S)); let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; }
+  if (SUN.dark > .02) for (const S of list) { if (++nth % 60 === 0) yield; for (const f of S.faces) {
+    if (f.tiny && !fine || f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2] <= .001) continue;
+    if (flat) {
+      const p = f.p, n = p.length, dx = SUN.dx, dy = SUN.dy; let a = 0, u = p[n - 1], ux = u[0] + u[2] * dx, uy = u[1] + u[2] * dy; for (let i = 0; i < n; i++) { const v = p[i], vx = v[0] + v[2] * dx, vy = v[1] + v[2] * dy; a += ux * vy - vx * uy; ux = vx; uy = vy; }
+      for (let i = 0; i < n; i++) { const v = p[a < 0 ? n - 1 - i : i], x = FX + (v[0] + v[2] * dx) * s, y = FY + (v[1] + v[2] * dy) * s; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.closePath(); continue;
+    }
+    const p = f.p.map(q => at(q[0] + q[2] * SUN.dx, q[1] + q[2] * SUN.dy, 0, S)); let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; }
     if (a < 0) p.reverse(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath();
-  }
+  } }
   g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = shadowInk() * SUN.dark; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
-  for (const S of list) { let round = false; for (const f of S.faces) {
+  for (const S of list) { if (++nth % 25 === 0) yield; let round = false; for (const f of S.faces) {
     // rounded things: one line around the whole, then the faces without lines between them
     if (f.soft && !round) { round = true; g.beginPath(); for (const q of S.faces) if (q.soft && q.n[0] * eye[0] + q.n[1] * eye[1] + q.n[2] * eye[2] > .001) { q.p.forEach((v, i) => { const w = at(v[0], v[1], v[2] || 0, S); i ? g.lineTo(w[0], w[1]) : g.moveTo(w[0], w[1]); }); g.closePath(); } g.lineWidth = lw * 2.2; g.stroke(); }
     if (f.tiny && !fine || f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] <= .001) continue;
@@ -262,16 +269,16 @@ function siteSolids(q, theme) {
 }
 
 // ----- the flat map -----
-function drawSolidsFlat(g, list, cx, cy, s, poi) {
+function* drawSolidsFlat(g, list, cx, cy, s, poi) {
   const vis = list.filter(S => { const x = cx + S.x * s, y = cy + S.y * s, m = ((S.r || .1) + S.h * Math.hypot(SUN.dx, SUN.dy)) * s, up = (S.h * SOLID_LEAN) * s; return x > -m && x < TILE + m && y > -m && y - up < TILE + m; });
-  drawSolids(g, vis, (x, y, z) => [cx + x * s, cy + (y - z * SOLID_LEAN) * s], [0, .53, .85], s, poi);
+  yield* solidSteps(g, vis, (x, y, z) => [cx + x * s, cy + (y - z * SOLID_LEAN) * s], [0, .53, .85], s, poi, [cx, cy]);
 }
-function drawSitesFlat(g, world, s, ox, oy, span) {
+function* drawSitesFlat(g, world, s, ox, oy, span) {
   if (s <= SOLID_SITE) return; const m = .3, theme = world.doc.params.theme;
   const here = world.doc.pois.filter(q => hasSite(q) && !atBridge(world, q) && q.x > ox - m && q.y > oy - m && q.x < ox + span + m && q.y < oy + span + m).sort((a, b) => a.y - b.y);
-  for (const q of here) drawSolidsFlat(g, siteSolids(q, theme).slice(), (q.x - ox) * s, (q.y - oy) * s, s, q);
+  for (const q of here) yield* drawSolidsFlat(g, siteSolids(q, theme).slice(), (q.x - ox) * s, (q.y - oy) * s, s, q);
 }
-function drawBridgesFlat(g, world, s, ox, oy, span) { if (s > SOLID_TOWN) for (const B of bridgesIn(world, ox, oy, span)) drawSolidsFlat(g, roadBridgeSolids(world, B).slice(), (B.x - ox) * s, (B.y - oy) * s, s, {}); }
+function* drawBridgesFlat(g, world, s, ox, oy, span) { if (s > SOLID_TOWN) for (const B of bridgesIn(world, ox, oy, span)) yield* drawSolidsFlat(g, roadBridgeSolids(world, B).slice(), (B.x - ox) * s, (B.y - oy) * s, s, {}); }
 const bridgesIn = (world, ox, oy, span) => roadBridges(world).filter(B => { const m = B.l / 2 + .1; return B.x > ox - m && B.y > oy - m && B.x < ox + span + m && B.y < oy + span + m; });
 // ----- the tilted map: the same models, standing up off the hills -----
 const tiltedAt = v => { const s = v.s, rad = v.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = v.tiltFocal(); return (x, y, up) => { const [a, b] = v.spin((x - v.x) * s, (y - v.y) * s), d = Math.max(F * .14, F - b * st - up * ct), c = b * ct - up * st; return [v.w / 2 + a * F / d, v.h / 2 + c * F / d]; }; };
@@ -319,15 +326,25 @@ function solidProgram(t3) {
   return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), nrm: gl.getAttribLocation(p, 'a_nrm'), sun: gl.getUniformLocation(p, 'u_sun'), tone: gl.getUniformLocation(p, 'u_tone'), much: gl.getUniformLocation(p, 'u_much'), shade: gl.getUniformLocation(p, 'u_shade'), kept: new Map() };
 }
 // one town's or place's models as corner lists: faces, ink lines, then windows. Each corner is place and ground height, color, and the way its face looks
+// corners on their way to the graphics card: where, how high the ground is, the colour, and which way the face looks. 24 bytes each
+class Corners {
+  constructor() { this.n = 0; this.room(512); }
+  room(k) { const raw = new ArrayBuffer(k * 24), U = new Uint8Array(raw); if (this.U) U.set(this.U); this.U = U; this.F = new Float32Array(raw); this.I = new Int8Array(raw); this.max = k; }
+  add(p, e, c, m) {
+    if (this.n === this.max) this.room(this.max * 2); const o = this.n * 6, k = this.n++ * 24, { F, U, I } = this;
+    F[o] = p[0]; F[o + 1] = p[1]; F[o + 2] = p[2]; F[o + 3] = e; U[k + 16] = c[0]; U[k + 17] = c[1]; U[k + 18] = c[2]; U[k + 19] = 255; I[k + 20] = m[0]; I[k + 21] = m[1]; I[k + 22] = m[2]; I[k + 23] = m[3];
+  }
+  get data() { return this.U.subarray(0, this.n * 24); }
+}
 function solidBuffers(t3, list, q, T) {
   const gl = t3.gl, P = t3.sol, key = q.id; let B = P.kept.get(key);
   if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); return B; }
   if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
   // let go of what was seen longest ago, by number and by how much room it takes
   while (P.kept.size > 220 || P.kept.size > 1 && [...P.kept.values()].reduce((n, b) => n + b.corners, 0) > 4e6) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
-  const face = [], line = [], win = [], rim = [], none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
+  const face = new Corners(), line = new Corners(), win = new Corners(), rim = new Corners(), none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
   for (const S of q.make ? q.make() : list) {    // a grove is modelled only for this, and not kept
-    const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), put = (A, p, c, n) => A.push(p[0], p[1], p[2], e, c, n);
+    const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), put = (A, p, c, n) => A.add(p, e, c, n);
     for (const f of S.faces) {
       const c = base(f.c), nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
       if (f.soft) { for (const t of f.cut) for (const p of t) { const m = S.mid, d = Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]) || 1, k = 1 + S.rim / d; put(rim, p.map((c, i) => m[i] + (c - m[i]) * k), ink, none); } continue; }   // a slightly bigger shape in ink, set just behind, shows as an outline
@@ -336,8 +353,7 @@ function solidBuffers(t3, list, q, T) {
         for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
     }
   }
-  const pack = A => { const n = A.length / 6, raw = new ArrayBuffer(n * 24), F = new Float32Array(raw), U = new Uint8Array(raw), I = new Int8Array(raw); for (let i = 0; i < n; i++) { const o = i * 6, k = i * 24, c = A[o + 4], m = A[o + 5]; for (let j = 0; j < 4; j++) { F[o + j] = A[o + j]; I[k + 20 + j] = m[j]; } U[k + 16] = c[0]; U[k + 17] = c[1]; U[k + 18] = c[2]; U[k + 19] = 255; } return raw; };
-  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, corners: (face.length + line.length + win.length + rim.length) / 6, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, pack(A), gl.STATIC_DRAW); return { b, n: A.length / 6 }; }) };
+  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, corners: face.n + line.n + win.n + rim.n, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, A.data, gl.STATIC_DRAW); return { b, n: A.n }; }) };
   P.kept.set(key, B); return B;
 }
 function drawSolidsGL(t3, v) {
@@ -346,7 +362,8 @@ function drawSolidsGL(t3, v) {
   const sun = sunAt(v.time), col = !!INK.ground, tone = rgbOf(INK.dark && col ? '#000000' : INK.ink).map(c => c / 255), much = INK.dark && !col ? [-.09, .3] : col ? [.62, -.62] : [.42, -.42];
   gl.uniform3f(P.sun, ...sun.light); gl.uniform2f(P.much, ...much);
   for (const a of [P.pos, P.col, P.nrm]) gl.enableVertexAttribArray(a);
-  const sets = show.map(([q, f]) => [q, solidBuffers(t3, f(), q, v.world.T)]);
+  // new models are made a few at a time, nearest first, and the rest join in over the next frames
+  const t0 = performance.now(), sets = []; for (let i = show.length - 1; i >= 0; i--) { const [q, f] = show[i]; if (!P.kept.has(q.id) && performance.now() - t0 > 8) { v.dirty = true; continue; } sets.push([q, solidBuffers(t3, f(), q, v.world.T)]); } sets.reverse();
   // each layer sits a hair nearer than the last: ground, shadows, faces, then the ink on their edges
   const pass = (i, lift) => {
     gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0);

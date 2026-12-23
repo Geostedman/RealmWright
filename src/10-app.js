@@ -40,7 +40,7 @@ function build() {
 // ---------- start ----------
 function start() {
   build();
-  map = new MapView($('#map')); map.viewer = PLAYER; wearFeatures();
+  readSpeed(); map = new MapView($('#map')); map.viewer = PLAYER; wearFeatures();
   map.pad = () => innerWidth < 760 ? [0, 0] : [$('#forge') && !$('#forge').hidden ? 340 : 0, !$('#info').hidden ? 380 : 0];
   // double-click: into the streets of a town, or right up to a building. Already close enough? Then just zoom in
   map.on.goto = h => {
@@ -264,7 +264,7 @@ function startDunAnim() {
   const tick = now => {
     if (!dun || !dun.anim || $('#dun').hidden) return stopDunAnim();
     dunAnimTimer = requestAnimationFrame(tick);
-    if (now - last < 33) return; last = now;
+    if (now - last < (LITE ? 62 : 33)) return; last = now;
     dun.frame = now % DUN_CYCLE / DUN_CYCLE * ANIM_FRAMES;
     dunDraw();
   };
@@ -316,14 +316,17 @@ function foeSave() {
 }
 const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
 function paintDungeon() { dun.pimg = null; dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi), liveAnim: true, hideMarks: dun.showEnemies || !feat('foes'), keys: dun.gm }); }   // room numbers are for the storyteller's notes
-function fitDungeon() { const st = $('#dun .stage'), c = $('canvas', st), d = devicePixelRatio || 1, r = st.getBoundingClientRect(); c.width = r.width * d; c.height = r.height * d; dun.d = d; dun.s = Math.min(r.width / dun.img.c.width, r.height / dun.img.c.height) * .97; dun.x = (r.width - dun.img.c.width * dun.s) / 2; dun.y = (r.height - dun.img.c.height * dun.s) / 2; dunDraw(); }
+function fitDungeon() { const st = $('#dun .stage'), c = $('canvas', st), d = sharp(), r = st.getBoundingClientRect(); c.width = r.width * d; c.height = r.height * d; dun.d = d; dun.s = Math.min(r.width / dun.img.c.width, r.height / dun.img.c.height) * .97; dun.x = (r.width - dun.img.c.width * dun.s) / 2; dun.y = (r.height - dun.img.c.height * dun.s) / 2; dunDraw(); }
 const skyNow = () => dun.D.field && feat('weather') && dun.poi.weather || 'clear';
 function dunDraw() {
   const c = $('#dun canvas'); if (!c || !dun || !dun.img) return;
   const g = c.getContext('2d'), k = dun.d;
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK.paper; g.fillRect(0, 0, c.width, c.height);
   g.setTransform(k * dun.s, 0, 0, k * dun.s, k * dun.x, k * dun.y); g.imageSmoothingQuality = 'high';
-  g.drawImage(dun.img.c, 0, 0);
+  // the map under everything is large and is shrunk to fit, which is slow. Once the view rests, keep it at the size shown
+  const at = [dun.x, dun.y, dun.s, k, c.width, c.height].join(), B = dun.base;
+  if (B && B.at === at && B.img === dun.img) { if (!B.c) { B.c = document.createElement('canvas'); B.c.width = c.width; B.c.height = c.height; const h = B.c.getContext('2d'); h.fillStyle = INK.paper; h.fillRect(0, 0, c.width, c.height); h.setTransform(g.getTransform()); h.imageSmoothingQuality = 'high'; h.drawImage(dun.img.c, 0, 0); } g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(B.c, 0, 0); g.restore(); }
+  else { dun.base = { at, img: dun.img, c: null }; g.drawImage(dun.img.c, 0, 0); }
   const wk = skyNow(); ANIM_WIND = (WEATHERS[wk] && WEATHERS[wk].wind) || 1;
   drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm, light: dun.light });
   drawWeather(g, dun.D, dun.img, dun.frame, wk);

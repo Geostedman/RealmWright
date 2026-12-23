@@ -390,21 +390,23 @@ function traceRivers(T, order, thr, amount, drawn, rflow) {
     return best;
   };
   // the same, but measured to the rounded curve that is drawn: towns need this, corners differ a lot up close
-  const bends = new Map();
+  const bends = new Map(), none = [], close = new Map(); let lastKey = NaN, lastOnes = none;
+  const bend = (ri, k) => {
+    const id = ri * 1e5 + k; let c = bends.get(id); if (c) return c; const R = T.rivers[ri], n = R.x.length - 1;
+    c = []; const ax = k === 1 ? R.x[0] : (R.x[k - 1] + R.x[k]) / 2, ay = k === 1 ? R.y[0] : (R.y[k - 1] + R.y[k]) / 2, ex = k === n - 1 ? R.x[n] : (R.x[k] + R.x[k + 1]) / 2, ey = k === n - 1 ? R.y[n] : (R.y[k] + R.y[k + 1]) / 2;
+    for (let q = 0; q <= 10; q++) { const t = q / 10, u = 1 - t; c.push(u * u * ax + 2 * u * t * R.x[k] + t * t * ex, u * u * ay + 2 * u * t * R.y[k] + t * t * ey); }
+    c.w = R.w[Math.min(n, k - k % 4 + 2)] / 2; c.r = Math.max(dist(ax, ay, R.x[k], R.y[k]), dist(ex, ey, R.x[k], R.y[k])); c.x = R.x[k]; c.y = R.y[k]; bends.set(id, c); return c;
+  };
   T.riverEdge = (x, y) => {
-    const b = buckets.get(Math.floor(y / bs) * bw + Math.floor(x / bs)); let best = 99;
-    if (b) for (let j = 0; j < b.length; j += 2) {
-      const R = T.rivers[b[j]], n = R.x.length - 1; if (n < 2) continue;
-      for (let k = Math.max(1, b[j + 1] - 1); k <= Math.min(n - 1, b[j + 1]); k++) {
-        const id = b[j] * 1e5 + k; let c = bends.get(id);
-        if (!c) {
-          c = []; const ax = k === 1 ? R.x[0] : (R.x[k - 1] + R.x[k]) / 2, ay = k === 1 ? R.y[0] : (R.y[k - 1] + R.y[k]) / 2, ex = k === n - 1 ? R.x[n] : (R.x[k] + R.x[k + 1]) / 2, ey = k === n - 1 ? R.y[n] : (R.y[k] + R.y[k + 1]) / 2;
-          for (let q = 0; q <= 10; q++) { const t = q / 10, u = 1 - t; c.push(u * u * ax + 2 * u * t * R.x[k] + t * t * ex, u * u * ay + 2 * u * t * R.y[k] + t * t * ey); }
-          c.w = R.w[Math.min(n, k - k % 4 + 2)] / 2; c.r = Math.max(dist(ax, ay, R.x[k], R.y[k]), dist(ex, ey, R.x[k], R.y[k])); bends.set(id, c);
-        }
-        if (dist(x, y, R.x[k], R.y[k]) - c.r - c.w > best) continue;
-        for (let q = 2; q < c.length; q += 2) best = Math.min(best, segDist(x, y, c[q - 2], c[q - 1], c[q], c[q + 1]) - c.w);
-      }
+    const key = Math.floor(y / bs) * bw + Math.floor(x / bs); let l = lastOnes;
+    if (key !== lastKey) {
+      l = close.get(key); if (!l) { const b = buckets.get(key), all = new Set(); if (b) for (let j = 0; j < b.length; j += 2) { const n = T.rivers[b[j]].x.length - 1; if (n >= 2) for (let k = Math.max(1, b[j + 1] - 1); k <= Math.min(n - 1, b[j + 1]); k++) all.add(bend(b[j], k)); } close.set(key, l = all.size ? [...all] : none); }
+      lastKey = key; lastOnes = l;
+    }
+    let best = 99;
+    for (let j = 0; j < l.length; j++) {
+      const c = l[j]; if (dist(x, y, c.x, c.y) - c.r - c.w > best) continue;
+      for (let q = 2; q < c.length; q += 2) best = Math.min(best, segDist(x, y, c[q - 2], c[q - 1], c[q], c[q + 1]) - c.w);
     }
     return best;
   };

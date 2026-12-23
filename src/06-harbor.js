@@ -89,7 +89,7 @@ function clearShore(world, poi, C, wet, river, o) {
 }
 // a shop moves into the nearest plain house on the same bank
 function rehouse(C, s, at, kept, river) {
-  let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home && !q.far && !kept[houseRef(q)]) { const d = dist(q.m[0], q.m[1], at[0], at[1]) + (river((q.m[0] + at[0]) / 2, (q.m[1] + at[1]) / 2) < .02 ? .5 : 0); if (d < bd) { bd = d; b = q; } }
+  let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home && !q.far) { let d = dist(q.m[0], q.m[1], at[0], at[1]); if (d >= bd) continue; if (river((q.m[0] + at[0]) / 2, (q.m[1] + at[1]) / 2) < .02) d += .5; if (d < bd && !kept[houseRef(q)]) { bd = d; b = q; } }
   if (b) { b.shop = s; s.at = b.m; }
 }
 const portShop = (id, s, theme, r, who) => ({ id, owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), ...s });

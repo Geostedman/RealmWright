@@ -32,15 +32,24 @@ function inPoly(p, x, y) {
 
 function getCity(world, poi) {
   const key = poi.id; let c = world.cities.get(key); const stamp = cityStamp(poi) + harborStamp(world, poi) + (wantsAdv(world, poi) ? 'adv' : '');
-  if (!c || c.stamp !== stamp) { c = genCity(world, poi); c.stamp = stamp; world.cities.set(key, c); }
+  if (!c || c.stamp !== stamp) { const w = cityWork(world, poi, stamp); let r; do r = w.it.next(); while (!r.done); c = r.value; c.stamp = stamp; world.cities.set(key, c); world.cities.delete('part ' + key); }
   return c;
+}
+// a town half laid out, so the work can be spread over several frames and taken up again by whoever needs the town first
+function cityWork(world, poi, stamp) { const key = 'part ' + poi.id; let w = world.cities.get(key); if (!w || w.stamp !== stamp) world.cities.set(key, w = { stamp, it: genCity(world, poi) }); return w; }
+// the same as getCity, in steps
+function* growCity(world, poi) {
+  for (;;) {
+    const c = world.cities.get(poi.id), stamp = cityStamp(poi) + harborStamp(world, poi) + (wantsAdv(world, poi) ? 'adv' : ''); if (c && c.stamp === stamp) return c;
+    const r = cityWork(world, poi, stamp).it.next(); if (r.done) { r.value.stamp = stamp; world.cities.set(poi.id, r.value); world.cities.delete('part ' + poi.id); } yield;
+  }
 }
 const cityStamp = p => [p.x, p.y, p.kind, p.seed, p.ruined ? 1 : 0, (p.extraShops || []).length, (p.extraShops || []).filter(s => s.guild).map(s => s.id + s.name + s.type), p.guildMark, p.shopCount, JSON.stringify(p.shopEdits || 0), p.streets, JSON.stringify(p.markNames || 0), JSON.stringify(p.homes || 0), p.folk].join();
 
-function genCity(world, poi) {
+function* genCity(world, poi) {
   const T = world.T, K = TOWN_KINDS[poi.kind], R = K.r, theme = world.doc.params.theme; let r = makeRng(poi.seed);
   const village = poi.kind === 'village', walled = !village && (poi.kind !== 'town' || r.chance(.6));
-  const wet = (x, y) => shoreAt(T, poi.x + x, poi.y + y, .02) < .00012;
+  const wet = (x, y) => shoreNear(T, x += poi.x, y += poi.y, .02, .01, sampleGrid(T.shore, x, y)) < .00012;   // exact near the water's edge, which is all that counts here
   const river = T.riverGap(poi.x, poi.y) < R * 2 + 1.5 ? (x, y) => T.riverEdge(poi.x + x, poi.y + y) : () => 99;
   const C = { R, walled, buildings: [], farms: [], mains: [], gates: [], wall: [], bridges: [], piers: [], plaza: null, approach: [], castle: null, parks: [], marks: [], dry: (x, y) => !wet(x, y) && river(x, y) > .012 };
 
@@ -62,7 +71,7 @@ function genCity(world, poi) {
     for (let j = 0; j < pts.length; j++) if (j !== i) { const mx = (pts[i][0] + pts[j][0]) / 2, my = (pts[i][1] + pts[j][1]) / 2; p = clipHalf(p, mx, my, pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]); }
     return p;
   };
-  if (plan === 'old') for (let i = 0; i < Math.min(nIn, 8); i++) { const m = polyMid(cell(i)); pts[i] = m; }
+  yield; if (plan === 'old') for (let i = 0; i < Math.min(nIn, 8); i++) { const m = polyMid(cell(i)); pts[i] = m; }
   const cells = pts.map((_, i) => cell(i));
   // merge near-identical corners so neighbouring wards share vertices
   const V = [], vid = p => { for (let k = 0; k < V.length; k++) if (Math.abs(V[k][0] - p[0]) + Math.abs(V[k][1] - p[1]) < R * .012) return k; V.push(p); return V.length - 1; };
@@ -90,6 +99,7 @@ function genCity(world, poi) {
     }
   }
 
+  yield;
   // main streets: shortest way along ward edges from each gate to the square
   const adj = new Map(), ekey = (a, b) => a < b ? a + ',' + b : b + ',' + a;
   for (const e of edges.keys()) { const [a, b] = e.split(',').map(Number); if (!adj.has(a)) adj.set(a, new Set()); if (!adj.has(b)) adj.set(b, new Set()); adj.get(a).add(b); adj.get(b).add(a); }
@@ -193,7 +203,7 @@ function genCity(world, poi) {
   // blocks beside the avenue are laid out twice: the first time only keeps the dice in step, so that the rest of town stays as it was. `before`: the houses as they would be without it
   const before = [];
   for (let i = 0; i < nIn; i++) {
-    const n = C.buildings.length; if (!inWard.has(i)) { layWard(i); before.push(...C.buildings.slice(n)); continue; } const was = [n, C.marks.length, C.parks.length, C.temple, C.castle], dice = r, twin = r.twin();
+    if (i % 4 === 0) yield; const n = C.buildings.length; if (!inWard.has(i)) { layWard(i); before.push(...C.buildings.slice(n)); continue; } const was = [n, C.marks.length, C.parks.length, C.temple, C.castle], dice = r, twin = r.twin();
     layWard(i); before.push(...C.buildings.slice(n)); C.buildings.length = was[0]; C.marks.length = was[1]; C.parks.length = was[2]; C.temple = was[3]; C.castle = was[4]; r = twin; layWard(i, true); r = dice;
   }
   if (C.avenue) {
@@ -205,6 +215,7 @@ function genCity(world, poi) {
       if (best) { C.castle.gate = best; C.avenue[C.avenue.length - 1].unshift([best.x, best.y]); }
     }
   }
+  yield;
   // fields and outlying cottages
   const bio = T.biome[cellAt(poi.x, poi.y)], farmable = ![B.SNOW, B.DESERT, B.SWAMP, B.SPECIAL].includes(bio) && T.relief[cellAt(poi.x, poi.y)] < 2;
   for (let i = nIn; i < Math.min(nAll, Math.round(nIn * 1.9) + 4); i++) {
@@ -218,6 +229,7 @@ function genCity(world, poi) {
     }
     for (let k = 0; k < (village ? 1 : 3); k++) { const m = polyMid(b), a = r() * 3.14, s = .012 * r.range(.8, 1.3), x = m[0] + r.range(-.12, .12) * R, y = m[1] + r.range(-.12, .12) * R, q = [[-1, -.65], [1, -.65], [1, .65], [-1, .65]].map(c => [x + (c[0] * Math.cos(a) - c[1] * Math.sin(a)) * s, y + (c[0] * Math.sin(a) + c[1] * Math.cos(a)) * s]); if (solid(q) && r.chance(.6) && !C.approach.concat(C.mains.map(m => ({ pts: m }))).some(a => a.pts.some((v, i) => i && segDist(x, y, a.pts[i - 1][0], a.pts[i - 1][1], v[0], v[1]) < s * 1.2 + .014))) C.buildings.push({ p: q, m: [x, y], far: 1 }); }
   }
+  yield;
   // wall, left open where it would stand in water
   if (walled) for (let k = 0; k < loop.length; k++) {
     const a = V[loop[k]], b = V[loop[(k + 1) % loop.length]], n = Math.max(1, Math.round(dist(a[0], a[1], b[0], b[1]) / .04));
@@ -240,6 +252,7 @@ function genCity(world, poi) {
     if (b) { const p = b.p, at = v => [0, 1].map(i => lerp(lerp(p[0][i], p[1][i], (v[0] + 1) / 2), lerp(p[3][i], p[2][i], (v[0] + 1) / 2), (v[1] + 1) / 2)); C.buildings.splice(C.buildings.indexOf(b), 1); C.marks.push({ kind: village ? 'chapel' : 'civic', p: FOOTPRINT[village ? 'chapel' : 'civic'][0].map(at), m: polyMid(p) }); }
   }
   nameLandmarks(C, world.doc, poi);
+  yield;
   // shops take the buildings nearest the main streets
   const all = townShops(world.doc, poi), shops = all.filter(s => !s.spot), pool = C.avenue ? before.concat(C.buildings.filter(b => b.far)) : C.buildings, score = b => { let d = 1e9; for (const l of C.avenue ? C.mains.slice(C.avenue.length) : C.mains) for (let k = 1; k < l.length; k++) d = Math.min(d, segDist(b.m[0], b.m[1], l[k - 1][0], l[k - 1][1], l[k][0], l[k][1])); return d + dist(0, 0, b.m[0], b.m[1]) * .05; };
   const front = pool.filter(b => !b.far).map(b => ({ b, s: score(b) })).sort((a, b) => a.s - b.s).slice(0, Math.max(60, shops.length * 5)).map(x => x.b);
@@ -258,13 +271,13 @@ function genCity(world, poi) {
   C.shops = all; addHarbor(world, poi, C); addAdvHall(world, poi, C);
   for (const b of pool) b.t = r(); { const n = makeRng(poi.seed + 7001); for (const b of C.buildings) if (b.t === undefined) b.t = n(); }
   for (const b of C.buildings) { if (!b.shop && b.t < .035 && !village) b.deco = 1; }
-  if (T.riverGap(poi.x, poi.y) < R * 1.4) joinBanks(C, poi, wet, river, [...edges.keys()].map(e => e.split(',').map(Number)).filter(e => e[0] < e[1] && edges.has(e[1] + ',' + e[0])).map(e => [V[e[0]], V[e[1]]]));
+  yield; if (T.riverGap(poi.x, poi.y) < R * 1.4) joinBanks(C, poi, wet, river, [...edges.keys()].map(e => e.split(',').map(Number)).filter(e => e[0] < e[1] && edges.has(e[1] + ',' + e[0])).map(e => [V[e[0]], V[e[1]]]));
   // both ends reach a little way onto the bank, and a crossing found twice is one bridge
   const spans = []; for (const b of C.bridges) {
     const l = dist(b[0], b[1], b[2], b[3]); if (l < .004) continue; const u = [(b[2] - b[0]) / l, (b[3] - b[1]) / l], m = b[4] ? 0 : .014, q = [b[0] - u[0] * m, b[1] - u[1] * m, b[2] + u[0] * m, b[3] + u[1] * m, b[5] || .027];
     if (!spans.some(o => Math.min(dist(o[0], o[1], q[0], q[1]) + dist(o[2], o[3], q[2], q[3]), dist(o[0], o[1], q[2], q[3]) + dist(o[2], o[3], q[0], q[1])) < .05)) spans.push(q);
   }
-  C.bridges = spans; squareBridges(C, wet, river, poi.insides || {}); addPort(world, poi, C, wet, river); addShipyard(world, poi, C, wet, river); portRoad(poi, C, wet, river); return C;
+  C.bridges = spans; yield; squareBridges(C, wet, river, poi.insides || {}); yield; addPort(world, poi, C, wet, river); yield; addShipyard(world, poi, C, wet, river); yield; portRoad(poi, C, wet, river); return C;
 }
 // turns each dock to face straight out from the shore where it stands, and drops those in a river mouth, across a wall,
 // in water too narrow for a boat, or too close to the next one. Tight: a cramped port makes do with a short dock
