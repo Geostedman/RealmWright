@@ -294,6 +294,13 @@ dialog:has(.welcome) { width: 660px; } .welcome .moods { grid-template-columns: 
 .additem:has([name=who]) { grid-template-columns: minmax(0, 1fr) 64px 90px minmax(0, 120px) auto; }
 @media (max-width: 760px) { .additem:has([name=who]) { grid-template-columns: 64px 1fr 1fr auto; } }
 @media (max-width: 760px) { .scrollbox td input { width: 66px; } .scrollbox td + td { padding-left: 6px; } .scrollbox td .btn { padding-inline: 8px; } }
+/* the opening of a fight */
+.versus { position: fixed; inset: 0; z-index: 70; background: #0e0b0a; overflow: hidden; cursor: pointer; font-family: var(--serif); color: #fff; } .versus .vside { position: absolute; inset: 0; display: grid; align-items: center; } .versus .us { background: linear-gradient(115deg, #17364f, #2f6f9f); clip-path: polygon(0 0, 57% 0, 43% 100%, 0 100%); padding-right: 59%; animation: vs-left .42s cubic-bezier(.2,.9,.3,1) both; } .versus .them { background: linear-gradient(115deg, #a32d2a, #4a1213); clip-path: polygon(57.6% 0, 100% 0, 100% 100%, 43.6% 100%); padding-left: 59%; animation: vs-right .42s cubic-bezier(.2,.9,.3,1) both; }
+.versus ul { list-style: none; margin: 0; padding: 0 2vw; display: flex; flex-wrap: wrap; justify-content: center; gap: 2vmin 2.5vmin; } .versus li { width: 21vmin; text-align: center; animation: vs-up .4s calc(.22s + var(--i) * .09s) cubic-bezier(.2,1.3,.4,1) both; } .versus li img, .versus .vq { display: block; width: 21vmin; height: 21vmin; object-fit: cover; margin: 0 auto 1vmin; border-radius: 14px; } .versus .vq { font: 700 11vmin/21vmin var(--serif); background: rgb(0 0 0 / .28); } .versus li span { display: block; font-weight: 700; font-size: clamp(15px, 3vmin, 30px); line-height: 1.15; text-shadow: 0 2px 6px rgb(0 0 0 / .6); overflow-wrap: anywhere; }
+.versus .vs { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); } .versus .vs span { display: block; font-size: clamp(84px, 26vmin, 300px); line-height: 1; font-style: italic; letter-spacing: -.04em; color: #f4c95d; -webkit-text-stroke: .045em #1a100a; paint-order: stroke fill; filter: drop-shadow(0 .03em 0 #1a100a); animation: vs-hit .5s .34s cubic-bezier(.2,1.4,.4,1) both; } .versus ul:not(:has(li:nth-child(3))) :is(li, img, .vq) { width: 34vmin; } .versus ul:not(:has(li:nth-child(3))) :is(img, .vq) { height: 34vmin; line-height: 34vmin; } .versus.bye { opacity: 0; transform: scale(1.12); transition: opacity .36s, transform .36s; }
+@keyframes vs-left { from { transform: translateX(-100%); } } @keyframes vs-right { from { transform: translateX(100%); } } @keyframes vs-up { from { opacity: 0; transform: translateY(8vmin) scale(.8); } } @keyframes vs-hit { from { opacity: 0; transform: scale(4) rotate(-12deg); } }
+@media (orientation: portrait) { .versus .us { clip-path: polygon(0 0, 100% 0, 100% 43%, 0 57%); padding: 0 0 50vh; } .versus .them { clip-path: polygon(0 57.6%, 100% 43.6%, 100% 100%, 0 100%); padding: 50vh 0 0; } .versus li, .versus li img, .versus .vq { width: 27vmin; } .versus ul:not(:has(li:nth-child(3))) :is(li, img, .vq) { width: 42vmin; } .versus ul:not(:has(li:nth-child(3))) :is(img, .vq) { height: 42vmin; line-height: 42vmin; } .versus li img, .versus .vq { height: 27vmin; } .versus .vq { line-height: 27vmin; } }
+@media (prefers-reduced-motion: reduce) { .versus * { animation: none !important; } }
 </style>
 </head>
 <body>
@@ -7862,6 +7869,7 @@ const FEATURES = [
     ['foes', 'Enemy markers', 'Enemies you can move and damage', 'maps'],
     ['folk', 'Townsfolk markers', 'Shopkeepers, guests and regulars', 'maps'],
     ['initiative', 'Initiative', 'The turn order', 'maps'],
+    ['versus', 'Fight opening', 'A banner with both sides when initiative starts', 'initiative'],
     ['spells', 'Spell areas', 'Circles and cones that select everyone inside', 'maps'],
     ['conditions', 'Conditions', 'Poisoned, prone and so on, with rounds left', 'maps'],
     ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],
@@ -9611,6 +9619,31 @@ function takeParty(p) { root.mist = p.mist; root.trek = p.trek; for (const q of 
 // take over a new picture of what is known, noting which part changed so only that is drawn again
 function mistFrom(d, s) { const a = seenOf(d), b = readClaims(s), on = [], off = []; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) (b[i] ? on : off).push(i); setSeen(d, on, 1); setSeen(d, off, 0); if (s) d.seen = s; else delete d.seen; seenCache.set(d, { s: s || '', a }); }
 
+// ---------- the opening of a fight: who stands against whom, across the whole screen ----------
+// Shown when initiative starts: here, on the players' second window, and on players' phones in an online room.
+// Foes the players cannot see are never named.
+// foes of one kind stand together, however many groups they act in
+const versusKinds = l => { const m = new Map(); for (const o of l) { const q = m.get(o.name); q ? q.n += o.n : m.set(o.name, { ...o }); } return [...m.values()]; };
+function versusCast() {
+  const I = dun && dun.init; if (!I) return null; const f = dun.fog, lit = id => { const t = dun.tokens.find(q => q.id === id); return !!t && !t.dead && (!f || !!f[Math.floor(t.y) * dun.D.w + Math.floor(t.x)]); };
+  const us = I.list.filter(e => e.hero).map(e => { const t = dun.tokens.find(q => q.id === e.ids[0]); return { name: e.name, hero: t && t.hero, n: 1 }; }), them = I.list.filter(e => !e.hero).map(e => ({ name: e.name.replace(/ ×\d+$/, ''), n: e.ids.filter(lit).length })).filter(e => e.n); return { us, them: versusKinds(them) };
+}
+// a face for the banner. The online version draws the 3D figures instead
+function versusFace(o, foe) {
+  const c = document.createElement('canvas'), g = c.getContext('2d'), h = o.hero && (root.heroes || []).find(q => q.id === o.hero), said = `${o.name} ${h && h.about || ''}`.toLowerCase(), folk = (said.match(/dragonborn|halfling|half-elf|half-orc|dwarf|elf|gnome|goblin|orc|tiefling|satyr|firbolg|troll|skeleton/) || [''])[0]; c.width = c.height = 220;
+  if (!foe || folk || /bandit|cultist|raider|pirate|thug|robber|knight|captain|guard|witch|mage|hunter|engineer/.test(said)) { g.fillStyle = INK.paper; g.beginPath(); g.arc(110, 110, 100, 0, 7); g.fill(); drawFace(g, 110, 110, 100, folk || 'human', hashStr(o.name)); } else { g.fillStyle = '#f1e4c8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 120px Palatino,Georgia,serif'; g.fillText(initials(o.name), 110, 116); } return c.toDataURL();
+}
+// into: where it is put. Gives back a promise for the moment it starts to leave. A tap sends it away early
+function versusShow(cast, into, pics) {
+  const D = into.ownerDocument, old = into.querySelector('.versus'), e = D.createElement('div'), foes = cast.them.length ? cast.them : [{ name: 'Something unseen', n: 1, dark: 1 }]; if (old) old.remove(); const side = (l, k, foe) => { const some = l.slice(0, l.length > 4 ? 3 : 4), more = l.length - some.length; return `<div class="vside ${k}"><ul>${some.map((o, i) => `<li style="--i:${i}">${o.dark ? '<b class="vq">?</b>' : `<img alt="" src="${pics && pics.get(o) || versusFace(o, foe)}">`}<span>${esc(cap1(o.name))}${o.n > 1 ? ` ×${o.n}` : ''}</span></li>`).join('')}${more > 0 ? `<li style="--i:4"><b class="vq">+${more}</b><span>more</span></li>` : ''}</ul></div>`; };
+  e.className = 'versus'; e.setAttribute('role', 'status'); e.innerHTML = `${side(cast.us, 'us', false)}${side(foes, 'them', true)}<strong class="vs" aria-label="against"><span>VS</span></strong>`; into.append(e);
+  return new Promise(done => { let over = false; const leave = () => { if (over) return; over = true; e.classList.add('bye'); done(); setTimeout(() => e.remove(), 420); }; e.addEventListener('pointerdown', ev => { ev.preventDefault(); leave(); }); setTimeout(leave, 2700); });
+}
+function versusStart() {
+  const cast = feat('versus') && versusCast(); if (!cast || !cast.us.length) return; const pics = typeof stagePics === 'function' ? stagePics(cast) : null, go = versusShow(cast, document.body, pics); if (typeof stageIntro === 'function') go.then(stageIntro);
+  if (pres && !pres.closed) { const s = pres.document.getElementById('screen'); if (s) versusShow(cast, s, pics); }
+}
+
 // ---------- app: panels, editing, saving, sharing ----------
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => [...el.querySelectorAll(q)];
@@ -10131,7 +10164,7 @@ function initStart() {
     const list = [...hs.map(t => { const n = parseInt(v['h_' + t.hero]); return { key: t.id, name: t.name, ids: [t.id], hero: true, bonus: 0, roll: isNaN(n) ? d20() : n }; }),
       ...[...groups.entries()].map(([k, g]) => ({ key: k, name: g.ids.length > 1 ? `${g.name} ×${g.ids.length}` : g.name, ids: g.ids, bonus: g.bonus, roll: d20() + g.bonus }))];
     if (!list.length) { toast('Nobody to put in the turn order yet'); return; }
-    dun.init = { list, turn: 0, round: 1 }; initSort(); if (!initAlive(dun.init.list[0])) initStep(1, true); initPanel(true); dunDraw();
+    dun.init = { list, turn: 0, round: 1, no: 1 + Math.floor(Math.random() * 1e6) }; initSort(); if (!initAlive(dun.init.list[0])) initStep(1, true); initPanel(true); dunDraw(); setTimeout(versusStart, 60);
   });
 }
 function initStep(d, quiet) {

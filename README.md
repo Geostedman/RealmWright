@@ -37,6 +37,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Unexplored map**: turn it on in the party panel and players start with blank paper that fills in as the party travels. In each new town they hear of places nearby, which show as question marks. Uncover or cover areas by hand with a brush
 - **Add place**: put new towns, dungeons or landmarks on the map at any time
 - **Spells and areas**, beside an encounter map, puts a circle, cone, line or square on the grid. Everyone inside is selected, ready for damage or a condition. Areas such as Web can stay for a number of rounds
+- **Roll initiative** opens a fight with a VS banner: the party on one side, the foes on the other, on your screen and the players' screen. Foes hidden by the fog of war are not named there
 - **Conditions**, such as poisoned or prone, show as badges on markers. Right-click a marker to add them, with rounds that count down as you step through initiative
 - **Sound**, the speaker button, plays background sound that follows the map: tavern chatter, rain, dripping caves, and drums in a fight
 - **Party stash** counts the money and goods the party owns. There is a shared pool and a purse for each adventurer, and you pick whose money pays. Items are shared or carried by one adventurer. Chests, jobs and shops add to it and take from it, and shops buy things back. Boats, charters and sea passage are paid from it too

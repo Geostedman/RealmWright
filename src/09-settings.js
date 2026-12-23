@@ -49,6 +49,7 @@ const FEATURES = [
     ['foes', 'Enemy markers', 'Enemies you can move and damage', 'maps'],
     ['folk', 'Townsfolk markers', 'Shopkeepers, guests and regulars', 'maps'],
     ['initiative', 'Initiative', 'The turn order', 'maps'],
+    ['versus', 'Fight opening', 'A banner with both sides when initiative starts', 'initiative'],
     ['spells', 'Spell areas', 'Circles and cones that select everyone inside', 'maps'],
     ['conditions', 'Conditions', 'Poisoned, prone and so on, with rounds left', 'maps'],
     ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],

@@ -518,7 +518,7 @@ function initStart() {
     const list = [...hs.map(t => { const n = parseInt(v['h_' + t.hero]); return { key: t.id, name: t.name, ids: [t.id], hero: true, bonus: 0, roll: isNaN(n) ? d20() : n }; }),
       ...[...groups.entries()].map(([k, g]) => ({ key: k, name: g.ids.length > 1 ? `${g.name} ×${g.ids.length}` : g.name, ids: g.ids, bonus: g.bonus, roll: d20() + g.bonus }))];
     if (!list.length) { toast('Nobody to put in the turn order yet'); return; }
-    dun.init = { list, turn: 0, round: 1 }; initSort(); if (!initAlive(dun.init.list[0])) initStep(1, true); initPanel(true); dunDraw();
+    dun.init = { list, turn: 0, round: 1, no: 1 + Math.floor(Math.random() * 1e6) }; initSort(); if (!initAlive(dun.init.list[0])) initStep(1, true); initPanel(true); dunDraw(); setTimeout(versusStart, 60);
   });
 }
 function initStep(d, quiet) {
