@@ -4547,8 +4547,19 @@ function treeSolid(S, x, y, k, kind, h, few) {    // k: height in miles. h: a nu
 }
 // a market stall under striped cloth, turned by a
 function stallSolid(add, px, py, a, k) {
-  const Q = add(px, py, .012), at = (u, v) => [px + u * Math.cos(a) - v * Math.sin(a), py + u * Math.sin(a) + v * Math.cos(a)]; solidBlock(Q, slab(px, py, .0065, .0095, a), 0, .0032, 'wood'); for (const u of [-.004, .004]) for (const v of [-.0055, .0055]) { const c = at(u, v); solidBlock(Q, slab(c[0], c[1], .0007, .0007, a), .0032, .0072, 'wood', null); }
+  const Q = add(px, py, .012), at = (u, v) => [px + u * Math.cos(a) - v * Math.sin(a), py + u * Math.sin(a) + v * Math.cos(a)]; solidBlock(Q, slab(px, py, .0065, .0095, a), 0, .0032, 'wood'); for (const u of [-.004, .004]) for (const v of [-.0055, .0055]) { const c = at(u, v); solidBlock(Q, slab(c[0], c[1], .0007, .0007, a), 0, .0073, 'wood', null); }
   for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const v0 = -.0065 + i * .00325, e = (u, v, z) => [...at(u, v), z]; solidFace(Q, [e(0, v0, .0102), e(0, v0 + .00325, .0102), e(s * .0052, v0 + .00325, .007), e(s * .0052, v0, .007)], (i + k) % 2 ? 'white' : k % 3 ? 'red' : 'cloth'); }
+  Q.mid = [px, py, .003]; Q.rim = .00022;
+  // what is for sale: a shelf along the front that sticks out from under the cloth, and a basket at each corner
+  const goods = [['red', 'T0', 'L0'], ['white', 'cloth', 'stone'], ['T0', 'wood', 'red'], ['L0', 'white', 'T1'], ['cloth', 'red', 'white']][k % 5], heap = (u, v, r, z, c) => { const q = at(u, v), n = Q.faces.length; solidRise(Q, ngon(q[0], q[1], r, 7), z, ngon(q[0], q[1], r * .55, 7), z + r * .8, c, c); for (let i = n; i < Q.faces.length; i++) Q.faces[i].soft = true; };
+  { const q = at(-.0058, 0); solidBlock(Q, slab(q[0], q[1], .0021, .0098, a), 0, .0022, 'wood'); for (let i = 0; i < 5; i++) heap(-.0059, (i - 2) * .0019, .00085, .0022, goods[i % 3]); }
+  for (const [u, v, i] of [[-.0026, -.0083, 0], [.0016, -.0083, 1], [-.0026, .0083, 2], [.0016, .0083, 0]]) { const q = at(u, v); solidBlock(Q, slab(q[0], q[1], .0031, .0027, a), 0, .0015, 'wood'); heap(u, v, .0012, .0015, goods[(i + (k >> 1)) % 3]); }
+}
+// where the stalls of a market square stand: x, y, which way they face, and their number
+function squareStalls(C, poi) {
+  const out = []; if (!C.fountain || !C.plaza || poi.ruined || poi.kind === 'village') return out; const [x, y] = C.fountain;
+  for (let k = 0; k < 9; k++) { const a = k * .7 + 1, d = .036 + hash01(poi.seed, k, 1) * .012, px = x + Math.cos(a) * d, py = y + Math.sin(a) * d; if (!inPoly(C.plaza, px, py) || !C.dry(px, py) || C.bridges.some(b => segDist(px, py, b[0], b[1], b[2], b[3]) < .024) || C.buildings.some(b => dist(b.m[0], b.m[1], px, py) < .05 && (inPoly(b.p, px, py) || b.p.some((v, i) => { const w = b.p[(i + 1) % b.p.length]; return segDist(px, py, v[0], v[1], w[0], w[1]) < .008; })))) continue; out.push([px, py, a, k]); }
+  return out;
 }
 const townTree = theme => theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : theme === 'pirate' || theme === 'desert' ? 'palm' : 'leafy';
 function townGreens(C, poi, theme, T, add) {
@@ -4584,10 +4595,7 @@ function townGreens(C, poi, theme, T, add) {
       solidBlock(S, ngon(x, y, .0014 * big, 6), .0166 * big, .021 * big, 'stone', null); solidRise(S, ngon(x, y, .0014 * big, 6), .021 * big, ngon(x, y, .0034 * big, 6), .0228 * big, 'stone', water); solidSpire(S, ngon(x, y, .0013 * big, 5), .0228 * big, .0285 * big, 'water');
     }
     // market stalls under striped cloth
-    if (!ruined && C.plaza) tiny(() => { for (let k = 0; k < 9; k++) {
-      const a = k * .7 + 1, d = .036 + hash01(poi.seed, k, 1) * .012, px = x + Math.cos(a) * d, py = y + Math.sin(a) * d; if (!inPoly(C.plaza, px, py) || !C.dry(px, py) || C.bridges.some(b => segDist(px, py, b[0], b[1], b[2], b[3]) < .024) || C.buildings.some(b => dist(b.m[0], b.m[1], px, py) < .05 && (inPoly(b.p, px, py) || b.p.some((v, i) => { const w = b.p[(i + 1) % b.p.length]; return segDist(px, py, v[0], v[1], w[0], w[1]) < .008; })))) continue;
-      stallSolid(add, px, py, a, k);
-    } });
+    tiny(() => { for (const [px, py, a, k] of squareStalls(C, poi)) stallSolid(add, px, py, a, k); });
   }
 }
 
