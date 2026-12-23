@@ -50,6 +50,7 @@ const FEATURES = [
     ['folk', 'Townsfolk markers', 'Shopkeepers, guests and regulars', 'maps'],
     ['initiative', 'Initiative', 'The turn order', 'maps'],
     ['versus', 'Fight opening', 'A banner with both sides when initiative starts', 'initiative'],
+    ['hpbars', 'Health bars for players', 'Off hides how hurt everyone is on their screens', 'maps'],
     ['spells', 'Spell areas', 'Circles and cones that select everyone inside', 'maps'],
     ['conditions', 'Conditions', 'Poisoned, prone and so on, with rounds left', 'maps'],
     ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],
@@ -94,7 +95,8 @@ function setFeatures(next) {
   const was = new Set([...FEATURE.keys()].filter(feat)); OFF = next; keepOff();
   const turned = [...FEATURE.keys()].filter(id => feat(id) !== was.has(id)); if (!turned.length) return; const hit = (...l) => l.some(id => turned.includes(id));
   wearFeatures(); map.dirty = true; if (pres && !pres.closed && pres.realmwright) { pres.realmwright.setFeatures([...OFF]); presView.last = ''; }
-  if (turned.every(id => LAYERS.includes(id))) return;
+  if (hit('hpbars')) $$('#dun [data-d=hpbars]').forEach(i => { i.checked = feat('hpbars'); });
+  if (turned.every(id => LAYERS.includes(id) || id === 'hpbars')) { if (dun && !$('#dun').hidden) dunDraw(); return; }
   if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
   if (!feat('measure') && map.trip) endPick(); if (!feat('factions') && facs) closeFactions(); if (!feat('paint') && terr) closeTerrain();
   if (!feat('party')) { stopTrek(); if (mistTool) setMistTool(null); } if (!feat('handouts') && handNow) handHide(); if (partyOpen() && hit('party', 'heroes', 'stash', 'fame', 'tale', 'handouts')) feat('party') || feat('heroes') || anyBooks() ? openParty() : closeInfo(); if (!feat('mist') && mistTool) setMistTool(null); if (hit('mist')) { map.invalidate(); if (map.t3d) map.t3d.mesh = null; }

@@ -728,6 +728,7 @@ function drawDungeonAnim(g, D, img, frame, opt) {
 }
 
 function drawDungeonTokens(g, D, img, tokens, opt) {
+  const bars = !opt || opt.bars !== false;       // health bars, unless the storyteller keeps them from players
   if (!tokens || !tokens.length) return;
   const P = img.P, hoverId = opt && opt.hoverId, dragId = opt && opt.dragId;
   g.save();
@@ -783,16 +784,16 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
     g.fillText(tok.short, x, y + 1);
     if (npc) {                                    // townsfolk are a portrait, so nobody mistakes them for a foe
       drawFace(g, x, y, r, tok.folk, tok.face);
-      if (tok.named && opt && opt.names) { g.font = `700 ${Math.round(P * .27)}px ${SERIF}`; g.textBaseline = 'top'; g.lineWidth = 3.5; g.strokeStyle = INK.paper; const n = tok.name.split(' ')[0], ny = y + r + (tok.hp < tok.maxHp && !tok.dead ? 9 : 3); g.strokeText(n, x, ny); g.fillStyle = INK.ink; g.fillText(n, x, ny); g.textBaseline = 'middle'; }
+      if (tok.named && opt && opt.names) { g.font = `700 ${Math.round(P * .27)}px ${SERIF}`; g.textBaseline = 'top'; g.lineWidth = 3.5; g.strokeStyle = INK.paper; const n = tok.name.split(' ')[0], ny = y + r + (bars && tok.hp < tok.maxHp && !tok.dead ? 9 : 3); g.strokeText(n, x, ny); g.fillStyle = INK.ink; g.fillText(n, x, ny); g.textBaseline = 'middle'; }
     }
     // the adventurer's name under their marker
     if (hero && tok.name) {
       g.font = `700 ${Math.round(P * .3)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'top';
-      const ny = y + r + (tok.hp < tok.maxHp && !tok.dead ? 9 : 3), label = tok.name.length > 16 ? tok.name.slice(0, 15) + '…' : tok.name;
+      const ny = y + r + (bars && tok.hp < tok.maxHp && !tok.dead ? 9 : 3), label = tok.name.length > 16 ? tok.name.slice(0, 15) + '…' : tok.name;
       g.lineWidth = 3.5; g.strokeStyle = INK.paper; g.lineJoin = 'round'; g.strokeText(label, x, ny); g.fillStyle = INK.ink; g.fillText(label, x, ny); g.textBaseline = 'middle';
     }
     // Mini HP bar if damaged and alive
-    if (!tok.dead && tok.hp < tok.maxHp && tok.maxHp > 0) {
+    if (bars && !tok.dead && tok.hp < tok.maxHp && tok.maxHp > 0) {
       const bw = r * 1.5, bh = 4, bx = x - bw / 2, by = y + r + 3;
       g.fillStyle = INK.ink; g.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
       g.fillStyle = '#4caf50'; g.fillRect(bx, by, bw * clamp(tok.hp / tok.maxHp, 0, 1), bh);
