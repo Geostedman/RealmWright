@@ -8,6 +8,20 @@
 // root.recaps: "last time on" texts the storyteller has changed, by session
 const packOf = () => root.pack || { gold: 0, items: [] }, coinNow = () => THEMES[world.doc.params.theme].coin, money = n => `${Math.round(n).toLocaleString('en')} ${coinNow()}`;
 const packIn = () => { const p = root.pack = root.pack || { gold: 0, items: [] }; p.items = p.items || []; return p; };
+// ----- whose money: the shared pool (''), one adventurer (their id), or everybody in even shares ('all') -----
+// The pool is pack.gold, and each adventurer's own money is in pack.purses. Loot, pay and sales go to whoever is picked, or the pool
+const pursers = () => feat('heroes') ? root.heroes || [] : [], purseOf = id => id ? (packOf().purses || {})[id] || 0 : packOf().gold;
+const allGold = () => packOf().gold + pursers().reduce((s, h) => s + purseOf(h.id), 0);
+const payer = () => { const w = packOf().payer || '', hs = pursers(); return w === 'all' && hs.length || hs.some(h => h.id === w) ? w : ''; };
+const evenly = n => { const hs = pursers(), b = Math.floor(n / hs.length), x = n - b * hs.length; return hs.map((h, i) => [h.id, b + (i < x ? 1 : 0)]); };
+const setPurse = (id, n) => { const p = packIn(); n = clamp(Math.round(n) || 0, 0, 99999999); if (id) p.purses = { ...(p.purses || {}), [id]: n }; else p.gold = n; };
+const shortBy = c => payer() === 'all' ? evenly(c).reduce((s, [id, n]) => s + Math.max(0, n - purseOf(id)), 0) : Math.max(0, c - purseOf(payer()));
+const moveGold = n => { for (const [id, v] of payer() === 'all' ? evenly(Math.abs(n)) : [[payer(), Math.abs(n)]]) setPurse(id, purseOf(id) + (n < 0 ? -v : v)); };   // inside a change; minus takes it away
+const payerName = () => payer() === 'all' ? 'Everyone' : payer() ? pursers().find(h => h.id === payer()).name : pursers().length ? 'The party pool' : 'The party';
+const shortText = c => { const who = payer(), n = money(shortBy(c)); return who === 'all' ? `Some of them cannot pay their share. ${n} is missing.` : `${payerName()} ${pursers().length ? 'is' : 'are'} ${n} short.`.replace('The party are', 'They are'); };
+const purseOptions = (sel, all) => [['', `Party pool, ${money(purseOf(''))}`], ...pursers().map(h => [h.id, `${h.name}, ${money(purseOf(h.id))}`]), ...(all ? [['all', 'Everyone, an even share']] : [])].map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
+const payerPick = () => pursers().length ? `<label>Whose money?<select name="who">${purseOptions(payer(), true)}</select></label>` : '';
+function setPayer(v) { if (v === payer()) return; packIn().payer = v; stash(); }
 const andList = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
 const itemName = i => i.q > 1 ? `${i.n} ×${i.q}` : i.n;
 function packAdd(n, q = 1, note = '', worth = 0) {
@@ -43,17 +57,23 @@ function askLoot(i) {
 // ----- the stash window -----
 const shareCount = () => (root.heroes || []).length || (world.doc.party || { size: 4 }).size;
 function stashDialog() {
-  const d = $('#dlg'), draw = () => {
-    const p = packOf(), n = shareCount(), total = p.items.reduce((s, i) => s + (i.worth || 0) * i.q, 0);
-    d.innerHTML = `<form method="dialog" class="ledger"><h2>Party stash</h2><div class="row"><label>Money, in ${esc(coinNow())}<input name="gold" type="number" min="0" max="99999999" value="${p.gold}"></label><p class="note">${n > 1 && p.gold >= n ? `Shared between ${n}, that is ${Math.floor(p.gold / n).toLocaleString('en')} each.` : 'What they find, earn and spend is counted here.'}</p></div>
+  let said = ''; const d = $('#dlg'), draw = () => {
+    const p = packOf(), n = shareCount(), hs = pursers(), total = p.items.reduce((s, i) => s + (i.worth || 0) * i.q, 0);
+    d.innerHTML = `<form method="dialog" class="ledger"><h2>Party stash</h2><div class="row"><label>${hs.length ? 'Party pool' : 'Money'}, in ${esc(coinNow())}<input name="gold" type="number" min="0" max="99999999" value="${p.gold}"></label><p class="note">${n > 1 && p.gold >= n ? `Shared between ${n}, that is ${Math.floor(p.gold / n).toLocaleString('en')} each.` : hs.length ? 'Loot and pay go here first.' : 'What they find, earn and spend is counted here.'}</p></div>
+    ${hs.length ? `<fieldset class="purses"><legend>Each adventurer's own</legend>${hs.map(h => `<label><span>${esc(h.name)}</span><input type="number" min="0" max="99999999" data-purse="${esc(h.id)}" value="${purseOf(h.id)}"></label>`).join('')}<div class="acts"><button type="button" class="btn small" data-share="out" ${p.gold < hs.length ? 'disabled' : ''}>Share the pool out evenly</button><button type="button" class="btn small" data-share="in" ${allGold() > p.gold ? '' : 'disabled'}>Put it all in the pool</button></div><div class="handover"><label>Hand over<input type="number" name="amount" min="1" max="99999999"></label><label>From<select name="from">${purseOptions('')}</select></label><label>To<select name="to">${purseOptions(hs[0].id)}</select></label><button type="button" class="btn small" data-hand-over>Move</button></div><p class="note" data-said role="status">${esc(said)}</p></fieldset>` : ''}
     <div class="scrollbox" tabindex="0" role="region" aria-label="What they own">${p.items.length ? `<table>${p.items.map((i, k) => `<tr><td>${esc(i.n)}${i.q > 1 ? ` <b>×${i.q}</b>` : ''}${i.note ? `<small>${esc(i.note)}</small>` : ''}</td><td><input type="number" min="0" max="9999999" data-worth="${k}" value="${i.worth || ''}" placeholder="Worth" aria-label="What one ${esc(i.n)} is worth"></td><td><button type="button" class="btn small" data-use="${k}">${i.q > 1 ? 'Use one' : 'Remove'}</button></td></tr>`).join('')}</table>` : '<p class="note">Nothing yet. Open chests, finish jobs or go shopping to fill it.</p>'}</div>${total ? `<p class="note">Goods worth about ${money(total)}. Shops pay around half.</p>` : ''}
     <fieldset class="additem"><legend>Add something</legend><input name="n" placeholder="What is it?" aria-label="What is it?" maxlength="80"><input name="q" type="number" min="1" max="999" value="1" aria-label="How many"><input name="worth" type="number" min="0" placeholder="Worth" aria-label="What one is worth"><button type="button" class="btn small" data-additem>Add</button></fieldset>
     <div class="end">${feat('present') && feat('handouts') ? '<button type="button" class="btn" data-showpack>Show on players\' screen</button>' : ''}<button class="btn solid">Done</button></div></form>`;
     const f = $('form', d), add = () => { const v = f.elements, n = v.n.value.trim(); if (!n) return v.n.focus(); change(() => packAdd(n, clamp(parseInt(v.q.value) || 1, 1, 999), '', Math.max(0, parseInt(v.worth.value) || 0)), { light: true, soft: true }); draw(); $('[name=n]', d).focus(); booksChanged(); };
     f.elements.gold.onchange = e => { change(() => { packIn().gold = clamp(parseInt(e.target.value) || 0, 0, 99999999); }, { light: true, soft: true }); booksChanged(); draw(); };
-    f.onchange = e => { const k = e.target.dataset.worth; if (k == null) return; change(() => { packIn().items[+k].worth = clamp(parseInt(e.target.value) || 0, 0, 9999999); }, { light: true, soft: true }); draw(); };
-    f.onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.name === 'gold' || e.target.dataset.worth != null ? e.target.blur() : add(); } };
-    f.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.use != null) { change(() => { const l = packIn().items, i = l[+b.dataset.use]; if (--i.q < 1) l.splice(+b.dataset.use, 1); }, { light: true, soft: true }); booksChanged(); draw(); } if ('additem' in b.dataset) add(); if ('showpack' in b.dataset) { handShow({ kind: 'page', title: 'What the party carries', body: [money(packOf().gold), ...packOf().items.map(itemName)].join('\n') }); d.close(); } };
+    f.onchange = e => { const u = e.target.dataset.purse; if (u) { change(() => setPurse(u, parseInt(e.target.value)), { light: true, soft: true }); booksChanged(); said = ''; return draw(); } const k = e.target.dataset.worth; if (k == null) return; change(() => { packIn().items[+k].worth = clamp(parseInt(e.target.value) || 0, 0, 9999999); }, { light: true, soft: true }); draw(); };
+    f.onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.name === 'amount' ? handOver() : e.target.name === 'gold' || e.target.dataset.purse || e.target.dataset.worth != null ? e.target.blur() : add(); } };
+    const handOver = () => {
+      const v = f.elements, n = parseInt(v.amount.value) || 0, a = v.from.value, b = v.to.value, name = id => id ? hs.find(h => h.id === id).name : 'the party pool'; if (n < 1) return v.amount.focus(); const tell = t => { said = t; $('[data-said]', f).textContent = t; };
+      if (a === b) return tell('Pick two different purses.'); if (n > purseOf(a)) return tell(`There is only ${money(purseOf(a))} there.`); change(() => { setPurse(a, purseOf(a) - n); setPurse(b, purseOf(b) + n); }, { light: true, soft: true }); said = `Moved ${money(n)} from ${name(a)} to ${name(b)}.`; booksChanged(); draw();
+    };
+    const share = out => { change(() => { if (out) { const n = Math.floor(p.gold / hs.length); for (const h of hs) setPurse(h.id, purseOf(h.id) + n); setPurse('', packOf().gold - n * hs.length); said = `${money(n)} each.`; } else { setPurse('', allGold()); for (const h of hs) setPurse(h.id, 0); said = 'All of it is in the pool.'; } }, { light: true, soft: true }); booksChanged(); draw(); };
+    f.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.share) return share(b.dataset.share === 'out'); if ('handOver' in b.dataset) return handOver(); if (b.dataset.use != null) { change(() => { const l = packIn().items, i = l[+b.dataset.use]; if (--i.q < 1) l.splice(+b.dataset.use, 1); }, { light: true, soft: true }); booksChanged(); draw(); } if ('additem' in b.dataset) add(); if ('showpack' in b.dataset) { handShow({ kind: 'page', title: 'What the party carries', body: [hs.length ? `Party pool: ${money(packOf().gold)}` : money(packOf().gold), ...hs.map(h => `${h.name}: ${money(purseOf(h.id))}`), ...packOf().items.map(itemName)].join('\n') }); d.close(); } };
   };
   draw(); d.showModal();
 }
@@ -65,15 +85,15 @@ const wareLeft = (poi, s, w) => w.left ? Math.max(0, w.left - soldCount(soldKey(
 const SERVED = ['supper', 'drink', 'rooms', 'hot', 'body', 'bank'], SERVICE = /\bper (day|night|week|month|hundred|head|mile|crate|cartload)\b|\bread\b|\btuning\b|\brepair|for tonight|\bfuneral|mourners|\bdrawn\b|\bmending\b|\bmended\b|\btar a hull|\bpatch a hole|grave guard|appraisal|\bticket\b|table for|porters|dealt with|written for you|question answered|omen explained/i;
 const isService = (w, shelf) => SERVICE.test(w.name) || SERVED.some(k => SHELVES[k][0] === shelf);
 function buyWare(poi, s, w, shelf, cost) {   // says what happened
-  const g = packOf().gold; if (cost > g) return `They are ${money(cost - g)} short.`; if (wareLeft(poi, s, w) < 1) return 'That was the last one.'; const only = isService(w, shelf);
+  if (shortBy(cost)) return shortText(cost); if (wareLeft(poi, s, w) < 1) return 'That was the last one.'; const only = isService(w, shelf);
   change(() => {
-    packIn().gold -= cost; if (w.left) { const k = soldKey(poi, s, w); root.sold = { ...(root.sold || {}), [k]: [soldCount(k) + 1, dayNow()] }; } if (!only) packAdd(w.name, 1, w.note, w.cost);
+    moveGold(-cost); if (w.left) { const k = soldKey(poi, s, w); root.sold = { ...(root.sold || {}), [k]: [soldCount(k) + 1, dayNow()] }; } if (!only) packAdd(w.name, 1, w.note, w.cost);
     tell('paid', '', { key: 'buy|' + poi.id + '|' + s.id, g: -cost, w: w.name, at: `${s.name} in ${poi.name}` });
   }, { light: true, soft: true }); booksChanged(); return `${only ? 'Paid for' : 'Bought'} ${w.name}${cost ? ` for ${money(cost)}` : ''}.`;
 }
 const sellPrice = (i, mul) => i.worth ? Math.max(1, Math.round(i.worth * .5 / mul)) : 0;
 function sellWare(poi, s, k, mul) {
-  const i = packOf().items[k]; if (!i) return ''; const n = sellPrice(i, mul); change(() => { const p = packIn(), q = p.items[k]; p.gold += n; if (--q.q < 1) p.items.splice(k, 1); tell('got', `sold ${i.n} for ${money(n)}`, { g: n }); }, { light: true, soft: true }); booksChanged(); return `Sold ${i.n} for ${money(n)}.`;
+  const i = packOf().items[k]; if (!i) return ''; const n = sellPrice(i, mul); change(() => { const p = packIn(), q = p.items[k]; moveGold(n); if (--q.q < 1) p.items.splice(k, 1); tell('got', `sold ${i.n} for ${money(n)}`, { g: n }); }, { light: true, soft: true }); booksChanged(); return `Sold ${i.n} for ${money(n)}.`;
 }
 
 // ---------- reputation ----------
@@ -176,8 +196,8 @@ function journalDialog(n) {
 
 // ----- the way in to all of it: a row of buttons in the party's panel and beside an encounter map -----
 const anyBooks = () => ['stash', 'tale', 'handouts', 'fame'].some(feat);
-function booksBar() { return PLAYER || !anyBooks() ? '' : `<div class="books">${feat('stash') ? `<button class="btn small" data-book="stash">${svg('bag', 16)}Stash: ${esc(money(packOf().gold))}</button>` : ''}${feat('tale') ? `<button class="btn small" data-book="tale">${svg('book', 16)}Journal</button>` : ''}${feat('handouts') ? `<button class="btn small" data-book="hand">${svg('scroll', 16)}Handouts</button>` : ''}</div>`; }
-function booksChanged() { for (const e of $$('.books')) e.outerHTML = booksBar(); }
+function booksBar() { return PLAYER || !anyBooks() ? '' : `<div class="books">${feat('stash') ? `<button class="btn small" data-book="stash">${svg('bag', 16)}Stash: ${esc(money(allGold()))}</button>` : ''}${feat('tale') ? `<button class="btn small" data-book="tale">${svg('book', 16)}Journal</button>` : ''}${feat('handouts') ? `<button class="btn small" data-book="hand">${svg('scroll', 16)}Handouts</button>` : ''}</div>`; }
+function booksChanged() { for (const e of $$('[data-purse-of]')) e.textContent = money(purseOf(e.dataset.purseOf)); for (const e of $$('.books')) e.outerHTML = booksBar(); }
 function ledgerClick(b) {
   const D = b.dataset; if (D.book) { D.book === 'stash' ? stashDialog() : D.book === 'tale' ? journalDialog() : handDialog(); return true; } if (D.hand) { handDialog({ at: D.hand, kind: D.kind || 'map' }); return true; }
   if (D.fame) { const n = +D.n; change(() => fameAdd(D.fame, n, n > 0 ? 'You raised it' : 'You lowered it', true), { light: true, soft: true }); for (const e of $$('[data-famebox]')) if (e.dataset.famebox === D.fame) e.outerHTML = fameBox(D.fame, e.dataset.head); return true; }

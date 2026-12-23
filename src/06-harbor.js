@@ -134,17 +134,60 @@ function addShipyard(world, poi, C, wet, river) {
 
 // ----- in the town's details -----
 function harborHtml(s, poi) {
-  if (!s.harbor || !feat('ferries')) return ''; const size = s.harbor - 1, theme = world.doc.params.theme, coin = THEMES[theme].coin, names = L(BOAT_NAMES[theme] || BOAT_NAMES.high), num = n => n.toLocaleString('en');
+  if (!s.harbor || !feat('ferries')) return ''; const size = s.harbor - 1, theme = world.doc.params.theme, coin = THEMES[theme].coin, names = L(BOAT_NAMES[theme] || BOAT_NAMES.high), mul = FAME_PRICE[shopFame(poi, s)], num = n => Math.max(1, Math.round(n * mul)).toLocaleString('en'), pays = !PLAYER && feat('stash'), btn = (k, x, text, label) => pays ? `<button class="btn small" data-sea="${k}|${poi.id}|${x}" aria-label="${esc(label)}">${text}</button>` : '';
   const ways = lanesOf(world, poi).map(l => ({ ...l, q: world.byId.get(l.to) })).filter(l => l.q);
-  return `${ways.map(l => { const d = l.mi / PACE.sea, fare = Math.max(1, Math.round(d * 2)); return `<div class="job"><b>Crossing to ${esc(l.q.name)}</b><p class="note">${milesText(l.mi)}, ${timeText(d)} by ship.</p><p>${l.q.ruined ? 'No regular boats, as the town is in ruins. Charter one instead.' : `${num(fare)} ${coin} a head on deck${size > 1 ? `, ${num(fare * 4)} for a cabin` : ''}${size > 0 ? `, ${num(fare * 2)} for a horse` : ''}. ${['A boat goes when enough people turn up.', 'Boats leave every few days.', 'A boat leaves most days.', 'Boats leave every day.', 'Boats leave morning and evening.'][size]}`}</p><div class="acts"><button class="btn small" data-harbor="${l.to}">Show the other side</button></div></div>`; }).join('')}
-  <table class="boats"><tr><th>Boat</th><th>Charter, a day</th><th>Buy</th></tr>${BOATS.slice(0, HARBOR_BOATS[size]).map((b, i) => `<tr><td>${esc(names[i])}<span class="note">${esc(b[2])}</span></td><td>${num(b[1])} ${coin}</td><td>${num(b[0])} ${coin}</td></tr>`).join('')}</table>`;
+  return `${ways.map(l => { const d = l.mi / PACE.sea, fare = seaFare(l.mi); return `<div class="job"><b>Crossing to ${esc(l.q.name)}</b><p class="note">${milesText(l.mi)}, ${timeText(d)} by ship.</p><p>${l.q.ruined ? 'No regular boats, as the town is in ruins. Charter one instead.' : `${num(fare)} ${coin} a head on deck${size > 1 ? `, ${num(fare * 4)} for a cabin` : ''}${size > 0 ? `, ${num(fare * 2)} for a horse` : ''}. ${['A boat goes when enough people turn up.', 'Boats leave every few days.', 'A boat leaves most days.', 'Boats leave every day.', 'Boats leave morning and evening.'][size]}`}</p><div class="acts">${l.q.ruined ? '' : btn('sail', l.to, 'Pay for passage', `Pay for passage to ${l.q.name}`)}<button class="btn small" data-harbor="${l.to}">Show the other side</button></div></div>`; }).join('')}
+  <table class="boats"><tr><th>Boat</th><th>Charter, a day</th><th>Buy</th></tr>${BOATS.slice(0, HARBOR_BOATS[size]).map((b, i) => `<tr><td>${esc(names[i])}<span class="note">${esc(b[2])}</span></td><td>${num(b[1])} ${coin}${btn('hire', i, 'Charter', `Charter ${names[i]}`)}</td><td>${num(b[0])} ${coin}${btn('buy', i, 'Buy', `Buy ${names[i]}`)}</td></tr>`).join('')}</table>`;
 }
 // at the top of a town: where its boats go
 function seaHtml(poi) {
   if (!feat('ferries') || !hasHarbor(world, poi) || !getCity(world, poi).shops.some(s => s.harbor)) return ''; const to = lanesOf(world, poi).map(l => world.byId.get(l.to)).filter(Boolean);
   return `<div class="acts"><button class="btn" data-harbor="${poi.id}">${svg('anchor', 18)}${to.length ? `Boats to ${esc(to.slice(0, 2).map(q => q.name).join(' and '))}${to.length > 2 ? ' and more' : ''}` : 'Boats for hire'}</button></div>`;
 }
+// ----- paying for it from the party's stash -----
+const seaFare = mi => Math.max(1, Math.round(mi / PACE.sea * 2));   // a head, on deck
+const ownBoat = () => { const all = new Set(Object.values(BOAT_NAMES).flatMap(l => L(l.toLowerCase()))); return packOf().items.find(i => all.has(i.n.toLowerCase().replace(/^built to order: /, ''))); };
+// takes the money and writes it in the journal. Call it inside a change
+function payOut(cost, what, key, at) { moveGold(-cost); tell('paid', '', { key: 'buy|' + key, g: -cost, w: what, at }); }
+// a window that adds up the price as it is filled in. pay(cost) runs once they can afford it
+function payDialog(title, fields, sum, ok, pay, other) {
+  const d = dialog(`<h2>${title}</h2>${fields}${payerPick()}<p class="found" data-sum role="status"></p><div class="end"><button type="button" class="btn" data-cancel>Cancel</button>${other ? `<button type="button" class="btn" data-other>${other[0]}</button>` : ''}<button class="btn solid" value="ok">${ok}</button></div>`, v => { const c = sum(v); if (shortBy(c)) return false; setTimeout(() => pay(c, v)); });
+  const f = $('form', d), show = () => { if (f.elements.who) setPayer(f.elements.who.value); const c = sum(Object.fromEntries(new FormData(f))), short = shortBy(c); $('[data-sum]', f).textContent = `Total: ${money(c)}. ${short ? shortText(c) : payer() === 'all' ? 'Everyone can pay their share.' : `${payerName()} has ${money(purseOf(payer()))}.`}`; $('[value=ok]', f).disabled = short > 0; };
+  f.oninput = show; show(); if (other) $('[data-other]', f).onclick = () => { d.close(); other[1](); };
+}
+// legs: [{ mi, mul, size }], one for each crossing
+function fareDialog(name, legs, ok, pay, other) {
+  const size = Math.min(...legs.map(l => l.size)), n = shareCount(), ride = root.trek && root.trek.pace === 'ride', num = (v, hi) => clamp(parseInt(v) || 0, 0, hi), each = k => legs.reduce((s, l) => s + Math.max(1, Math.round(seaFare(l.mi) * k * l.mul)), 0);
+  payDialog(`Passage to ${esc(name)}`, `<label>Travelers<input name="heads" type="number" min="1" max="999" value="${n}" required></label>${size > 1 ? `<label>Where they sleep<select name="bed"><option value="1">On deck, ${money(each(1))} each</option><option value="4">In a cabin, ${money(each(4))} each</option></select></label>` : `<p class="note">On deck, ${money(each(1))} each.</p>`}${size > 0 ? `<label>Horses, ${money(each(2))} each<input name="horses" type="number" min="0" max="999" value="${ride ? n : 0}"></label>` : ''}`,
+    v => Math.max(1, num(v.heads, 999)) * each(+v.bed || 1) + num(v.horses, 999) * each(2), ok, pay, other);
+}
+// the crossings on a planned journey, port to port, with what each port thinks of the party. pts: as wayPoints gives them
+function seaLegs(pts) {
+  const port = p => world.towns.find(q => lanesOf(world, q).length && dist(q.x, q.y, p[0], p[1]) < 4), runs = []; let run = null;
+  pts.forEach((p, i) => { if (!p[3]) { run = null; return; } if (!run) runs.push(run = [pts[i - 1] || p]); run.push(p); const q = port(p); if (q && q !== port(run[0]) && pts[i + 1] && pts[i + 1][3] && !(port(pts[i + 1]) === q)) runs.push(run = [p]); });
+  return runs.filter(l => l.length > 1).map(l => {
+    const a = port(l[0]), b = port(l[l.length - 1]), lane = a && b && lanesOf(world, a).find(o => o.to === b.id), sh = a && getCity(world, a).shops.find(q => q.harbor);
+    return { mi: lane ? lane.mi : l.reduce((n, p, i) => i ? n + dist(p[0], p[1], l[i - 1][0], l[i - 1][1]) : 0, 0), mul: sh ? FAME_PRICE[shopFame(a, sh)] : 1, size: sh ? sh.harbor - 1 : 0 };
+  });
+}
+// the marked route itself, when the party is standing in the port it leaves from
+function setSail(p, q, fare) {
+  const ends = (rd, u, v) => dist(rd.pts[0][0], rd.pts[0][1], u.x, u.y) < 4 && dist(rd.pts[rd.pts.length - 1][0], rd.pts[rd.pts.length - 1][1], v.x, v.y) < 4, rds = world.doc.roads.map((rd, i) => [rd, world.roads[i].len]).filter(([rd]) => rd.k === 'sea' && (ends(rd, p, q) || ends(rd, q, p))).sort((a, b) => a[1] - b[1]); if (!rds.length) return;
+  map.trip = { a: [p.x, p.y, p.name], b: [q.x, q.y, q.name], routes: [{ segs: [{ k: 'sea', pts: rds[0][0].pts }] }], sel: 0, lines: [rds[0][0].pts], go: true, id: q.id }; setOff({ fare });
+}
+function seaClick(b) {
+  const [k, id, x] = b.dataset.sea.split('|'), p = world.byId.get(id), s = p && getCity(world, p).shops.find(q => q.harbor); if (!s) return; const theme = world.doc.params.theme, mul = FAME_PRICE[shopFame(p, s)], key = p.id + '|' + s.id, at = `${s.name} in ${p.name}`;
+  const pay = (cost, what, extra) => { change(() => { payOut(cost, what, key, at); if (extra) extra(); }, { light: true, soft: true }); booksChanged(); };
+  if (k === 'sail') {
+    const q = world.byId.get(x), lane = lanesOf(world, p).find(l => l.to === x); if (!q || !lane) return; const t = root.trek, here = feat('party') && partyHere() && !t.way && dist(t.x, t.y, p.x, p.y) < .3;
+    return fareDialog(q.name, [{ mi: lane.mi, mul, size: s.harbor - 1 }], here ? 'Pay and set sail' : 'Pay', c => { if (here) return setSail(p, q, c); pay(c, `passage to ${q.name}`); toast(`Paid ${money(c)} for passage to ${q.name}`); });
+  }
+  const B = BOATS[+x], name = L(BOAT_NAMES[theme] || BOAT_NAMES.high)[+x], cost = n => Math.max(1, Math.round(n * mul));
+  if (k === 'hire') return payDialog(`Charter: ${esc(name)}`, `<p class="note">Room for ${esc(B[2])}. ${money(cost(B[1]))} a day.</p><label>How many days?<input name="days" type="number" min="1" max="999" value="${Math.max(1, ...lanesOf(world, p).map(l => Math.ceil(l.mi / PACE.sea)))}" required></label>`, v => cost(B[1]) * clamp(parseInt(v.days) || 1, 1, 999), 'Pay', (c, v) => { const n = clamp(parseInt(v.days) || 1, 1, 999); pay(c, `${name} for ${n} day${n > 1 ? 's' : ''}`); toast(`Chartered: ${name}, ${n} day${n > 1 ? 's' : ''}, for ${money(c)}`); });
+  payDialog(`Buy: ${esc(name)}`, `<p class="note">Room for ${esc(B[2])}.</p>`, () => cost(B[0]), 'Buy it', c => { pay(c, name, () => packAdd(name, 1, `Carries ${B[2]}`, B[0])); toast(`Bought: ${name}, for ${money(c)}. It is in the stash.`); });
+}
 function harborClick(b) {
+  if (b.dataset.sea) { seaClick(b); return true; }
   if (!b.dataset.harbor) return false; const p = world.byId.get(b.dataset.harbor), s = p && getCity(world, p).shops.find(q => q.harbor);
   if (s) { openTown(p, s.id, true); map.flyTo(p.x + s.at[0], p.y + s.at[1], 1100); } else if (p) { openPoi(p); visit(p); } return true;
 }

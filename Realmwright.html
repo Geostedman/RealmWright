@@ -274,6 +274,10 @@ dialog:has(.handform) { width: 960px; } .handcols { display: grid; grid-template
 @media (max-width: 760px) { .handcols { grid-template-columns: minmax(0, 1fr); } .handlook { position: static; max-height: none; } .additem { grid-template-columns: 70px 1fr auto; } .additem [name=n] { grid-column: 1 / -1; } }
 .scrollbox td input { width: 100px; min-height: 34px; padding: 4px 8px; }
 .ledger .end, .handform .end { position: sticky; bottom: 0; background: var(--paper); padding: 10px 0 16px; margin-bottom: -20px; z-index: 1; }
+.boats td .btn { display: block; margin-top: 4px; }
+.purses { border: 0; padding: 0; margin: 10px 0; } .purses legend { font-weight: 600; padding: 0 0 4px; } .purses > label { display: flex; align-items: center; gap: 10px; margin: 4px 0; } .purses > label span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .purses > label input { flex: none; width: 130px; }
+.handover { display: grid; grid-template-columns: 100px 1fr 1fr auto; gap: 8px; align-items: end; } .handover label { min-width: 0; margin: 0; } .handover select, .handover input { width: 100%; } .handover .btn { min-height: 40px; } .wares .purse { flex-wrap: wrap; } .wares .purse select { width: auto; max-width: 260px; }
+@media (max-width: 760px) { .handover { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
@@ -2320,17 +2324,60 @@ function addShipyard(world, poi, C, wet, river) {
 
 // ----- in the town's details -----
 function harborHtml(s, poi) {
-  if (!s.harbor || !feat('ferries')) return ''; const size = s.harbor - 1, theme = world.doc.params.theme, coin = THEMES[theme].coin, names = L(BOAT_NAMES[theme] || BOAT_NAMES.high), num = n => n.toLocaleString('en');
+  if (!s.harbor || !feat('ferries')) return ''; const size = s.harbor - 1, theme = world.doc.params.theme, coin = THEMES[theme].coin, names = L(BOAT_NAMES[theme] || BOAT_NAMES.high), mul = FAME_PRICE[shopFame(poi, s)], num = n => Math.max(1, Math.round(n * mul)).toLocaleString('en'), pays = !PLAYER && feat('stash'), btn = (k, x, text, label) => pays ? `<button class="btn small" data-sea="${k}|${poi.id}|${x}" aria-label="${esc(label)}">${text}</button>` : '';
   const ways = lanesOf(world, poi).map(l => ({ ...l, q: world.byId.get(l.to) })).filter(l => l.q);
-  return `${ways.map(l => { const d = l.mi / PACE.sea, fare = Math.max(1, Math.round(d * 2)); return `<div class="job"><b>Crossing to ${esc(l.q.name)}</b><p class="note">${milesText(l.mi)}, ${timeText(d)} by ship.</p><p>${l.q.ruined ? 'No regular boats, as the town is in ruins. Charter one instead.' : `${num(fare)} ${coin} a head on deck${size > 1 ? `, ${num(fare * 4)} for a cabin` : ''}${size > 0 ? `, ${num(fare * 2)} for a horse` : ''}. ${['A boat goes when enough people turn up.', 'Boats leave every few days.', 'A boat leaves most days.', 'Boats leave every day.', 'Boats leave morning and evening.'][size]}`}</p><div class="acts"><button class="btn small" data-harbor="${l.to}">Show the other side</button></div></div>`; }).join('')}
-  <table class="boats"><tr><th>Boat</th><th>Charter, a day</th><th>Buy</th></tr>${BOATS.slice(0, HARBOR_BOATS[size]).map((b, i) => `<tr><td>${esc(names[i])}<span class="note">${esc(b[2])}</span></td><td>${num(b[1])} ${coin}</td><td>${num(b[0])} ${coin}</td></tr>`).join('')}</table>`;
+  return `${ways.map(l => { const d = l.mi / PACE.sea, fare = seaFare(l.mi); return `<div class="job"><b>Crossing to ${esc(l.q.name)}</b><p class="note">${milesText(l.mi)}, ${timeText(d)} by ship.</p><p>${l.q.ruined ? 'No regular boats, as the town is in ruins. Charter one instead.' : `${num(fare)} ${coin} a head on deck${size > 1 ? `, ${num(fare * 4)} for a cabin` : ''}${size > 0 ? `, ${num(fare * 2)} for a horse` : ''}. ${['A boat goes when enough people turn up.', 'Boats leave every few days.', 'A boat leaves most days.', 'Boats leave every day.', 'Boats leave morning and evening.'][size]}`}</p><div class="acts">${l.q.ruined ? '' : btn('sail', l.to, 'Pay for passage', `Pay for passage to ${l.q.name}`)}<button class="btn small" data-harbor="${l.to}">Show the other side</button></div></div>`; }).join('')}
+  <table class="boats"><tr><th>Boat</th><th>Charter, a day</th><th>Buy</th></tr>${BOATS.slice(0, HARBOR_BOATS[size]).map((b, i) => `<tr><td>${esc(names[i])}<span class="note">${esc(b[2])}</span></td><td>${num(b[1])} ${coin}${btn('hire', i, 'Charter', `Charter ${names[i]}`)}</td><td>${num(b[0])} ${coin}${btn('buy', i, 'Buy', `Buy ${names[i]}`)}</td></tr>`).join('')}</table>`;
 }
 // at the top of a town: where its boats go
 function seaHtml(poi) {
   if (!feat('ferries') || !hasHarbor(world, poi) || !getCity(world, poi).shops.some(s => s.harbor)) return ''; const to = lanesOf(world, poi).map(l => world.byId.get(l.to)).filter(Boolean);
   return `<div class="acts"><button class="btn" data-harbor="${poi.id}">${svg('anchor', 18)}${to.length ? `Boats to ${esc(to.slice(0, 2).map(q => q.name).join(' and '))}${to.length > 2 ? ' and more' : ''}` : 'Boats for hire'}</button></div>`;
 }
+// ----- paying for it from the party's stash -----
+const seaFare = mi => Math.max(1, Math.round(mi / PACE.sea * 2));   // a head, on deck
+const ownBoat = () => { const all = new Set(Object.values(BOAT_NAMES).flatMap(l => L(l.toLowerCase()))); return packOf().items.find(i => all.has(i.n.toLowerCase().replace(/^built to order: /, ''))); };
+// takes the money and writes it in the journal. Call it inside a change
+function payOut(cost, what, key, at) { moveGold(-cost); tell('paid', '', { key: 'buy|' + key, g: -cost, w: what, at }); }
+// a window that adds up the price as it is filled in. pay(cost) runs once they can afford it
+function payDialog(title, fields, sum, ok, pay, other) {
+  const d = dialog(`<h2>${title}</h2>${fields}${payerPick()}<p class="found" data-sum role="status"></p><div class="end"><button type="button" class="btn" data-cancel>Cancel</button>${other ? `<button type="button" class="btn" data-other>${other[0]}</button>` : ''}<button class="btn solid" value="ok">${ok}</button></div>`, v => { const c = sum(v); if (shortBy(c)) return false; setTimeout(() => pay(c, v)); });
+  const f = $('form', d), show = () => { if (f.elements.who) setPayer(f.elements.who.value); const c = sum(Object.fromEntries(new FormData(f))), short = shortBy(c); $('[data-sum]', f).textContent = `Total: ${money(c)}. ${short ? shortText(c) : payer() === 'all' ? 'Everyone can pay their share.' : `${payerName()} has ${money(purseOf(payer()))}.`}`; $('[value=ok]', f).disabled = short > 0; };
+  f.oninput = show; show(); if (other) $('[data-other]', f).onclick = () => { d.close(); other[1](); };
+}
+// legs: [{ mi, mul, size }], one for each crossing
+function fareDialog(name, legs, ok, pay, other) {
+  const size = Math.min(...legs.map(l => l.size)), n = shareCount(), ride = root.trek && root.trek.pace === 'ride', num = (v, hi) => clamp(parseInt(v) || 0, 0, hi), each = k => legs.reduce((s, l) => s + Math.max(1, Math.round(seaFare(l.mi) * k * l.mul)), 0);
+  payDialog(`Passage to ${esc(name)}`, `<label>Travelers<input name="heads" type="number" min="1" max="999" value="${n}" required></label>${size > 1 ? `<label>Where they sleep<select name="bed"><option value="1">On deck, ${money(each(1))} each</option><option value="4">In a cabin, ${money(each(4))} each</option></select></label>` : `<p class="note">On deck, ${money(each(1))} each.</p>`}${size > 0 ? `<label>Horses, ${money(each(2))} each<input name="horses" type="number" min="0" max="999" value="${ride ? n : 0}"></label>` : ''}`,
+    v => Math.max(1, num(v.heads, 999)) * each(+v.bed || 1) + num(v.horses, 999) * each(2), ok, pay, other);
+}
+// the crossings on a planned journey, port to port, with what each port thinks of the party. pts: as wayPoints gives them
+function seaLegs(pts) {
+  const port = p => world.towns.find(q => lanesOf(world, q).length && dist(q.x, q.y, p[0], p[1]) < 4), runs = []; let run = null;
+  pts.forEach((p, i) => { if (!p[3]) { run = null; return; } if (!run) runs.push(run = [pts[i - 1] || p]); run.push(p); const q = port(p); if (q && q !== port(run[0]) && pts[i + 1] && pts[i + 1][3] && !(port(pts[i + 1]) === q)) runs.push(run = [p]); });
+  return runs.filter(l => l.length > 1).map(l => {
+    const a = port(l[0]), b = port(l[l.length - 1]), lane = a && b && lanesOf(world, a).find(o => o.to === b.id), sh = a && getCity(world, a).shops.find(q => q.harbor);
+    return { mi: lane ? lane.mi : l.reduce((n, p, i) => i ? n + dist(p[0], p[1], l[i - 1][0], l[i - 1][1]) : 0, 0), mul: sh ? FAME_PRICE[shopFame(a, sh)] : 1, size: sh ? sh.harbor - 1 : 0 };
+  });
+}
+// the marked route itself, when the party is standing in the port it leaves from
+function setSail(p, q, fare) {
+  const ends = (rd, u, v) => dist(rd.pts[0][0], rd.pts[0][1], u.x, u.y) < 4 && dist(rd.pts[rd.pts.length - 1][0], rd.pts[rd.pts.length - 1][1], v.x, v.y) < 4, rds = world.doc.roads.map((rd, i) => [rd, world.roads[i].len]).filter(([rd]) => rd.k === 'sea' && (ends(rd, p, q) || ends(rd, q, p))).sort((a, b) => a[1] - b[1]); if (!rds.length) return;
+  map.trip = { a: [p.x, p.y, p.name], b: [q.x, q.y, q.name], routes: [{ segs: [{ k: 'sea', pts: rds[0][0].pts }] }], sel: 0, lines: [rds[0][0].pts], go: true, id: q.id }; setOff({ fare });
+}
+function seaClick(b) {
+  const [k, id, x] = b.dataset.sea.split('|'), p = world.byId.get(id), s = p && getCity(world, p).shops.find(q => q.harbor); if (!s) return; const theme = world.doc.params.theme, mul = FAME_PRICE[shopFame(p, s)], key = p.id + '|' + s.id, at = `${s.name} in ${p.name}`;
+  const pay = (cost, what, extra) => { change(() => { payOut(cost, what, key, at); if (extra) extra(); }, { light: true, soft: true }); booksChanged(); };
+  if (k === 'sail') {
+    const q = world.byId.get(x), lane = lanesOf(world, p).find(l => l.to === x); if (!q || !lane) return; const t = root.trek, here = feat('party') && partyHere() && !t.way && dist(t.x, t.y, p.x, p.y) < .3;
+    return fareDialog(q.name, [{ mi: lane.mi, mul, size: s.harbor - 1 }], here ? 'Pay and set sail' : 'Pay', c => { if (here) return setSail(p, q, c); pay(c, `passage to ${q.name}`); toast(`Paid ${money(c)} for passage to ${q.name}`); });
+  }
+  const B = BOATS[+x], name = L(BOAT_NAMES[theme] || BOAT_NAMES.high)[+x], cost = n => Math.max(1, Math.round(n * mul));
+  if (k === 'hire') return payDialog(`Charter: ${esc(name)}`, `<p class="note">Room for ${esc(B[2])}. ${money(cost(B[1]))} a day.</p><label>How many days?<input name="days" type="number" min="1" max="999" value="${Math.max(1, ...lanesOf(world, p).map(l => Math.ceil(l.mi / PACE.sea)))}" required></label>`, v => cost(B[1]) * clamp(parseInt(v.days) || 1, 1, 999), 'Pay', (c, v) => { const n = clamp(parseInt(v.days) || 1, 1, 999); pay(c, `${name} for ${n} day${n > 1 ? 's' : ''}`); toast(`Chartered: ${name}, ${n} day${n > 1 ? 's' : ''}, for ${money(c)}`); });
+  payDialog(`Buy: ${esc(name)}`, `<p class="note">Room for ${esc(B[2])}.</p>`, () => cost(B[0]), 'Buy it', c => { pay(c, name, () => packAdd(name, 1, `Carries ${B[2]}`, B[0])); toast(`Bought: ${name}, for ${money(c)}. It is in the stash.`); });
+}
 function harborClick(b) {
+  if (b.dataset.sea) { seaClick(b); return true; }
   if (!b.dataset.harbor) return false; const p = world.byId.get(b.dataset.harbor), s = p && getCity(world, p).shops.find(q => q.harbor);
   if (s) { openTown(p, s.id, true); map.flyTo(p.x + s.at[0], p.y + s.at[1], 1100); } else if (p) { openPoi(p); visit(p); } return true;
 }
@@ -6024,6 +6071,20 @@ function spawnGuests(D, taken) {
 // root.recaps: "last time on" texts the storyteller has changed, by session
 const packOf = () => root.pack || { gold: 0, items: [] }, coinNow = () => THEMES[world.doc.params.theme].coin, money = n => `${Math.round(n).toLocaleString('en')} ${coinNow()}`;
 const packIn = () => { const p = root.pack = root.pack || { gold: 0, items: [] }; p.items = p.items || []; return p; };
+// ----- whose money: the shared pool (''), one adventurer (their id), or everybody in even shares ('all') -----
+// The pool is pack.gold, and each adventurer's own money is in pack.purses. Loot, pay and sales go to whoever is picked, or the pool
+const pursers = () => feat('heroes') ? root.heroes || [] : [], purseOf = id => id ? (packOf().purses || {})[id] || 0 : packOf().gold;
+const allGold = () => packOf().gold + pursers().reduce((s, h) => s + purseOf(h.id), 0);
+const payer = () => { const w = packOf().payer || '', hs = pursers(); return w === 'all' && hs.length || hs.some(h => h.id === w) ? w : ''; };
+const evenly = n => { const hs = pursers(), b = Math.floor(n / hs.length), x = n - b * hs.length; return hs.map((h, i) => [h.id, b + (i < x ? 1 : 0)]); };
+const setPurse = (id, n) => { const p = packIn(); n = clamp(Math.round(n) || 0, 0, 99999999); if (id) p.purses = { ...(p.purses || {}), [id]: n }; else p.gold = n; };
+const shortBy = c => payer() === 'all' ? evenly(c).reduce((s, [id, n]) => s + Math.max(0, n - purseOf(id)), 0) : Math.max(0, c - purseOf(payer()));
+const moveGold = n => { for (const [id, v] of payer() === 'all' ? evenly(Math.abs(n)) : [[payer(), Math.abs(n)]]) setPurse(id, purseOf(id) + (n < 0 ? -v : v)); };   // inside a change; minus takes it away
+const payerName = () => payer() === 'all' ? 'Everyone' : payer() ? pursers().find(h => h.id === payer()).name : pursers().length ? 'The party pool' : 'The party';
+const shortText = c => { const who = payer(), n = money(shortBy(c)); return who === 'all' ? `Some of them cannot pay their share. ${n} is missing.` : `${payerName()} ${pursers().length ? 'is' : 'are'} ${n} short.`.replace('The party are', 'They are'); };
+const purseOptions = (sel, all) => [['', `Party pool, ${money(purseOf(''))}`], ...pursers().map(h => [h.id, `${h.name}, ${money(purseOf(h.id))}`]), ...(all ? [['all', 'Everyone, an even share']] : [])].map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
+const payerPick = () => pursers().length ? `<label>Whose money?<select name="who">${purseOptions(payer(), true)}</select></label>` : '';
+function setPayer(v) { if (v === payer()) return; packIn().payer = v; stash(); }
 const andList = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
 const itemName = i => i.q > 1 ? `${i.n} ×${i.q}` : i.n;
 function packAdd(n, q = 1, note = '', worth = 0) {
@@ -6059,17 +6120,23 @@ function askLoot(i) {
 // ----- the stash window -----
 const shareCount = () => (root.heroes || []).length || (world.doc.party || { size: 4 }).size;
 function stashDialog() {
-  const d = $('#dlg'), draw = () => {
-    const p = packOf(), n = shareCount(), total = p.items.reduce((s, i) => s + (i.worth || 0) * i.q, 0);
-    d.innerHTML = `<form method="dialog" class="ledger"><h2>Party stash</h2><div class="row"><label>Money, in ${esc(coinNow())}<input name="gold" type="number" min="0" max="99999999" value="${p.gold}"></label><p class="note">${n > 1 && p.gold >= n ? `Shared between ${n}, that is ${Math.floor(p.gold / n).toLocaleString('en')} each.` : 'What they find, earn and spend is counted here.'}</p></div>
+  let said = ''; const d = $('#dlg'), draw = () => {
+    const p = packOf(), n = shareCount(), hs = pursers(), total = p.items.reduce((s, i) => s + (i.worth || 0) * i.q, 0);
+    d.innerHTML = `<form method="dialog" class="ledger"><h2>Party stash</h2><div class="row"><label>${hs.length ? 'Party pool' : 'Money'}, in ${esc(coinNow())}<input name="gold" type="number" min="0" max="99999999" value="${p.gold}"></label><p class="note">${n > 1 && p.gold >= n ? `Shared between ${n}, that is ${Math.floor(p.gold / n).toLocaleString('en')} each.` : hs.length ? 'Loot and pay go here first.' : 'What they find, earn and spend is counted here.'}</p></div>
+    ${hs.length ? `<fieldset class="purses"><legend>Each adventurer's own</legend>${hs.map(h => `<label><span>${esc(h.name)}</span><input type="number" min="0" max="99999999" data-purse="${esc(h.id)}" value="${purseOf(h.id)}"></label>`).join('')}<div class="acts"><button type="button" class="btn small" data-share="out" ${p.gold < hs.length ? 'disabled' : ''}>Share the pool out evenly</button><button type="button" class="btn small" data-share="in" ${allGold() > p.gold ? '' : 'disabled'}>Put it all in the pool</button></div><div class="handover"><label>Hand over<input type="number" name="amount" min="1" max="99999999"></label><label>From<select name="from">${purseOptions('')}</select></label><label>To<select name="to">${purseOptions(hs[0].id)}</select></label><button type="button" class="btn small" data-hand-over>Move</button></div><p class="note" data-said role="status">${esc(said)}</p></fieldset>` : ''}
     <div class="scrollbox" tabindex="0" role="region" aria-label="What they own">${p.items.length ? `<table>${p.items.map((i, k) => `<tr><td>${esc(i.n)}${i.q > 1 ? ` <b>×${i.q}</b>` : ''}${i.note ? `<small>${esc(i.note)}</small>` : ''}</td><td><input type="number" min="0" max="9999999" data-worth="${k}" value="${i.worth || ''}" placeholder="Worth" aria-label="What one ${esc(i.n)} is worth"></td><td><button type="button" class="btn small" data-use="${k}">${i.q > 1 ? 'Use one' : 'Remove'}</button></td></tr>`).join('')}</table>` : '<p class="note">Nothing yet. Open chests, finish jobs or go shopping to fill it.</p>'}</div>${total ? `<p class="note">Goods worth about ${money(total)}. Shops pay around half.</p>` : ''}
     <fieldset class="additem"><legend>Add something</legend><input name="n" placeholder="What is it?" aria-label="What is it?" maxlength="80"><input name="q" type="number" min="1" max="999" value="1" aria-label="How many"><input name="worth" type="number" min="0" placeholder="Worth" aria-label="What one is worth"><button type="button" class="btn small" data-additem>Add</button></fieldset>
     <div class="end">${feat('present') && feat('handouts') ? '<button type="button" class="btn" data-showpack>Show on players\' screen</button>' : ''}<button class="btn solid">Done</button></div></form>`;
     const f = $('form', d), add = () => { const v = f.elements, n = v.n.value.trim(); if (!n) return v.n.focus(); change(() => packAdd(n, clamp(parseInt(v.q.value) || 1, 1, 999), '', Math.max(0, parseInt(v.worth.value) || 0)), { light: true, soft: true }); draw(); $('[name=n]', d).focus(); booksChanged(); };
     f.elements.gold.onchange = e => { change(() => { packIn().gold = clamp(parseInt(e.target.value) || 0, 0, 99999999); }, { light: true, soft: true }); booksChanged(); draw(); };
-    f.onchange = e => { const k = e.target.dataset.worth; if (k == null) return; change(() => { packIn().items[+k].worth = clamp(parseInt(e.target.value) || 0, 0, 9999999); }, { light: true, soft: true }); draw(); };
-    f.onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.name === 'gold' || e.target.dataset.worth != null ? e.target.blur() : add(); } };
-    f.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.use != null) { change(() => { const l = packIn().items, i = l[+b.dataset.use]; if (--i.q < 1) l.splice(+b.dataset.use, 1); }, { light: true, soft: true }); booksChanged(); draw(); } if ('additem' in b.dataset) add(); if ('showpack' in b.dataset) { handShow({ kind: 'page', title: 'What the party carries', body: [money(packOf().gold), ...packOf().items.map(itemName)].join('\n') }); d.close(); } };
+    f.onchange = e => { const u = e.target.dataset.purse; if (u) { change(() => setPurse(u, parseInt(e.target.value)), { light: true, soft: true }); booksChanged(); said = ''; return draw(); } const k = e.target.dataset.worth; if (k == null) return; change(() => { packIn().items[+k].worth = clamp(parseInt(e.target.value) || 0, 0, 9999999); }, { light: true, soft: true }); draw(); };
+    f.onkeydown = e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.name === 'amount' ? handOver() : e.target.name === 'gold' || e.target.dataset.purse || e.target.dataset.worth != null ? e.target.blur() : add(); } };
+    const handOver = () => {
+      const v = f.elements, n = parseInt(v.amount.value) || 0, a = v.from.value, b = v.to.value, name = id => id ? hs.find(h => h.id === id).name : 'the party pool'; if (n < 1) return v.amount.focus(); const tell = t => { said = t; $('[data-said]', f).textContent = t; };
+      if (a === b) return tell('Pick two different purses.'); if (n > purseOf(a)) return tell(`There is only ${money(purseOf(a))} there.`); change(() => { setPurse(a, purseOf(a) - n); setPurse(b, purseOf(b) + n); }, { light: true, soft: true }); said = `Moved ${money(n)} from ${name(a)} to ${name(b)}.`; booksChanged(); draw();
+    };
+    const share = out => { change(() => { if (out) { const n = Math.floor(p.gold / hs.length); for (const h of hs) setPurse(h.id, purseOf(h.id) + n); setPurse('', packOf().gold - n * hs.length); said = `${money(n)} each.`; } else { setPurse('', allGold()); for (const h of hs) setPurse(h.id, 0); said = 'All of it is in the pool.'; } }, { light: true, soft: true }); booksChanged(); draw(); };
+    f.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.share) return share(b.dataset.share === 'out'); if ('handOver' in b.dataset) return handOver(); if (b.dataset.use != null) { change(() => { const l = packIn().items, i = l[+b.dataset.use]; if (--i.q < 1) l.splice(+b.dataset.use, 1); }, { light: true, soft: true }); booksChanged(); draw(); } if ('additem' in b.dataset) add(); if ('showpack' in b.dataset) { handShow({ kind: 'page', title: 'What the party carries', body: [hs.length ? `Party pool: ${money(packOf().gold)}` : money(packOf().gold), ...hs.map(h => `${h.name}: ${money(purseOf(h.id))}`), ...packOf().items.map(itemName)].join('\n') }); d.close(); } };
   };
   draw(); d.showModal();
 }
@@ -6081,15 +6148,15 @@ const wareLeft = (poi, s, w) => w.left ? Math.max(0, w.left - soldCount(soldKey(
 const SERVED = ['supper', 'drink', 'rooms', 'hot', 'body', 'bank'], SERVICE = /\bper (day|night|week|month|hundred|head|mile|crate|cartload)\b|\bread\b|\btuning\b|\brepair|for tonight|\bfuneral|mourners|\bdrawn\b|\bmending\b|\bmended\b|\btar a hull|\bpatch a hole|grave guard|appraisal|\bticket\b|table for|porters|dealt with|written for you|question answered|omen explained/i;
 const isService = (w, shelf) => SERVICE.test(w.name) || SERVED.some(k => SHELVES[k][0] === shelf);
 function buyWare(poi, s, w, shelf, cost) {   // says what happened
-  const g = packOf().gold; if (cost > g) return `They are ${money(cost - g)} short.`; if (wareLeft(poi, s, w) < 1) return 'That was the last one.'; const only = isService(w, shelf);
+  if (shortBy(cost)) return shortText(cost); if (wareLeft(poi, s, w) < 1) return 'That was the last one.'; const only = isService(w, shelf);
   change(() => {
-    packIn().gold -= cost; if (w.left) { const k = soldKey(poi, s, w); root.sold = { ...(root.sold || {}), [k]: [soldCount(k) + 1, dayNow()] }; } if (!only) packAdd(w.name, 1, w.note, w.cost);
+    moveGold(-cost); if (w.left) { const k = soldKey(poi, s, w); root.sold = { ...(root.sold || {}), [k]: [soldCount(k) + 1, dayNow()] }; } if (!only) packAdd(w.name, 1, w.note, w.cost);
     tell('paid', '', { key: 'buy|' + poi.id + '|' + s.id, g: -cost, w: w.name, at: `${s.name} in ${poi.name}` });
   }, { light: true, soft: true }); booksChanged(); return `${only ? 'Paid for' : 'Bought'} ${w.name}${cost ? ` for ${money(cost)}` : ''}.`;
 }
 const sellPrice = (i, mul) => i.worth ? Math.max(1, Math.round(i.worth * .5 / mul)) : 0;
 function sellWare(poi, s, k, mul) {
-  const i = packOf().items[k]; if (!i) return ''; const n = sellPrice(i, mul); change(() => { const p = packIn(), q = p.items[k]; p.gold += n; if (--q.q < 1) p.items.splice(k, 1); tell('got', `sold ${i.n} for ${money(n)}`, { g: n }); }, { light: true, soft: true }); booksChanged(); return `Sold ${i.n} for ${money(n)}.`;
+  const i = packOf().items[k]; if (!i) return ''; const n = sellPrice(i, mul); change(() => { const p = packIn(), q = p.items[k]; moveGold(n); if (--q.q < 1) p.items.splice(k, 1); tell('got', `sold ${i.n} for ${money(n)}`, { g: n }); }, { light: true, soft: true }); booksChanged(); return `Sold ${i.n} for ${money(n)}.`;
 }
 
 // ---------- reputation ----------
@@ -6192,8 +6259,8 @@ function journalDialog(n) {
 
 // ----- the way in to all of it: a row of buttons in the party's panel and beside an encounter map -----
 const anyBooks = () => ['stash', 'tale', 'handouts', 'fame'].some(feat);
-function booksBar() { return PLAYER || !anyBooks() ? '' : `<div class="books">${feat('stash') ? `<button class="btn small" data-book="stash">${svg('bag', 16)}Stash: ${esc(money(packOf().gold))}</button>` : ''}${feat('tale') ? `<button class="btn small" data-book="tale">${svg('book', 16)}Journal</button>` : ''}${feat('handouts') ? `<button class="btn small" data-book="hand">${svg('scroll', 16)}Handouts</button>` : ''}</div>`; }
-function booksChanged() { for (const e of $$('.books')) e.outerHTML = booksBar(); }
+function booksBar() { return PLAYER || !anyBooks() ? '' : `<div class="books">${feat('stash') ? `<button class="btn small" data-book="stash">${svg('bag', 16)}Stash: ${esc(money(allGold()))}</button>` : ''}${feat('tale') ? `<button class="btn small" data-book="tale">${svg('book', 16)}Journal</button>` : ''}${feat('handouts') ? `<button class="btn small" data-book="hand">${svg('scroll', 16)}Handouts</button>` : ''}</div>`; }
+function booksChanged() { for (const e of $$('[data-purse-of]')) e.textContent = money(purseOf(e.dataset.purseOf)); for (const e of $$('.books')) e.outerHTML = booksBar(); }
 function ledgerClick(b) {
   const D = b.dataset; if (D.book) { D.book === 'stash' ? stashDialog() : D.book === 'tale' ? journalDialog() : handDialog(); return true; } if (D.hand) { handDialog({ at: D.hand, kind: D.kind || 'map' }); return true; }
   if (D.fame) { const n = +D.n; change(() => fameAdd(D.fame, n, n > 0 ? 'You raised it' : 'You lowered it', true), { light: true, soft: true }); for (const e of $$('[data-famebox]')) if (e.dataset.famebox === D.fame) e.outerHTML = fameBox(D.fame, e.dataset.head); return true; }
@@ -7880,13 +7947,13 @@ function openShop(poi, s) {
   const row = (w, where, shelf, plain) => { const left = where ? Infinity : wareLeft(poi, s, w), n = left === Infinity ? w.left : left, k = buys && !where && !plain ? wares.push([w, shelf]) - 1 : -1; return `<tr><td>${esc(w.name)}${w.note ? `<small>${esc(w.note)}</small>` : ''}${where ? `<small>${esc(where)}</small>` : ''}</td><td>${price(w.cost)}${w.left && n < 4 ? `<small>${!n ? 'sold out' : n === 1 ? 'only one' : n + ' left'}</small>` : ''}</td>${buys && !plain ? `<td>${k < 0 ? '' : `<button type="button" class="btn small" data-buy="${k}" ${n < 1 && w.left ? 'disabled' : ''} aria-label="Buy ${esc(w.name)}">Buy</button>`}</td>` : ''}</tr>`; };
   const sells = plain => packOf().items.map((i, k) => `<tr><td>${esc(itemName(i))}${i.worth ? '' : '<small>Give it a price in the stash to sell it</small>'}</td><td>${i.worth ? `${sellPrice(i, mul).toLocaleString('en')} ${coin}` : ''}</td>${plain ? '' : `<td><button type="button" class="btn small" data-sell="${k}" ${i.worth ? '' : 'disabled'} aria-label="Sell ${esc(i.n)}">Sell</button></td>`}</tr>`).join('');
   const head = `<h2>${esc(s.name)}</h2><p class="say"><b>${esc(s.owner)}</b>${s.folk ? `, ${esc(s.folk)}` : ''}: “${esc(say)}”</p>${lv === 2 ? '' : `<p class="note">${lv > 2 ? 'They think well of the party, so prices are lower.' : 'They do not like the party, so prices are higher.'}</p>`}`;
-  d.innerHTML = `<form method="dialog" class="wares">${head}<div class="row"><input type="search" name="q" placeholder="Search ${total} things" aria-label="Search what they sell" autocomplete="off"><select name="shelf" aria-label="${s.merchants ? 'Stall' : 'Shelf'}"><option value="">${s.merchants ? 'Every stall' : 'Everything'}</option>${stock.map(q => `<option>${esc(q.title)}</option>`).join('')}${buys ? `<option value="${SELL}">Sell something to them</option>` : ''}</select></div>${buys ? `<div class="row purse"><label>The party has <input type="number" name="purse" min="0" max="99999999" value="${packOf().gold}"> ${esc(coin)}</label></div>` : ''}<p class="found" role="status"></p><div class="warelist" tabindex="0" role="region" aria-label="For sale"></div><div class="end">${live ? '<label class="check"><input type="checkbox" name="show" checked> Show on the players\' screen</label><span class="gap"></span>' : ''}${canChat() ? '<button type="button" class="btn" data-gossip>Talk</button>' : ''}<button class="btn solid">Close</button></div></form>`;
+  d.innerHTML = `<form method="dialog" class="wares">${head}<div class="row"><input type="search" name="q" placeholder="Search ${total} things" aria-label="Search what they sell" autocomplete="off"><select name="shelf" aria-label="${s.merchants ? 'Stall' : 'Shelf'}"><option value="">${s.merchants ? 'Every stall' : 'Everything'}</option>${stock.map(q => `<option>${esc(q.title)}</option>`).join('')}${buys ? `<option value="${SELL}">Sell something to them</option>` : ''}</select></div>${buys ? `<div class="row purse">${pursers().length ? `<label>Whose money? <select name="who"></select></label>` : ''}<label data-has><span>${pursers().length ? 'Has' : 'The party has'}</span> <input type="number" name="purse" min="0" max="99999999"> ${esc(coin)}</label></div>` : ''}<p class="found" role="status"></p><div class="warelist" tabindex="0" role="region" aria-label="For sale"></div><div class="end">${live ? '<label class="check"><input type="checkbox" name="show" checked> Show on the players\' screen</label><span class="gap"></span>' : ''}${canChat() ? '<button type="button" class="btn" data-gossip>Talk</button>' : ''}<button class="btn solid">Close</button></div></form>`;
   const f = $('form', d), list = $('.warelist', d), note = $('.found', d);
   // the same list, laid over the players' screen and scrolled along with this one
   const board = () => { const sc = pres && !pres.closed && pres.document.getElementById('screen'); if (!sc) return null; let b = sc.querySelector('.wareboard'); if (!live || !d.open || !f.isConnected || !f.elements.show.checked) { if (b) b.remove(); return null; } if (!b) { b = pres.document.createElement('div'); b.className = 'wareboard'; sc.append(b); } return b; };
   const follow = () => { const b = board(), l = b && b.querySelector('.warelist'); if (l) l.scrollTop = list.scrollTop / Math.max(1, list.scrollHeight - list.clientHeight) * (l.scrollHeight - l.clientHeight); };
   const draw = stay => {
-    wares.length = 0; const top = stay ? list.scrollTop : 0; if (f.elements.purse) f.elements.purse.value = packOf().gold; if (f.elements.shelf.value === SELL) { const l = sells(), h = p => `<h3>Selling</h3><table>${sells(p)}</table>`; note.textContent = news; note.hidden = !news; list.innerHTML = l ? h() : '<p>The party has nothing to sell.</p>'; list.scrollTop = top; const b = board(); if (b) { b.innerHTML = `${head}${news ? `<p class="found">${esc(news)}</p>` : ''}<div class="warelist">${l ? h(1) : ''}</div>`; follow(); } return; }
+    wares.length = 0; const top = stay ? list.scrollTop : 0; if (f.elements.who) f.elements.who.innerHTML = purseOptions(payer(), true); if (f.elements.purse) { $('[data-has]', f).hidden = payer() === 'all'; if (payer() !== 'all') f.elements.purse.value = purseOf(payer()); } if (f.elements.shelf.value === SELL) { const l = sells(), h = p => `<h3>Selling</h3><table>${sells(p)}</table>`; note.textContent = news; note.hidden = !news; list.innerHTML = l ? h() : '<p>The party has nothing to sell.</p>'; list.scrollTop = top; const b = board(); if (b) { b.innerHTML = `${head}${news ? `<p class="found">${esc(news)}</p>` : ''}<div class="warelist">${l ? h(1) : ''}</div>`; follow(); } return; }
     const text = f.elements.q.value.trim(), only = f.elements.shelf.value, ok = wareFinder(text), l = stock.filter(q => !only || q.title === only).map(q => ({ ...q, items: q.items.filter(w => ok(w, q.title)) })).filter(q => q.items.length), n = l.reduce((a, q) => a + q.items.length, 0); const shelves = p => l.map(q => `<h3>${esc(q.title)}</h3><table>${q.items.map(w => row(w, '', q.title, p)).join('')}</table>`).join(''); let html = shelves(), plain = buys ? shelves(1) : html, said = news || (text && n ? `${n} found` : '');
     if (!n) {   // the shopkeeper knows who else in town has it, but never mentions a hidden guild
       const others = []; for (const [o, where] of sellersIn(poi)) { if (o.id === s.id || s.merchants && o.id.startsWith(s.id + '~')) continue; const g = o.guild && guildById(o.guild); if (g && g.secret) continue; for (const q of shopStock(poi, o)) for (const w of q.items) if (ok(w, '')) others.push([w, where]); }
@@ -7896,7 +7963,7 @@ function openShop(poi, s) {
     note.textContent = said; note.hidden = !said; list.innerHTML = html; list.scrollTop = top; const b = board(); if (b) { b.innerHTML = `${head}${said ? `<p class="found">${esc(said)}</p>` : ''}<div class="warelist">${plain}</div>`; follow(); }
   };
   const fresh = () => { news = ''; draw(); }; f.elements.q.oninput = fresh; f.elements.shelf.onchange = fresh; if (f.elements.show) f.elements.show.onchange = () => draw(1);
-  if (f.elements.purse) { const e = f.elements.purse; e.onchange = () => { change(() => { packIn().gold = clamp(parseInt(e.value) || 0, 0, 99999999); }, { light: true, soft: true }); booksChanged(); }; e.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); e.blur(); } }; }
+  if (f.elements.purse) { const e = f.elements.purse; e.onchange = () => { change(() => { setPurse(payer(), parseInt(e.value)); }, { light: true, soft: true }); booksChanged(); news = ''; draw(1); }; if (f.elements.who) f.elements.who.onchange = v => { setPayer(v.target.value); news = ''; draw(1); }; e.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); e.blur(); } }; }
   f.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const D = b.dataset; if (D.buy != null) { const [w, shelf] = wares[+D.buy], at = D.buy; news = buyWare(poi, s, w, shelf, cost(w.cost)); draw(1); const n = $(`[data-buy="${at}"]`, list); if (n) n.focus({ preventScroll: true }); } if (D.sell != null) { news = sellWare(poi, s, +D.sell, mul); draw(1); } if ('gossip' in D) { d.close(); const id = s.id.split('~')[0], w = s.id === id ? whoIs(poi, id) : { key: poi.id + '|' + s.id, town: poi, name: s.owner, folk: s.folk, job: `sells ${s.sells} at ${s.name}` }; if (w) setTimeout(() => talkDialog(w)); } }); list.onscroll = follow; f.elements.q.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
   d.addEventListener('close', board, { once: true }); d.showModal(); if (matchMedia('(hover: none)').matches) list.focus(); draw();   // no keyboard popping up on a phone
 }
@@ -9259,9 +9326,11 @@ function wayPoints(r, a, b, ride) {
   for (const s of L) { const n = s.pts.length - 1, back = dist(cur[0], cur[1], s.pts[n][0], s.pts[n][1]) < dist(cur[0], cur[1], s.pts[0][0], s.pts[0][1]); run(back ? s.pts.slice().reverse() : s.pts, s.k); } run([[b[0], b[1]]], 'wild'); return out;
 }
 const nextTrouble = (t, at) => { const foe = whoHunts(t.x, t.y), p = (RISKS[t.risk] || RISKS.some)[1] * (foe ? foe.hard ? 1.8 : 1.3 : whoHelps(t.x, t.y) ? .7 : 1); return p ? at + .15 - Math.log(1 - Math.random()) / p : null; };
-function setOff() {
-  const M = map.trip, t = root.trek, r = M && M.routes[M.sel]; if (!r || !t) return; const ride = t.pace === 'ride'; snap();
-  t.way = { id: M.id || null, name: M.b[2] || 'the spot they chose', pts: wayPoints(r, M.a, M.b, ride), at: 0, met: [] }; t.way.next = nextTrouble(t, 0); trekLog(t, `Set off${M.a[2] && M.a[2] !== 'The party' ? ` from ${M.a[2]}` : ''} for ${t.way.name}.`); endPick(); travel(Infinity, true);
+function setOff(o) {   // o.fare: what the sea crossings cost, once that is settled
+  const M = map.trip, t = root.trek, r = M && M.routes[M.sel]; if (!r || !t) return; const ride = t.pace === 'ride', pts = wayPoints(r, M.a, M.b, ride), legs = feat('stash') && feat('ferries') ? seaLegs(pts) : [], fare = o && o.fare;
+  if (legs.length && fare == null && !ownBoat()) return fareDialog(M.b[2] || 'the other side', legs, 'Pay and set off', c => setOff({ fare: c }), ['Already paid', () => setOff({ fare: 0 })]);
+  snap(); if (fare) { payOut(fare, `passage to ${M.b[2] || 'the other side'}`, 'sea|' + t.day + '|' + (M.id || ''), M.a[2] && M.a[2] !== 'The party' ? M.a[2] : 'the harbor'); booksChanged(); }
+  t.way = { id: M.id || null, name: M.b[2] || 'the spot they chose', pts, at: 0, met: [] }; t.way.next = nextTrouble(t, 0); trekLog(t, `Set off${M.a[2] && M.a[2] !== 'The party' ? ` from ${M.a[2]}` : ''} for ${t.way.name}.`); if (fare) toast(`The party pays ${money(fare)} for passage`); endPick(); travel(Infinity, true);
 }
 
 // ----- on the move -----
@@ -9334,7 +9403,7 @@ function openParty() {
     ${!here ? `<div class="acts">${b('realm', 'portal', 'Go to that realm', 1)}</div>` : w ? `<p>On the way to <b>${esc(w.name)}</b>: ${milesText(wayMiles(w))} left, about ${timeText(wayEnd(w) - w.at)}.</p><div class="acts">${b('on', '', 'Travel on', 1)}${b('day', '', 'Travel one day')}${wayAt(w, w.at)[2] ? '' : b('drop', '', 'Change plans')}</div>${wayAt(w, w.at)[2] ? '<p class="note">They are at sea. They can change plans once they land.</p>' : ''}` : `<div class="acts">${b('send', 'measure', 'Travel somewhere', 1)}${q && PLACE_KINDS[q.kind] && canEnter() ? b('enter', 'dungeon', 'Open encounter map') : ''}${q && q.gate && feat('worlds') ? b('gate', 'portal', 'Take them through') : ''}${q ? b('see', 'search', `About ${esc(q.name)}`) : ''}</div>`}
     <div class="acts">${here ? b('find', 'search', 'Show on map') : ''}${b('camp', 'clock', 'Rest until morning')}</div>${booksBar()}
     <h3>How they travel</h3><div class="partyset"><label>Pace ${sel('pace', [['foot', 'On foot'], ['ride', 'Riding']], t.pace)}</label><label data-feat="roadside">Things happen on the road ${sel('risk', Object.entries(RISKS).map(([k, r]) => [k, r[0]]), t.risk)}</label></div>${w ? '<p class="note">A new pace counts from the next journey.</p>' : ''}
-    ${hs.length ? `<h3>Adventurers</h3>${hs.map(h => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><b>${esc(h.name)}</b><span>HP ${h.hp}/${h.max}</span></div>`).join('')}` : ''}
+    ${hs.length ? `<h3>Adventurers</h3>${hs.map(h => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><b>${esc(h.name)}</b>${feat('stash') ? `<span data-purse-of="${esc(h.id)}">${money(purseOf(h.id))}</span>` : ''}<span>HP ${h.hp}/${h.max}</span></div>`).join('')}` : ''}
     <div data-feat="mist"><h3>Unexplored map</h3><label class="check"><input type="checkbox" data-pset="mist" ${root.mist ? 'checked' : ''}> Players see only what the party has explored</label>${root.mist ? `<p class="note">It clears as they travel. In each new town they hear of places nearby, which show as question marks.</p><div class="partyset"><label>How far they see ${sel('sight', SIGHTS.map(n => [n, n + ' miles']), t.sight)}</label></div>${here ? `<div class="acts"><button class="btn small" data-p="show" aria-pressed="${mistTool === 'show'}">Reveal brush</button><button class="btn small" data-p="hide" aria-pressed="${mistTool === 'hide'}">Cover brush</button><button class="btn small" data-p="cover">Cover everything again</button></div>` : ''}` : ''}</div>
     ${fameList()}${jobsBox('log')}${(t.log || []).length ? `<h3>Travel log</h3><ul class="treklog">${t.log.slice().reverse().map(l => `<li><b>${esc(l.d)}</b>${esc(l.t)}</li>`).join('')}</ul>` : ''}
     <div class="acts">${b('spot', 'move', 'Move without traveling')}${b('gone', 'trash', 'Take off the map')}</div></div>`);
@@ -9869,7 +9938,7 @@ function heroEdit(id) {
     change(() => { root.heroes = root.heroes || []; if (h) Object.assign(h, { name, ac, max, hp: clamp(parseInt(v.hp) || 0, 0, max) }); else root.heroes.push({ id: 'h' + Date.now().toString(36), name, ac, max, hp: max }); }, { light: true, soft: true });
     heroRefresh();
   });
-  const d = $('#dlg [data-del]'); if (d) d.onclick = () => { $('#dlg').close(); change(() => { root.heroes = root.heroes.filter(q => q !== h); }, { light: true, soft: true }); heroRefresh(); };
+  const d = $('#dlg [data-del]'); if (d) d.onclick = () => { $('#dlg').close(); change(() => { const own = purseOf(h.id); if (own) { setPurse('', purseOf('') + own); setPurse(h.id, 0); } root.heroes = root.heroes.filter(q => q !== h); }, { light: true, soft: true }); heroRefresh(); };
 }
 // type an amount; damage first, so pressing Enter deals it
 function hpDialog(list, then) {
