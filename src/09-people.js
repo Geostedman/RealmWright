@@ -27,7 +27,7 @@ function whoIs(p, ref) {
   if (ref === 'speaker') { const f = townFacts(world, p); return { key, town: p, name: f.speaker, folk: f.speakerFolk, job: `speaks for ${p.name}` }; }
   const C = getCity(world, p), s = C.shops.find(q => q.id === ref); if (s) return { key, town: p, name: s.owner, folk: s.folk, job: `runs ${s.name}`, trait: s.trait, secret: s.secret };
   const k = C.marks.find(q => q.id === ref); if (k) { const [name, folk] = k.keeper.split(', '); return { key, town: p, name, folk, job: `${k.role.toLowerCase()} at ${k.name}` }; }
-  const h = C.homes.find(q => q.id === ref); return h && h.who ? { key, town: p, ...h.who } : null;
+  const h = C.homes.find(q => q.id === ref); return h && h.who ? { key: `${key}|${hashStr(h.who.name)}`, town: p, ...h.who } : null;
 }
 // the person behind a marker on an encounter map
 function whoToken(t) {
