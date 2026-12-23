@@ -68,7 +68,7 @@ function busy(fn, msg) {
   const go = () => { try { fn(); } catch (e) { console.error(e); toast('Something went wrong: ' + e.message); } finally { building = false; $('#busy').hidden = true; } };
   setTimeout(go, 40);
 }
-function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
+function toast(t) { const e = $('#toast'); e.textContent = byHand(t); e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3600); }
 
 // ---------- changes, undo, autosave ----------
 const edited = () => { const d = world.doc; return !!(d.touched || root.pack || root.tale || root.handouts || root.session || d.fame || d.folk || root.trek || root.mist || d.guilds && d.guilds.length || root.land || d.claims || d.ties || realmsOf(root).length || (d.memos && d.memos.length) || d.pois.some(p => p.user || p.desc || p.notes || p.shopEdits || p.clocks || p.plan || p.streets || p.markNames || p.homes || p.folk || p.insides || p.extras || p.extraShops)); };
@@ -369,7 +369,7 @@ function fogBrush(gx, gy, on) {
 function fogStart() { const D = dun.D; dun.fog = new Uint8Array(D.w * D.h); const s = D.stairs.find(q => q.dir === 'in'), at = s ? roomAt(D, s.x, s.y) : -1; fogRoom(at >= 0 ? at : 0, true); if (fogWalk) for (const t of dun.tokens) if (t.role === 'hero') fogSee(Math.floor(t.x), Math.floor(t.y)); dun.fogA = null; dun.fogVer++; fogSave(); }
 function fogBar() {
   const on = !!dun.fog, t = dun.fogTool;
-  return `<div class="fogbar" data-feat="fog"><label class="check"><input type="checkbox" data-d="fog" ${on ? 'checked' : ''}> Fog of war</label>${on ? `<label class="check"><input type="checkbox" data-d="fogwalk" ${fogWalk ? 'checked' : ''}> Adventurers clear it as they move</label><p>Players see only what is revealed. You can also right-click a room, or drag with a brush.</p><div class="row"><div class="seg" role="group" aria-label="Fog brush"><button class="btn small" data-d="fogshow" aria-pressed="${t === 'show'}">Reveal brush</button><button class="btn small" data-d="foghide" aria-pressed="${t === 'hide'}">Cover brush</button></div><button class="btn small" data-d="fogall">Show all</button><button class="btn small" data-d="fognone">Cover all</button></div>` : ''}</div>`;
+  return `<div class="fogbar" data-feat="fog"><label class="check"><input type="checkbox" data-d="fog" ${on ? 'checked' : ''}> Fog of war</label>${on ? `<label class="check"><input type="checkbox" data-d="fogwalk" ${fogWalk ? 'checked' : ''}> Adventurers clear it as they move</label><p>Players see only what is revealed. You can also ${byHand('right-click')} a room, or drag with a brush.</p><div class="row"><div class="seg" role="group" aria-label="Fog brush"><button class="btn small" data-d="fogshow" aria-pressed="${t === 'show'}">Reveal brush</button><button class="btn small" data-d="foghide" aria-pressed="${t === 'hide'}">Cover brush</button></div><button class="btn small" data-d="fogall">Show all</button><button class="btn small" data-d="fognone">Cover all</button></div>` : ''}</div>`;
 }
 function fogRedraw() { const b = $('#dun .fogbar'); if (b) b.outerHTML = fogBar(); $('#dun canvas').style.cursor = dun.fogTool ? 'crosshair' : ''; dunDraw(); }
 // ----- adventurers clear the fog as they walk: whatever they can see, up to walls and shut doors -----
@@ -691,7 +691,7 @@ function wireDungeon() {
   const showTip = (text, sx, sy) => {
     const tip = $('.dun-tip', el); if (!tip) return;
     if (!text) { tip.hidden = true; return; }
-    tip.textContent = text; tip.hidden = false;
+    tip.textContent = byHand(text); tip.hidden = false;
     tip.style.left = Math.max(10, Math.min(sx + 14, $('.stage', el).clientWidth - tip.offsetWidth - 10)) + 'px';
     tip.style.top = Math.max(10, sy - tip.offsetHeight - 10) + 'px';
   };
@@ -881,7 +881,7 @@ function find(q) {
   ul.onclick = e => { const b = e.target.closest('button'); if (!b) return; const r = res[+b.dataset.i]; ul.hidden = true; $('#find').value = ''; if (r.g) return openGuild(r.g.id); if (r.p) { openPoi(r.p); isTown(r.p.kind) ? visit(r.p) : map.flyTo(r.p.x, r.p.y, 14); } else map.flyTo(r.l.x, r.l.y, Math.min(map.w, map.h) * .7 / r.l.size); };
 }
 function wire() {
-  wireDay();
+  wireDay(); touchStart();
   const on = (q, ev, fn) => { const e = $(q); if (e) e.addEventListener(ev, fn); };
   on('#z-in', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, 2)); on('#z-out', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, .5)); on('#z-home', 'click', () => { closeInfo(); map.home(); });
   on('#b-tilt', 'click', () => map.toggleTilt()); on('#b-sound', 'click', soundDialog); soundStart();
