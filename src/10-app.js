@@ -815,7 +815,7 @@ function wireDungeon() {
     const td = tokDrag, t = td.tok; tokDrag = null; dun.dragTok = null;
     if (td.far < SHAKE) {
       if (e.type === 'pointercancel') { dunDraw(); return; }
-      if (td.multi) { dun.held = null; dun.sel.has(t.id) ? dun.sel.delete(t.id) : dun.sel.add(t.id); if (dun.sel.size) toast(`${dun.sel.size} selected. Right-click one of them to act on them all.`); }
+      if (td.multi) { dun.held = dun.hit = null; dun.sel.has(t.id) ? dun.sel.delete(t.id) : dun.sel.add(t.id); if (dun.sel.size) toast(`${dun.sel.size} selected. Right-click one of them to act on them all.`); }
       else if (dun.sel.size) dun.sel.clear();
       else if (sellerOf(t) && !dun.held) { showTip(null); dunDraw(); openShop(dun.shop.town, sellerOf(t)); return; }
       else if (t.role === 'npc' && canChat() && dun.gm && !dun.held && !t.dead) { showTip(null); dunDraw(); const w = whoToken(t); if (w) talkDialog(w); return; }

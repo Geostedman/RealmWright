@@ -36,7 +36,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **The party**: the Party button puts a banner on the map. Send it anywhere by road, wild country or ship: the days pass, the seasons turn, and something may be waiting on the road. You see each encounter first, and use it, swap it or skip it. Keeps a travel log
 - **Unexplored map**: turn it on in the party panel and players start with blank paper that fills in as the party travels. In each new town they hear of places nearby, which show as question marks. Uncover or cover areas by hand with a brush
 - **Add place**: put new towns, dungeons or landmarks on the map at any time
-- **Spells and areas**, beside an encounter map, puts a circle, cone, line or square on the grid. Everyone inside is selected, ready for damage or a condition. Areas such as Web can stay for a number of rounds
+- **Spells and areas**, beside an encounter map, puts a circle, cone, line or square on the grid. Everyone inside is selected, ready for damage or a condition. In a fight, picking a spell starts it at once. Cones, Thunderwave and others that come from their caster start at the character you clicked, or whoever's turn it is. Areas such as Web can stay for a number of rounds
 - **Roll initiative** opens a fight with a VS banner: the party on one side, the foes on the other, on your screen and the players' screen. Foes hidden by the fog of war are not named there
 - **Players see HP bars**, under View on an encounter map and in Settings: turn it off and players no longer see how hurt anybody is. You still do, on your own map
 - **Conditions**, such as poisoned or prone, show as badges on markers. Right-click a marker to add them, with rounds that count down as you step through initiative
