@@ -38,7 +38,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Spells and areas**, beside an encounter map, puts a circle, cone, line or square on the grid. Everyone inside is selected, ready for damage or a condition. Areas such as Web can stay for a number of rounds
 - **Conditions**, such as poisoned or prone, show as badges on markers. Right-click a marker to add them, with rounds that count down as you step through initiative
 - **Sound**, the speaker button, plays background sound that follows the map: tavern chatter, rain, dripping caves, and drums in a fight
-- **Party stash** counts the money and goods the party owns. There is a shared pool and a purse for each adventurer, and you pick whose money pays. Chests, jobs and shops add to it and take from it, and shops buy things back. Boats, charters and sea passage are paid from it too
+- **Party stash** counts the money and goods the party owns. There is a shared pool and a purse for each adventurer, and you pick whose money pays. Items are shared or carried by one adventurer. Chests, jobs and shops add to it and take from it, and shops buy things back. Boats, charters and sea passage are paid from it too
 - **Reputation**: factions and guilds remember what the party did. It changes prices, pay, which jobs are offered and who comes after them on the road
 - **Session journal** writes down where the party went, who they met and what they earned, then turns it into a "last time on" recap
 - **Talk to anyone** in town, or tap them in a building. Everyone has a rumor, a want and a secret, and many lead to real places on the map

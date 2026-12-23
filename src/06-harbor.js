@@ -146,7 +146,7 @@ function seaHtml(poi) {
 }
 // ----- paying for it from the party's stash -----
 const seaFare = mi => Math.max(1, Math.round(mi / PACE.sea * 2));   // a head, on deck
-const ownBoat = () => { const all = new Set(Object.values(BOAT_NAMES).flatMap(l => L(l.toLowerCase()))); return packOf().items.find(i => all.has(i.n.toLowerCase().replace(/^built to order: /, ''))); };
+let boatSet = null; const isBoat = n => (boatSet = boatSet || new Set(Object.values(BOAT_NAMES).flatMap(l => L(l.toLowerCase())))).has(n.toLowerCase().replace(/^built to order: /, '')), ownBoat = () => packOf().items.find(i => isBoat(i.n));
 // takes the money and writes it in the journal. Call it inside a change
 function payOut(cost, what, key, at) { moveGold(-cost); tell('paid', '', { key: 'buy|' + key, g: -cost, w: what, at }); }
 // a window that adds up the price as it is filled in. pay(cost) runs once they can afford it

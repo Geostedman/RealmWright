@@ -470,7 +470,7 @@ function heroEdit(id) {
     change(() => { root.heroes = root.heroes || []; if (h) Object.assign(h, { name, ac, max, hp: clamp(parseInt(v.hp) || 0, 0, max) }); else root.heroes.push({ id: 'h' + Date.now().toString(36), name, ac, max, hp: max }); }, { light: true, soft: true });
     heroRefresh();
   });
-  const d = $('#dlg [data-del]'); if (d) d.onclick = () => { $('#dlg').close(); change(() => { const own = purseOf(h.id); if (own) { setPurse('', purseOf('') + own); setPurse(h.id, 0); } root.heroes = root.heroes.filter(q => q !== h); }, { light: true, soft: true }); heroRefresh(); };
+  const d = $('#dlg [data-del]'); if (d) d.onclick = () => { $('#dlg').close(); change(() => { const own = purseOf(h.id); if (own) { setPurse('', purseOf('') + own); setPurse(h.id, 0); } if (root.pack) for (const [, k] of byCarrier().filter(g => g.id === h.id).flatMap(g => g.list).reverse()) giveItem(k, '', Infinity); root.heroes = root.heroes.filter(q => q !== h); }, { light: true, soft: true }); heroRefresh(); };
 }
 // type an amount; damage first, so pressing Enter deals it
 function hpDialog(list, then) {
