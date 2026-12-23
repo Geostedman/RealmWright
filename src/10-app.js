@@ -55,7 +55,7 @@ function start() {
   let doc = EMBED && EMBED.doc, fresh = false;
   if (!doc && MODE === 'app') { try { doc = JSON.parse(localStorage.getItem(KEY)); } catch { /* storage blocked */ } }
   if (doc) setInk(doc.ink || 'white'); else fresh = true;
-  busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh || MODE === 'app') toggleForge(innerWidth > 900); map.home(); });
+  busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh ? MODE !== 'app' : MODE === 'app') toggleForge(innerWidth > 900); map.home(); if (MODE === 'app') fresh ? welcome() : guideRead().done && guideStart(); });
 }
 function show(keepView) {
   showTime(root.time); showSeason(root.season);
@@ -125,7 +125,7 @@ function rebuild() {
   const focus = document.activeElement && document.activeElement.id, top = $('#forge .scroll').scrollTop;
   busy(() => {
     pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })), was = keep.map(p => p.id); snap();
-    const sameSpot = params.seed === prev.params.seed && params.landmass === prev.params.landmass; world = newDoc(params, keep, sameSpot ? prev.land : undefined); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.guilds) { world.doc.guilds = prev.guilds; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; }
+    const sameSpot = params.seed === prev.params.seed && params.landmass === prev.params.landmass; world = newDoc(params, keep, sameSpot ? prev.land : undefined); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.heroes) world.doc.heroes = prev.heroes; if (prev.pack) world.doc.pack = prev.pack; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.guilds) { world.doc.guilds = prev.guilds; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; }
     // the party stays where it was if the land did; on new land they start over
     if (prev.mist) root.mist = true; if (!moved) { if (prev.trek) { root.trek = { ...prev.trek, way: null, been: {} }; if (prev.season) root.season = prev.season; if (prev.time != null) root.time = prev.time; } if (prev.seen) root.seen = prev.seen; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id]))); if (moved) for (const d of realmsOf(root)) { delete d.seen; delete d.rumors; }
     show(!moved); if (moved) map.home(); stash(); $('#forge .scroll').scrollTop = top; const f = focus && document.getElementById(focus); if (f && $('#forge').contains(f)) f.focus();
@@ -459,16 +459,17 @@ function heroesHtml() {
 function heroPanel() { const e = $('#dun .heroes'); if (e) e.outerHTML = heroesHtml(); }
 // after the party changes: keep markers where they stand, add newcomers by the way in, drop those who left
 function heroRefresh() {
-  if (!dun) return; const old = new Map(dun.tokens.filter(t => t.role === 'hero').map(t => [t.hero, t])), enemies = dun.tokens.filter(t => t.role !== 'hero');
+  if (partyOpen()) openParty(); if (!dun || $('#dun').hidden) return; const old = new Map(dun.tokens.filter(t => t.role === 'hero').map(t => [t.hero, t])), enemies = dun.tokens.filter(t => t.role !== 'hero');
   const fresh = heroTokens(dun.D, enemies).map(t => { const o = old.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; });
   dun.tokens = [...enemies, ...fresh]; heroPanel(); dunDraw();
 }
-function heroEdit(id) {
+const heroRest = () => { change(() => { for (const h of root.heroes || []) { h.hp = h.max; delete h.cond; } }, { light: true, soft: true }); heroRefresh(); toast('The party is rested and back to full health'); };
+function heroEdit(id, called, then) {       // called and then: a suggested name, and what to do with a newcomer's id
   const h = id && (root.heroes || []).find(q => q.id === id), n = (root.heroes || []).length;
-  dialog(`<h2>${h ? 'Edit adventurer' : 'Add adventurer'}</h2><label>Name<input name="name" value="${esc(h ? h.name : '')}" required maxlength="40" placeholder="Who are they?"></label><div class="row"><label>Armour class<input name="ac" type="number" min="1" max="40" value="${h ? h.ac : 14}" required></label><label>Most hit points<input name="max" type="number" min="1" max="999" value="${h ? h.max : 24}" required></label>${h ? `<label>Hit points now<input name="hp" type="number" min="0" max="999" value="${h.hp}" required></label>` : ''}</div>${h ? '' : '<p class="note">Their marker shows their initials, with their name underneath.</p>'}<div class="end">${h ? '<button type="button" class="btn" data-del>Remove from party</button><span class="gap"></span>' : ''}<button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid" value="ok">${h ? 'Save' : 'Add'}</button></div>`, v => {
-    const ac = clamp(parseInt(v.ac) || 10, 1, 40), max = clamp(parseInt(v.max) || 1, 1, 999), name = v.name.trim() || 'Adventurer';
-    change(() => { root.heroes = root.heroes || []; if (h) Object.assign(h, { name, ac, max, hp: clamp(parseInt(v.hp) || 0, 0, max) }); else root.heroes.push({ id: 'h' + Date.now().toString(36), name, ac, max, hp: max }); }, { light: true, soft: true });
-    heroRefresh();
+  dialog(`<h2>${h ? 'Edit adventurer' : 'Add adventurer'}</h2><label>Name<input name="name" value="${esc(h ? h.name : called || '')}" required maxlength="40" placeholder="Who are they?"></label><label>What they are<input name="about" value="${esc(h && h.about || '')}" maxlength="60" placeholder="Such as: dwarf cleric, level 3"></label><div class="row"><label>Armour class<input name="ac" type="number" min="1" max="40" value="${h ? h.ac : 14}" required></label><label>Most hit points<input name="max" type="number" min="1" max="999" value="${h ? h.max : 24}" required></label>${h ? `<label>Hit points now<input name="hp" type="number" min="0" max="999" value="${h.hp}" required></label>` : ''}</div>${h ? '' : '<p class="note">Their marker shows their initials, with their name underneath.</p>'}<div class="end">${h ? '<button type="button" class="btn" data-del>Remove from party</button><span class="gap"></span>' : ''}<button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid" value="ok">${h ? 'Save' : 'Add'}</button></div>`, v => {
+    const ac = clamp(parseInt(v.ac) || 10, 1, 40), max = clamp(parseInt(v.max) || 1, 1, 999), name = v.name.trim() || 'Adventurer', about = v.about.trim() || undefined, made = 'h' + Date.now().toString(36);
+    change(() => { root.heroes = root.heroes || []; if (h) Object.assign(h, { name, about, ac, max, hp: clamp(parseInt(v.hp) || 0, 0, max) }); else root.heroes.push({ id: made, name, about, ac, max, hp: max }); }, { light: true, soft: true });
+    heroRefresh(); if (!h && then) then(made);
   });
   const d = $('#dlg [data-del]'); if (d) d.onclick = () => { $('#dlg').close(); change(() => { const own = purseOf(h.id); if (own) { setPurse('', purseOf('') + own); setPurse(h.id, 0); } if (root.pack) for (const [, k] of byCarrier().filter(g => g.id === h.id).flatMap(g => g.list).reverse()) giveItem(k, '', Infinity); root.heroes = root.heroes.filter(q => q !== h); }, { light: true, soft: true }); heroRefresh(); };
 }
@@ -645,7 +646,7 @@ function drawPresenter() {
   drawInitStrip(g, k);
 }
 addEventListener('pagehide', () => { if (pres && !pres.closed) pres.close(); });
-function closeDungeon() { stopDunAnim(); $('#dun').hidden = true; $('#dun').innerHTML = ''; drawPresenter(); map.c.focus({ preventScroll: true }); }
+function closeDungeon() { stopDunAnim(); $('#dun').hidden = true; $('#dun').innerHTML = ''; if (partyOpen()) openParty(); drawPresenter(); map.c.focus({ preventScroll: true }); }
 function exportDungeonPng() {
   const out = document.createElement('canvas'); out.width = dun.img.c.width; out.height = dun.img.c.height;
   const g = out.getContext('2d'); g.drawImage(dun.img.c, 0, 0);
@@ -713,7 +714,7 @@ function wireDungeon() {
     if (k === 'iend') { dun.init = null; initPanel(true); dunDraw(); }
     if (b.dataset.iturn != null && dun.init) { dun.init.turn = +b.dataset.iturn; initPanel(true); dunDraw(); }
     if (b.dataset.iroll != null && dun.init) { const e = dun.init.list[+b.dataset.iroll]; dialog(`<h2>Initiative for ${esc(e.name)}</h2><label>Roll<input name="n" type="number" min="-10" max="60" value="${e.roll}" required autofocus></label>${dlgEnd('Save')}`, v => { const cur = dun.init.list[dun.init.turn]; e.roll = parseInt(v.n) || 0; initSort(cur); initPanel(true); dunDraw(); }); }
-    if (k === 'hrest') { change(() => { for (const h of root.heroes || []) { h.hp = h.max; delete h.cond; } }, { light: true, soft: true }); heroRefresh(); toast('The party is rested and back to full health'); }
+    if (k === 'hrest') heroRest();
     if (b.dataset.hedit) heroEdit(b.dataset.hedit);
     if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { if (t.role === 'hero') continue; t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; delete t.cond; } dun.areas = []; areaPanel(); foeSave(); dunDraw(); toast('Everyone but the adventurers is back where they started'); }
   });

@@ -77,6 +77,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `09-realms.js` | mirror realms and the doorways between them |
 | `09-spells.js` | spell areas and conditions |
 | `09-sounds.js` | background sound |
+| `09-guide.js` | the first visit: making a world, adding the party, the tour and the getting started list |
 | `09-touch.js` | press and hold, and two-finger zoom, for tablets |
 | `09-ledger.js` | the party's stash, reputation and session journal |
 | `09-people.js` | talking to townsfolk |

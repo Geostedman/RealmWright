@@ -86,7 +86,7 @@ function wearFeatures() {
   let e = document.getElementById('feat-css'); if (!e) { e = document.createElement('style'); e.id = 'feat-css'; document.head.append(e); }
   e.textContent = [...FEATURE.keys()].filter(id => !feat(id)).map(id => `[data-feat~="${id}"]{display:none!important}`).join('');
   [SOLID_TOWN, SOLID_SITE] = feat('models') ? [150, 60] : [Infinity, Infinity];
-  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers input').forEach(i => i.checked = map.show[i.dataset.layer]); const party = $('#b-party'); if (party) party.hidden = !feat('party') && !anyBooks();
+  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers input').forEach(i => i.checked = map.show[i.dataset.layer]); const party = $('#b-party'); if (party) party.hidden = !feat('party') && !feat('heroes') && !anyBooks();
 }
 // switch to another set of features, and bring everything on screen into line
 function setFeatures(next) {
@@ -96,7 +96,7 @@ function setFeatures(next) {
   if (turned.every(id => LAYERS.includes(id))) return;
   if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
   if (!feat('measure') && map.trip) endPick(); if (!feat('factions') && facs) closeFactions(); if (!feat('paint') && terr) closeTerrain();
-  if (!feat('party')) { stopTrek(); if (mistTool) setMistTool(null); } if (!feat('handouts') && handNow) handHide(); if (partyOpen() && hit('party', 'stash', 'fame', 'tale', 'handouts')) feat('party') || anyBooks() ? openParty() : closeInfo(); if (!feat('mist') && mistTool) setMistTool(null); if (hit('mist')) { map.invalidate(); if (map.t3d) map.t3d.mesh = null; }
+  if (!feat('party')) { stopTrek(); if (mistTool) setMistTool(null); } if (!feat('handouts') && handNow) handHide(); if (partyOpen() && hit('party', 'heroes', 'stash', 'fame', 'tale', 'handouts')) feat('party') || feat('heroes') || anyBooks() ? openParty() : closeInfo(); if (!feat('mist') && mistTool) setMistTool(null); if (hit('mist')) { map.invalidate(); if (map.t3d) map.t3d.mesh = null; }
   if (hit('sound')) soundSync(); if (hit('time')) showTime(root.time); if (hit('seasons')) showSeason(root.season);
   if (hit('models', 'shadows', 'factions', 'ferries', 'lighthouses', 'roadside', 'worlds')) map.invalidate(true);
   if (hit('worlds')) { if (!feat('worlds') && hereId()) goRealm(''); drawRealms(); }
@@ -112,9 +112,10 @@ function openSettings() {
   d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><p>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
   <label class="detail">Drawing detail<select name="speed"><option value="auto">Automatic: lighter if this computer struggles</option><option value="full">Full detail</option><option value="lite">Lighter, for older computers</option></select></label>
   <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div></div>
-  <div class="end"><button type="button" class="btn" data-all>Turn everything on</button><button class="btn solid">Done</button></div></form>`;
+  <div class="end"><button type="button" class="btn" data-all>Turn everything on</button>${MODE === 'app' ? '<button type="button" class="btn" data-guide>Show me around</button>' : ''}<button class="btn solid">Done</button></div></form>`;
   const sync = () => { $('[name=speed]', d).value = SPEED === 'auto-lite' ? 'auto' : SPEED; $$('input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
   $('form', d).onchange = e => { if (e.target.name === 'speed') return setSpeed(e.target.value); setFeature(e.target.value, e.target.checked); sync(); };
   $('[data-all]', d).onclick = () => { setFeatures(new Set()); sync(); $('.end .solid', d).focus(); };
+  const g = $('[data-guide]', d); if (g) g.onclick = () => { d.close(); tourStart(() => guideStart(true)); };
   sync(); d.showModal();
 }

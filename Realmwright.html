@@ -279,6 +279,15 @@ dialog:has(.handform) { width: 960px; } .handcols { display: grid; grid-template
 .handover { display: grid; grid-template-columns: 100px 1fr 1fr auto; gap: 8px; align-items: end; } .handover label { min-width: 0; margin: 0; } .handover select, .handover input { width: 100%; } .handover .btn { min-height: 40px; } .wares .purse { flex-wrap: wrap; } .wares .purse select { width: auto; max-width: 260px; }
 @media (max-width: 760px) { .handover { grid-template-columns: 1fr 1fr; } }
 .scrollbox th { text-align: left; padding: 10px 0 2px; border-bottom: 1px solid var(--ink); } .scrollbox td select { display: block; width: auto; max-width: 100%; min-height: 34px; margin-top: 4px; padding: 2px 30px 2px 8px; } .carries { margin: 0 0 6px 32px; }
+.member { display: flex; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); } .member > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .member small { display: block; font-size: 14px; color: var(--mute); } .member.down .hnum { opacity: .5; }
+/* a first visit */
+dialog:has(.welcome) { width: 660px; } .welcome .moods { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); } .welcome h2 { font-size: 26px; }
+.step { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--mute); } .newcomer { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 0; border: 0; } .newcomer legend { font-weight: 600; } .newcomer label { margin: 0; flex: 0 0 100px; font-size: 14px; } .newcomer .grow { flex: 1 1 170px; } .newcomer input { width: 100%; }
+#tour { position: fixed; inset: 0; z-index: 60; } #tour .ring { position: absolute; border: 3px solid #f4c95d; border-radius: 14px; box-shadow: 0 0 0 9999px rgb(20 14 8 / .5); transition: left .25s, top .25s, width .25s, height .25s; } #tour .pop { display: block; position: absolute; right: auto; bottom: auto; width: min(400px, calc(100vw - 20px)); padding: 18px 20px; } #tour h2 { font-size: 22px; } #tour .end { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; } @media (prefers-reduced-motion: reduce) { #tour .ring { transition: none; } }
+#guide { position: fixed; top: 66px; left: 12px; z-index: 4; } .forge-open #guide { left: 346px; } body.drawing #guide { display: none; } #guide .pop { position: static; width: 300px; padding: 12px 14px; } #guide .row { justify-content: space-between; align-items: center; margin: 0; } #guide .row h2 { margin: 0; } #guide h2 { font-size: 19px; } #guide ol { list-style: none; margin: 4px 0; padding: 0; }
+#guide li button { display: flex; gap: 10px; width: 100%; padding: 8px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 6px; } #guide li button:hover { background: var(--shade); } #guide li i { flex: none; width: 22px; height: 22px; border: 2px solid var(--ink); border-radius: 50%; font: 700 14px/18px var(--serif); text-align: center; } #guide li.done i { background: var(--ink); color: var(--paper); } #guide li.done b { font-weight: 400; } #guide li small { display: block; font-size: 14px; color: var(--mute); } #guide .link { border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; padding: 6px 4px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 760px) { .forge-open #guide, .info-open #guide { display: none; } #guide { top: 164px; } .end:has([data-file]) { flex-wrap: wrap; } .end [data-file] { order: 3; } .newcomer .grow { flex-basis: 100%; } }
 /* tablets: nothing too small for a finger, and an encounter's notes under its map when held upright */
 .touch .btn { min-height: 44px; } .touch .btn.icon { min-width: 44px; } .touch .btn.small { min-height: 42px; padding: 0 12px; font-size: 15px; } .touch .check { min-height: 40px; align-items: center; } .touch .check input { width: 22px; height: 22px; } .touch select, .touch input[type=number] { min-height: 42px; font-size: 16px; } .touch #menu button { min-height: 46px; } .touch { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; } .touch canvas { -webkit-user-select: none; user-select: none; }
 @media (min-width: 761px) and (max-width: 900px) and (orientation: portrait) { #dun .body { flex-direction: column; } #dun aside { width: auto; border-left: 0; border-top: 2px solid var(--ink); height: 40%; } }
@@ -5547,6 +5556,87 @@ function confirmConvert(poi, o) {
   });
 }
 
+// ---------- a first visit: make a world, add the party, take a short tour, then a list of things to try ----------
+const GUIDE_KEY = 'realmwright.guide';
+let guide = null;                                // { done: a set of step names, open, saved } while the list is showing
+// [name, what to do, how, the button's action, is it done?, the feature it needs]
+const GUIDE = [
+  ['town', 'Look inside a town', 'Click a town for its people and shops. Double-click to walk its streets.', () => { const c = guideTown(); if (c) { map.flyTo(c.x, c.y, clamp(map.s, 3, 14)); openPoi(c); } }, () => { const q = !$('#info').hidden && map.sel && world.byId.get(map.sel); return !!q && isTown(q.kind); }],
+  ['shape', 'Change the land', 'Move a slider and watch the world redraw.', () => toggleForge(true), () => !$('#forge').hidden],
+  ['heroes', 'Add your adventurers', 'They live under Party, where you can edit them any time.', () => { openParty(); heroEdit(null); }, () => !!(root.heroes || []).length, 'heroes'],
+  ['trek', 'Put the party on the map', 'Then send them from place to place, and the days pass.', () => openParty(), () => !!root.trek, 'party'],
+  ['map', 'Open an encounter map', 'Pick a dungeon or ruin, then press its encounter map button.', () => { const t = root.trek || guideTown() || { x: 0, y: 0 }, q = world.doc.pois.filter(p => PLACE_KINDS[p.kind] && !p.secret && !gone(p)).sort((a, b) => dist(a.x, a.y, t.x, t.y) - dist(b.x, b.y, t.x, t.y))[0]; if (q) { map.flyTo(q.x, q.y, clamp(map.s, 4, 14)); openPoi(q); } }, () => !!dun && !$('#dun').hidden, 'maps'],
+  ['save', 'Save your world', 'You get a file to keep, or to open on another computer.', () => $('#b-save').click(), () => guide.saved]
+];
+const guideTown = () => world.towns.filter(q => !q.ruined && !q.secret).sort((a, b) => TOWN_KINDS[a.kind].rank - TOWN_KINDS[b.kind].rank)[0], guideSteps = () => GUIDE.filter(s => !s[5] || feat(s[5]));
+function guideRead() { try { return JSON.parse(localStorage.getItem(GUIDE_KEY)) || {}; } catch { return {}; } }
+function guideKeep(off) { try { localStorage.setItem(GUIDE_KEY, JSON.stringify(off ? { off: true } : { done: [...guide.done] })); } catch { /* storage blocked: it shows again next time */ } }
+// carry on with the list if it was started and not finished. again: start it over, from Settings
+function guideStart(again) {
+  if (MODE !== 'app' || guide && !again) return; const was = again ? {} : guideRead(); if (was.off) return;
+  guide = { done: new Set(was.done || []), open: innerWidth > 760, saved: false }; guideKeep(); let e = $('#guide'); if (!e) { e = document.createElement('section'); e.id = 'guide'; e.setAttribute('aria-label', 'Getting started'); document.body.append(e); e.addEventListener('click', guideClick); $('#b-save').addEventListener('click', () => { if (guide) guide.saved = true; }); }
+  clearInterval(guideStart.t); guideStart.t = setInterval(guideTick, 600); guideDraw();
+}
+function guideTick() {
+  if (!guide || building || !world) return; let news = false; for (const s of guideSteps()) if (!guide.done.has(s[0]) && s[4]()) { guide.done.add(s[0]); news = true; }
+  if (!news) return; guideKeep(); if (guideSteps().every(s => guide.done.has(s[0]))) { guideStop(); toast('That is everything to get you going. Have a good game!'); } else guideDraw();
+}
+function guideStop() { clearInterval(guideStart.t); guideKeep(true); guide = null; const e = $('#guide'); if (e) e.innerHTML = ''; }
+function guideDraw() {
+  const l = guideSteps(), n = l.filter(s => guide.done.has(s[0])).length, next = l.find(s => !guide.done.has(s[0]));
+  $('#guide').innerHTML = guide.open ? `<div class="pop"><div class="row"><h2>Getting started</h2><button class="btn icon bare" data-g="fold" aria-label="Fold away">${svg('minus', 18)}</button></div><ol>${l.map(s => { const d = guide.done.has(s[0]); return `<li class="${d ? 'done' : ''}"><button data-g="${s[0]}"><i aria-hidden="true">${d ? '✓' : ''}</i><span><b>${s[1]}</b>${s === next ? `<small>${byHand(s[2])}</small>` : ''}${d ? '<span class="sr">, done</span>' : ''}</span></button></li>`; }).join('')}</ol><button class="link" data-g="off">Hide this list</button></div>` : `<button class="btn" data-g="fold" aria-expanded="false">Getting started: ${n} of ${l.length}</button>`;
+}
+function guideClick(e) {
+  const b = e.target.closest('[data-g]'); if (!b || !guide) return; const k = b.dataset.g; if (k === 'fold') { guide.open = !guide.open; return guideDraw(); } if (k === 'off') { guideStop(); return toast('Hidden. "Show me around" in Settings brings it back.'); }
+  const s = GUIDE.find(q => q[0] === k); if (!s || building) return; if (innerWidth <= 760) { guide.open = false; guideDraw(); } s[3]();
+}
+// step 1: the world
+function welcome() {
+  let theme = 'high', made = false; const d = dialog(`<div class="welcome"><p class="step">Step 1 of 3</p><h2>Welcome to Realmwright</h2><p>Let's make a world for your table. What kind of story will you tell? You can change all of this later.</p><div class="moods" role="radiogroup" aria-label="Mood">${Object.values(THEMES).filter(t => !t.mirror).map(t => `<button type="button" role="radio" aria-checked="${t.id === theme}" data-mood="${t.id}"><canvas width="112" height="64" data-art="${t.id}" aria-hidden="true"></canvas><b>${t.name}</b></button>`).join('')}</div><p class="note" role="status">${esc(THEMES[theme].tag)}.</p><label>Name your world<input name="title" maxlength="60" placeholder="Leave empty and one is made up" autocomplete="off"></label></div><div class="end"><button type="button" class="btn" data-file>Open a saved world</button><span class="gap"></span><button type="button" class="btn" data-cancel>Just look around</button><button class="btn solid" value="ok">Make my world</button></div>`, v => {
+    const title = v.title.trim(); made = true; busy(() => { world = newDoc({ ...DEFAULT_PARAMS, ...moodLand(theme), theme, seed: SEEDS[Math.random() * SEEDS.length | 0] + ' ' + (Math.random() * 1e6 | 0) }); root = world.doc; if (title) { root.title = title; root.titled = true; } undoStack.length = 0; $('#b-undo').disabled = true; show(); map.home(); stash(); setTimeout(welcomeParty, 60); });
+  });
+  $$('[data-art]', d).forEach(moodArt); $('.moods', d).onclick = e => { const b = e.target.closest('[data-mood]'); if (!b) return; theme = b.dataset.mood; $$('[data-mood]', d).forEach(q => q.setAttribute('aria-checked', q === b)); $('[role=status]', d).textContent = THEMES[theme].tag + '.'; };
+  $('[data-file]', d).onclick = () => { d.close(); $('#file').click(); }; d.addEventListener('close', () => { if (!made) { stash(); guideStart(); } }, { once: true });
+}
+// step 2: the party
+function welcomeParty() {
+  if (!feat('heroes')) return tourStart(guideStart); let n = 0; const row = () => { n++; return `<fieldset class="newcomer"><legend>Adventurer ${n}</legend><label class="grow">Name<input name="name${n}" maxlength="40" autocomplete="off"></label><label class="grow">What they are<input name="about${n}" maxlength="60" placeholder="Dwarf cleric, level 3" autocomplete="off"></label><label>Armor class<input name="ac${n}" type="number" min="1" max="40" value="14"></label><label>Hit points<input name="max${n}" type="number" min="1" max="999" value="24"></label></fieldset>`; };
+  const d = dialog(`<div class="welcome"><p class="step">Step 2 of 3</p><h2>Who is in the party?</h2><p>Add the players' characters, or skip this and do it later under Party.</p><div class="newcomers">${row()}${row()}</div><button type="button" class="btn small" data-more>${svg('plus', 16)}One more</button></div><div class="end"><button type="button" class="btn" data-cancel>Skip</button><button class="btn solid" value="ok">Continue</button></div>`, v => {
+    const l = []; for (let i = 1; i <= n; i++) { const name = v['name' + i].trim(); if (!name) continue; const max = clamp(parseInt(v['max' + i]) || 1, 1, 999); l.push({ id: 'h' + Date.now().toString(36) + i, name, about: v['about' + i].trim() || undefined, ac: clamp(parseInt(v['ac' + i]) || 10, 1, 40), max, hp: max }); }
+    if (l.length) change(() => { root.heroes = [...(root.heroes || []), ...l]; }, { light: true, soft: true });
+  });
+  $('[data-more]', d).onclick = () => { $('.newcomers', d).insertAdjacentHTML('beforeend', row()); $(`[name=name${n}]`, d).focus(); if (n >= 8) $('[data-more]', d).hidden = true; }; $('[name=name1]', d).focus();
+  d.addEventListener('close', () => tourStart(guideStart), { once: true });
+}
+// step 3: a tour that points at the real thing. [title, words, what to point at, what to do first, the feature it needs]
+const TOUR = [
+  ['This is your world', 'Drag to move around, and scroll or pinch to zoom. Go all the way in and you can walk the streets of every town.', null, () => { closeInfo(); toggleForge(false); map.home(); }],
+  ['Towns and places', 'Click a place to see who lives there, what it sells and what is wrong. Double-click to go in. Right-click the map to add something of your own.', '#info', () => { const c = guideTown(); if (c) openPoi(c); }],
+  ['The party', 'Your adventurers live here. Edit them, see what they own, put them on the map and send them traveling. The days pass as they go.', '#b-party', () => closeInfo(), 'heroes'],
+  ['Encounter maps', 'Dungeons, ruins and even shops have a battle map inside, with your party and the enemies as markers. Click a place like this one and press the encounter map button.', '#info', () => GUIDE.find(s => s[0] === 'map')[3](), 'maps'],
+  ['Change anything', 'Shape world has the land, the moods, the factions and more. Undo is always there if you change your mind.', '#b-world', () => { closeInfo(); map.home(); }],
+  ['Keep it and share it', 'Save gives you a file with everything in it. Share makes a copy for your players, without your secrets.', '#b-save, #b-share', () => closeInfo()]
+];
+let tour = null;
+function tourStart(then) {
+  if (tour || MODE !== 'app') return; tour = { at: 0, then, list: TOUR.filter(s => !s[4] || feat(s[4])) }; const e = document.createElement('div'); e.id = 'tour'; e.innerHTML = '<div class="ring" aria-hidden="true"></div><section class="pop" role="dialog" aria-modal="true" aria-labelledby="tour-t" tabindex="-1"></section>'; document.body.append(e);
+  e.addEventListener('click', ev => { const b = ev.target.closest('[data-t]'); if (b) b.dataset.t === 'end' ? tourEnd() : tourGo(tour.at + +b.dataset.t); }); e.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Escape') return tourEnd(); if (ev.key === 'Tab') { const l = $$('button', e), i = l.indexOf(document.activeElement), k = i + (ev.shiftKey ? -1 : 1); ev.preventDefault(); l[(k + l.length) % l.length].focus(); } });
+  addEventListener('resize', tourPlace); clearInterval(tourStart.t); tourStart.t = setInterval(tourPlace, 300); tourGo(0);
+}
+function tourGo(i) {
+  if (i >= tour.list.length) return tourEnd(); tour.at = Math.max(0, i); const s = tour.list[tour.at], n = tour.list.length; if (s[3]) s[3]();
+  $('#tour .pop').innerHTML = `<p class="step">${tour.at + 1} of ${n}</p><h2 id="tour-t">${s[0]}</h2><p>${byHand(s[1])}</p><div class="end"><button class="btn" data-t="end">${tour.at === n - 1 ? 'Close' : 'Skip the tour'}</button><span class="gap"></span>${tour.at ? '<button class="btn" data-t="-1">Back</button>' : ''}<button class="btn solid" data-t="1">${tour.at === n - 1 ? 'Start playing' : 'Next'}</button></div>`; tourPlace(); $('#tour [data-t="1"]').focus();
+}
+// keep the words beside what they are about, and always on the screen
+function tourPlace() {
+  if (!tour) return; const s = tour.list[tour.at], card = $('#tour .pop'), ring = $('#tour .ring'), l = s[2] ? $$(s[2]).map(e => e.getBoundingClientRect()).filter(r => r.width && r.height) : [], W = innerWidth, H = innerHeight, w = card.offsetWidth, h = card.offsetHeight, G = 16;
+  if (!l.length) { ring.style.cssText = `left:${W / 2}px;top:${H / 2}px;width:0;height:0;border:0`; card.style.left = (W - w) / 2 + 'px'; card.style.top = (H - h) / 2 + 'px'; return; }
+  const x0 = Math.min(...l.map(r => r.left)) - 5, y0 = Math.min(...l.map(r => r.top)) - 5, x1 = Math.max(...l.map(r => r.right)) + 5, y1 = Math.max(...l.map(r => r.bottom)) + 5; ring.style.cssText = `left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px`;
+  const below = y1 + G + h < H, above = y0 - G - h > 0, left = x0 - G - w > 0, right = x1 + G + w < W, tall = y1 - y0 > H * .4; let x = clamp((x0 + x1 - w) / 2, 10, Math.max(10, W - w - 10)), y;
+  if ((tall || !below && !above) && (left || right)) { x = left ? x0 - G - w : x1 + G; y = clamp((y0 + y1 - h) / 2, 10, Math.max(10, H - h - 10)); } else y = below ? y1 + G : above ? y0 - G - h : y0 > H * .3 ? 10 : H - h - 10; card.style.left = x + 'px'; card.style.top = y + 'px';
+}
+function tourEnd() { const then = tour.then; tour = null; clearInterval(tourStart.t); removeEventListener('resize', tourPlace); $('#tour').remove(); closeInfo(); map.home(); map.c.focus({ preventScroll: true }); if (then) then(); }
+
 // ---------- guilds: one organisation with a hall in as many towns as you like ----------
 // doc.guilds holds { id, name, kind, what, notes, secret }. Each hall is one of its town's extra shops, marked with the
 // guild's id, or the town's own big guildhall when that already had the guild's name (poi.guildMark).
@@ -7803,7 +7893,7 @@ function wearFeatures() {
   let e = document.getElementById('feat-css'); if (!e) { e = document.createElement('style'); e.id = 'feat-css'; document.head.append(e); }
   e.textContent = [...FEATURE.keys()].filter(id => !feat(id)).map(id => `[data-feat~="${id}"]{display:none!important}`).join('');
   [SOLID_TOWN, SOLID_SITE] = feat('models') ? [150, 60] : [Infinity, Infinity];
-  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers input').forEach(i => i.checked = map.show[i.dataset.layer]); const party = $('#b-party'); if (party) party.hidden = !feat('party') && !anyBooks();
+  for (const k of LAYERS) map.show[k] = feat(k); $$('#layers input').forEach(i => i.checked = map.show[i.dataset.layer]); const party = $('#b-party'); if (party) party.hidden = !feat('party') && !feat('heroes') && !anyBooks();
 }
 // switch to another set of features, and bring everything on screen into line
 function setFeatures(next) {
@@ -7813,7 +7903,7 @@ function setFeatures(next) {
   if (turned.every(id => LAYERS.includes(id))) return;
   if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
   if (!feat('measure') && map.trip) endPick(); if (!feat('factions') && facs) closeFactions(); if (!feat('paint') && terr) closeTerrain();
-  if (!feat('party')) { stopTrek(); if (mistTool) setMistTool(null); } if (!feat('handouts') && handNow) handHide(); if (partyOpen() && hit('party', 'stash', 'fame', 'tale', 'handouts')) feat('party') || anyBooks() ? openParty() : closeInfo(); if (!feat('mist') && mistTool) setMistTool(null); if (hit('mist')) { map.invalidate(); if (map.t3d) map.t3d.mesh = null; }
+  if (!feat('party')) { stopTrek(); if (mistTool) setMistTool(null); } if (!feat('handouts') && handNow) handHide(); if (partyOpen() && hit('party', 'heroes', 'stash', 'fame', 'tale', 'handouts')) feat('party') || feat('heroes') || anyBooks() ? openParty() : closeInfo(); if (!feat('mist') && mistTool) setMistTool(null); if (hit('mist')) { map.invalidate(); if (map.t3d) map.t3d.mesh = null; }
   if (hit('sound')) soundSync(); if (hit('time')) showTime(root.time); if (hit('seasons')) showSeason(root.season);
   if (hit('models', 'shadows', 'factions', 'ferries', 'lighthouses', 'roadside', 'worlds')) map.invalidate(true);
   if (hit('worlds')) { if (!feat('worlds') && hereId()) goRealm(''); drawRealms(); }
@@ -7829,10 +7919,11 @@ function openSettings() {
   d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><p>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
   <label class="detail">Drawing detail<select name="speed"><option value="auto">Automatic: lighter if this computer struggles</option><option value="full">Full detail</option><option value="lite">Lighter, for older computers</option></select></label>
   <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div></div>
-  <div class="end"><button type="button" class="btn" data-all>Turn everything on</button><button class="btn solid">Done</button></div></form>`;
+  <div class="end"><button type="button" class="btn" data-all>Turn everything on</button>${MODE === 'app' ? '<button type="button" class="btn" data-guide>Show me around</button>' : ''}<button class="btn solid">Done</button></div></form>`;
   const sync = () => { $('[name=speed]', d).value = SPEED === 'auto-lite' ? 'auto' : SPEED; $$('input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
   $('form', d).onchange = e => { if (e.target.name === 'speed') return setSpeed(e.target.value); setFeature(e.target.value, e.target.checked); sync(); };
   $('[data-all]', d).onclick = () => { setFeatures(new Set()); sync(); $('.end .solid', d).focus(); };
+  const g = $('[data-guide]', d); if (g) g.onclick = () => { d.close(); tourStart(() => guideStart(true)); };
   sync(); d.showModal();
 }
 
@@ -9430,25 +9521,29 @@ function camp() { const t = root.trek; change(() => { let { day, sday, season } 
 function throughGate(q) { const there = gateTwin(q); if (!there) return toast('That doorway leads nowhere now'); change(() => { const t = root.trek; t.x = there.x; t.y = there.y; t.realm = q.gate.to; t.way = null; trekLog(t, `Stepped through ${q.name}.`); }, { light: true, soft: true }); goRealm(q.gate.to); const then = () => { if (building) return setTimeout(then, 60); if (partyHere()) { if (misty()) reveal([[root.trek.x, root.trek.y]], HOME_SIGHT); stash(); openParty(); } }; setTimeout(then, 60); }
 
 // ----- the party's panel -----
+// who is in the party, wherever they are: this works before they are on the map too
+function partyList() {
+  if (!feat('heroes')) return ''; const hs = root.heroes || [];
+  return `<h3>Adventurers</h3>${hs.map(h => `<div class="member ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><div><b>${esc(h.name)}</b>${h.about ? `<small>${esc(h.about)}</small>` : ''}<small>HP ${h.hp}/${h.max}, AC ${h.ac}${feat('stash') ? `, <span data-purse-of="${esc(h.id)}">${money(purseOf(h.id))}</span>` : ''}</small>${feat('stash') ? `<small data-carried-of="${esc(h.id)}">${esc(carriedText(h.id))}</small>` : ''}</div><button class="btn small" data-hero="${esc(h.id)}" aria-label="Edit ${esc(h.name)}">Edit</button></div>`).join('') || '<p>Add the players\' characters. They get a marker on every encounter map, and their hit points carry over.</p>'}<div class="acts"><button class="btn${hs.length ? ' small' : ' solid'}" data-hero="">${svg('plus', 18)}Add adventurer</button>${hs.some(h => h.hp < h.max || h.cond) ? '<button class="btn small" data-hero="rest">Heal everyone</button>' : ''}</div>`;
+}
 function openParty() {
   const t = root.trek, head = (sub) => `<div class="head partybox"><span class="badge">${svg('banner', 26)}</span><div><h2>The party</h2><p>${sub}</p></div><button class="btn icon bare" data-x aria-label="Close details">${svg('close')}</button></div>`; map.sel = map.selShop = null; const old = partyOpen() && $('#info .scroll').scrollTop; let e;
   if (!t || !feat('party')) {
     const c = world.towns.filter(q => !q.ruined && !q.secret).sort((a, b) => TOWN_KINDS[a.kind].rank - TOWN_KINDS[b.kind].rank)[0];
-    e = panel(`${head(feat('party') ? 'Not on the map yet' : 'What they own and what they did')}<div class="scroll">${booksBar()}${!feat('party') ? '' : `<p>Put the party on the map, then send them from place to place. The days pass as they travel, the seasons turn, and things can happen on the road.</p><div class="acts">${c ? `<button class="btn solid" data-p="home">Start in ${esc(c.name)}</button>` : ''}<button class="btn" data-p="spot">Choose a spot</button></div>`}${fameList()}</div>`); e.dataset.home = c ? c.id : '';
+    e = panel(`${head(feat('party') ? 'Not on the map yet' : 'What they own and what they did')}<div class="scroll">${partyList()}${!feat('party') ? '' : `<h3>On the map</h3><p>Put the party on the map, then send them from place to place. The days pass as they travel, the seasons turn, and things can happen on the road.</p><div class="acts">${c ? `<button class="btn solid" data-p="home">Start in ${esc(c.name)}</button>` : ''}<button class="btn" data-p="spot">Choose a spot</button></div>`}${booksBar()}${fameList()}</div>`); e.dataset.home = c ? c.id : '';
   } else {
-    const w = t.way, here = partyHere(), q = here && spotOf(t.x, t.y), hs = feat('heroes') ? root.heroes || [] : [], sel = (k, l, v) => `<select data-pset="${k}">${l.map(([id, n]) => `<option value="${id}" ${String(id) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select>`, b = (k, icon, text, solid) => `<button class="btn${solid ? ' solid' : ''}" data-p="${k}">${icon ? svg(icon, 18) : ''}${text}</button>`;
+    const w = t.way, here = partyHere(), q = here && spotOf(t.x, t.y), sel = (k, l, v) => `<select data-pset="${k}">${l.map(([id, n]) => `<option value="${id}" ${String(id) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select>`, b = (k, icon, text, solid) => `<button class="btn${solid ? ' solid' : ''}" data-p="${k}">${icon ? svg(icon, 18) : ''}${text}</button>`;
     e = panel(`${head(`${dayText(t)}, ${clockText(hourNow())}`)}<div class="scroll">${here ? `<p><b>${esc(whereText(t))}</b>${t.day > 1 ? `, ${t.day - 1} day${t.day === 2 ? '' : 's'} into the story` : ''}.</p>` : `<p>They are in ${esc((docOf(root, t.realm) || {}).title || 'another realm')}.</p>`}
     ${!here ? `<div class="acts">${b('realm', 'portal', 'Go to that realm', 1)}</div>` : w ? `<p>On the way to <b>${esc(w.name)}</b>: ${milesText(wayMiles(w))} left, about ${timeText(wayEnd(w) - w.at)}.</p><div class="acts">${b('on', '', 'Travel on', 1)}${b('day', '', 'Travel one day')}${wayAt(w, w.at)[2] ? '' : b('drop', '', 'Change plans')}</div>${wayAt(w, w.at)[2] ? '<p class="note">They are at sea. They can change plans once they land.</p>' : ''}` : `<div class="acts">${b('send', 'measure', 'Travel somewhere', 1)}${q && PLACE_KINDS[q.kind] && canEnter() ? b('enter', 'dungeon', 'Open encounter map') : ''}${q && q.gate && feat('worlds') ? b('gate', 'portal', 'Take them through') : ''}${q ? b('see', 'search', `About ${esc(q.name)}`) : ''}</div>`}
-    <div class="acts">${here ? b('find', 'search', 'Show on map') : ''}${b('camp', 'clock', 'Rest until morning')}</div>${booksBar()}
+    <div class="acts">${here ? b('find', 'search', 'Show on map') : ''}${b('camp', 'clock', 'Rest until morning')}</div>${booksBar()}${partyList()}
     <h3>How they travel</h3><div class="partyset"><label>Pace ${sel('pace', [['foot', 'On foot'], ['ride', 'Riding']], t.pace)}</label><label data-feat="roadside">Things happen on the road ${sel('risk', Object.entries(RISKS).map(([k, r]) => [k, r[0]]), t.risk)}</label></div>${w ? '<p class="note">A new pace counts from the next journey.</p>' : ''}
-    ${hs.length ? `<h3>Adventurers</h3>${hs.map(h => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><b>${esc(h.name)}</b>${feat('stash') ? `<span data-purse-of="${esc(h.id)}">${money(purseOf(h.id))}</span>` : ''}<span>HP ${h.hp}/${h.max}</span></div>${feat('stash') ? `<p class="note carries" data-carried-of="${esc(h.id)}">${esc(carriedText(h.id))}</p>` : ''}`).join('')}` : ''}
     <div data-feat="mist"><h3>Unexplored map</h3><label class="check"><input type="checkbox" data-pset="mist" ${root.mist ? 'checked' : ''}> Players see only what the party has explored</label>${root.mist ? `<p class="note">It clears as they travel. In each new town they hear of places nearby, which show as question marks.</p><div class="partyset"><label>How far they see ${sel('sight', SIGHTS.map(n => [n, n + ' miles']), t.sight)}</label></div>${here ? `<div class="acts"><button class="btn small" data-p="show" aria-pressed="${mistTool === 'show'}">Reveal brush</button><button class="btn small" data-p="hide" aria-pressed="${mistTool === 'hide'}">Cover brush</button><button class="btn small" data-p="cover">Cover everything again</button></div>` : ''}` : ''}</div>
     ${fameList()}${jobsBox('log')}${(t.log || []).length ? `<h3>Travel log</h3><ul class="treklog">${t.log.slice().reverse().map(l => `<li><b>${esc(l.d)}</b>${esc(l.t)}</li>`).join('')}</ul>` : ''}
     <div class="acts">${b('spot', 'move', 'Move without traveling')}${b('gone', 'trash', 'Take off the map')}</div></div>`);
     if (old) $('.scroll', e).scrollTop = old;
   }
   e.onclick = ev => {
-    const x = ev.target.closest('button'); if (!x) return; if (x.hasAttribute('data-x')) return closeInfo(); if (jobClick(x)) return; const k = x.dataset.p, q = t && partyHere() && spotOf(t.x, t.y);
+    const x = ev.target.closest('button'); if (!x) return; if (x.hasAttribute('data-x')) return closeInfo(); if (jobClick(x)) return; if (x.dataset.hero != null) return x.dataset.hero === 'rest' ? heroRest() : heroEdit(x.dataset.hero); const k = x.dataset.p, q = t && partyHere() && spotOf(t.x, t.y);
     if (k === 'home') { const c = world.byId.get(e.dataset.home); if (c) placeParty(c.x, c.y); } if (k === 'spot') { closeInfo(); pickSpot('Click where the party should be', (x, y) => { if (!okSpot(x, y)) return false; const h = map.hitAt(map.toScreen(x, y)), q = h && h.poi; setTimeout(() => q ? placeParty(q.x, q.y) : placeParty(x, y)); }); }
     if (k === 'send') pickGoal(); if (k === 'on') travel(Infinity); if (k === 'day') travel(1); if (k === 'drop') { change(() => { t.way = null; }, { light: true, soft: true }); openParty(); } if (k === 'camp') camp(); if (k === 'realm') goRealm(t.realm || '');
     if (k === 'find') map.flyTo(t.x, t.y, clamp(map.s, 2, 14)); if (k === 'see' && q) openPoi(q); if (k === 'enter' && q) openDungeon(q); if (k === 'gate' && q) throughGate(q);
@@ -9561,7 +9656,7 @@ function start() {
   let doc = EMBED && EMBED.doc, fresh = false;
   if (!doc && MODE === 'app') { try { doc = JSON.parse(localStorage.getItem(KEY)); } catch { /* storage blocked */ } }
   if (doc) setInk(doc.ink || 'white'); else fresh = true;
-  busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh || MODE === 'app') toggleForge(innerWidth > 900); map.home(); });
+  busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh ? MODE !== 'app' : MODE === 'app') toggleForge(innerWidth > 900); map.home(); if (MODE === 'app') fresh ? welcome() : guideRead().done && guideStart(); });
 }
 function show(keepView) {
   showTime(root.time); showSeason(root.season);
@@ -9631,7 +9726,7 @@ function rebuild() {
   const focus = document.activeElement && document.activeElement.id, top = $('#forge .scroll').scrollTop;
   busy(() => {
     pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })), was = keep.map(p => p.id); snap();
-    const sameSpot = params.seed === prev.params.seed && params.landmass === prev.params.landmass; world = newDoc(params, keep, sameSpot ? prev.land : undefined); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.guilds) { world.doc.guilds = prev.guilds; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; }
+    const sameSpot = params.seed === prev.params.seed && params.landmass === prev.params.landmass; world = newDoc(params, keep, sameSpot ? prev.land : undefined); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.heroes) world.doc.heroes = prev.heroes; if (prev.pack) world.doc.pack = prev.pack; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.guilds) { world.doc.guilds = prev.guilds; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; }
     // the party stays where it was if the land did; on new land they start over
     if (prev.mist) root.mist = true; if (!moved) { if (prev.trek) { root.trek = { ...prev.trek, way: null, been: {} }; if (prev.season) root.season = prev.season; if (prev.time != null) root.time = prev.time; } if (prev.seen) root.seen = prev.seen; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id]))); if (moved) for (const d of realmsOf(root)) { delete d.seen; delete d.rumors; }
     show(!moved); if (moved) map.home(); stash(); $('#forge .scroll').scrollTop = top; const f = focus && document.getElementById(focus); if (f && $('#forge').contains(f)) f.focus();
@@ -9965,16 +10060,17 @@ function heroesHtml() {
 function heroPanel() { const e = $('#dun .heroes'); if (e) e.outerHTML = heroesHtml(); }
 // after the party changes: keep markers where they stand, add newcomers by the way in, drop those who left
 function heroRefresh() {
-  if (!dun) return; const old = new Map(dun.tokens.filter(t => t.role === 'hero').map(t => [t.hero, t])), enemies = dun.tokens.filter(t => t.role !== 'hero');
+  if (partyOpen()) openParty(); if (!dun || $('#dun').hidden) return; const old = new Map(dun.tokens.filter(t => t.role === 'hero').map(t => [t.hero, t])), enemies = dun.tokens.filter(t => t.role !== 'hero');
   const fresh = heroTokens(dun.D, enemies).map(t => { const o = old.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; });
   dun.tokens = [...enemies, ...fresh]; heroPanel(); dunDraw();
 }
-function heroEdit(id) {
+const heroRest = () => { change(() => { for (const h of root.heroes || []) { h.hp = h.max; delete h.cond; } }, { light: true, soft: true }); heroRefresh(); toast('The party is rested and back to full health'); };
+function heroEdit(id, called, then) {       // called and then: a suggested name, and what to do with a newcomer's id
   const h = id && (root.heroes || []).find(q => q.id === id), n = (root.heroes || []).length;
-  dialog(`<h2>${h ? 'Edit adventurer' : 'Add adventurer'}</h2><label>Name<input name="name" value="${esc(h ? h.name : '')}" required maxlength="40" placeholder="Who are they?"></label><div class="row"><label>Armour class<input name="ac" type="number" min="1" max="40" value="${h ? h.ac : 14}" required></label><label>Most hit points<input name="max" type="number" min="1" max="999" value="${h ? h.max : 24}" required></label>${h ? `<label>Hit points now<input name="hp" type="number" min="0" max="999" value="${h.hp}" required></label>` : ''}</div>${h ? '' : '<p class="note">Their marker shows their initials, with their name underneath.</p>'}<div class="end">${h ? '<button type="button" class="btn" data-del>Remove from party</button><span class="gap"></span>' : ''}<button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid" value="ok">${h ? 'Save' : 'Add'}</button></div>`, v => {
-    const ac = clamp(parseInt(v.ac) || 10, 1, 40), max = clamp(parseInt(v.max) || 1, 1, 999), name = v.name.trim() || 'Adventurer';
-    change(() => { root.heroes = root.heroes || []; if (h) Object.assign(h, { name, ac, max, hp: clamp(parseInt(v.hp) || 0, 0, max) }); else root.heroes.push({ id: 'h' + Date.now().toString(36), name, ac, max, hp: max }); }, { light: true, soft: true });
-    heroRefresh();
+  dialog(`<h2>${h ? 'Edit adventurer' : 'Add adventurer'}</h2><label>Name<input name="name" value="${esc(h ? h.name : called || '')}" required maxlength="40" placeholder="Who are they?"></label><label>What they are<input name="about" value="${esc(h && h.about || '')}" maxlength="60" placeholder="Such as: dwarf cleric, level 3"></label><div class="row"><label>Armour class<input name="ac" type="number" min="1" max="40" value="${h ? h.ac : 14}" required></label><label>Most hit points<input name="max" type="number" min="1" max="999" value="${h ? h.max : 24}" required></label>${h ? `<label>Hit points now<input name="hp" type="number" min="0" max="999" value="${h.hp}" required></label>` : ''}</div>${h ? '' : '<p class="note">Their marker shows their initials, with their name underneath.</p>'}<div class="end">${h ? '<button type="button" class="btn" data-del>Remove from party</button><span class="gap"></span>' : ''}<button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid" value="ok">${h ? 'Save' : 'Add'}</button></div>`, v => {
+    const ac = clamp(parseInt(v.ac) || 10, 1, 40), max = clamp(parseInt(v.max) || 1, 1, 999), name = v.name.trim() || 'Adventurer', about = v.about.trim() || undefined, made = 'h' + Date.now().toString(36);
+    change(() => { root.heroes = root.heroes || []; if (h) Object.assign(h, { name, about, ac, max, hp: clamp(parseInt(v.hp) || 0, 0, max) }); else root.heroes.push({ id: made, name, about, ac, max, hp: max }); }, { light: true, soft: true });
+    heroRefresh(); if (!h && then) then(made);
   });
   const d = $('#dlg [data-del]'); if (d) d.onclick = () => { $('#dlg').close(); change(() => { const own = purseOf(h.id); if (own) { setPurse('', purseOf('') + own); setPurse(h.id, 0); } if (root.pack) for (const [, k] of byCarrier().filter(g => g.id === h.id).flatMap(g => g.list).reverse()) giveItem(k, '', Infinity); root.heroes = root.heroes.filter(q => q !== h); }, { light: true, soft: true }); heroRefresh(); };
 }
@@ -10151,7 +10247,7 @@ function drawPresenter() {
   drawInitStrip(g, k);
 }
 addEventListener('pagehide', () => { if (pres && !pres.closed) pres.close(); });
-function closeDungeon() { stopDunAnim(); $('#dun').hidden = true; $('#dun').innerHTML = ''; drawPresenter(); map.c.focus({ preventScroll: true }); }
+function closeDungeon() { stopDunAnim(); $('#dun').hidden = true; $('#dun').innerHTML = ''; if (partyOpen()) openParty(); drawPresenter(); map.c.focus({ preventScroll: true }); }
 function exportDungeonPng() {
   const out = document.createElement('canvas'); out.width = dun.img.c.width; out.height = dun.img.c.height;
   const g = out.getContext('2d'); g.drawImage(dun.img.c, 0, 0);
@@ -10219,7 +10315,7 @@ function wireDungeon() {
     if (k === 'iend') { dun.init = null; initPanel(true); dunDraw(); }
     if (b.dataset.iturn != null && dun.init) { dun.init.turn = +b.dataset.iturn; initPanel(true); dunDraw(); }
     if (b.dataset.iroll != null && dun.init) { const e = dun.init.list[+b.dataset.iroll]; dialog(`<h2>Initiative for ${esc(e.name)}</h2><label>Roll<input name="n" type="number" min="-10" max="60" value="${e.roll}" required autofocus></label>${dlgEnd('Save')}`, v => { const cur = dun.init.list[dun.init.turn]; e.roll = parseInt(v.n) || 0; initSort(cur); initPanel(true); dunDraw(); }); }
-    if (k === 'hrest') { change(() => { for (const h of root.heroes || []) { h.hp = h.max; delete h.cond; } }, { light: true, soft: true }); heroRefresh(); toast('The party is rested and back to full health'); }
+    if (k === 'hrest') heroRest();
     if (b.dataset.hedit) heroEdit(b.dataset.hedit);
     if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { if (t.role === 'hero') continue; t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; delete t.cond; } dun.areas = []; areaPanel(); foeSave(); dunDraw(); toast('Everyone but the adventurers is back where they started'); }
   });
