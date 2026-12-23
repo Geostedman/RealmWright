@@ -94,6 +94,7 @@ ICONS.measure = 'M3 17L17 3l4 4L7 21z M7 13l2 2 M10 10l3 3 M13 7l2 2';
 ICONS.memo = 'M4 3h16v12l-6 6H4z M20 15h-6v6 M8 8h8 M8 12h5';
 ICONS.person = 'M12 3a4 4 0 1 0 .1 0z M4 21c0-6 3-8 8-8s8 2 8 8';
 ICONS.crate = 'M3 10h18v10H3z M3 10c0-4 2-6 5-6h8c3 0 5 2 5 6 M10 10v5h4v-5';
+ICONS.sound = 'M4 9h4l5-5v16l-5-5H4z M16 9c2 2 2 4 0 6 M18.500 6c4 4 4 8 0 12';
 ICONS.clock = 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 6v6l4 3';
 for (const k in ROAD) ICONS[k] = ROAD[k].icon;
 // the mood chooses the set for places and towns (see 08-icons.js); everything else is shared
@@ -805,5 +806,6 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
     }
     g.restore();
   }
+  for (const tok of tokens) if (tok.cond && !tok.dead) drawConds(g, tok, tok.x * P, tok.y * P, P * (tok.role === 'boss' ? .52 : tok.role === 'npc' ? .43 : .44), P);
   g.restore();
 }

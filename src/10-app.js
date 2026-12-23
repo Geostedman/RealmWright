@@ -27,7 +27,7 @@ function build() {
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
-  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" data-feat="view3d" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag or Shift-drag: up and down to tilt, sideways to turn"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-north" hidden aria-label="Face north again" title="Face north again"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l4 10H8z" fill="currentColor"/><path d="M8 12l4 10 4-10"/></svg></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
+  <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" data-feat="view3d" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag or Shift-drag: up and down to tilt, sideways to turn"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-north" hidden aria-label="Face north again" title="Face north again"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l4 10H8z" fill="currentColor"/><path d="M8 12l4 10 4-10"/></svg></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button><button class="btn icon sound-btn" id="b-sound" data-feat="sound" aria-label="Sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}</button><button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>
     <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label ${FEATURE.get(l[0])[3] ? `data-feat="${FEATURE.get(l[0])[3]}"` : ''}><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}</div>
     <button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button>
     <div id="colors" class="pop" hidden>${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}</div></div>
@@ -291,9 +291,9 @@ function openDungeon(poi, level = 0, from = null) {
   const names = D.names ? i => D.names[i] : D.layout === 'tower' ? i => 'Floor ' + (i + 1) : i => 'Level ' + (i + 1);
   el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
-  <label class="check" data-feat="grid"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check" data-feat="anim"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check" data-feat="weather">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${skies.concat(skies.includes(weather) ? [] : [weather]).map(k => `<option value="${k}" ${k === weather ? 'selected' : ''}>${WEATHERS[k].name}</option>`).join('')}</select></label>` : ''}${darknessOf(D) ? `<label class="check" data-feat="light" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" ${feat('foes') || feat('folk') && D.house ? '' : 'hidden'} title="${D.house ? 'Show markers for everyone in the building' : 'Automatically place draggable tokens where enemies spawn'}"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> ${D.house ? 'People' : 'Enemy markers'}</label>${gm && tokens.some(t => t.role !== 'hero') ? `<button class="btn small" data-d="respawn" title="Put everyone but the adventurers back where they started" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="present" data-feat="present" aria-pressed="${!!(pres && !pres.closed)}" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button>${PLAYER ? '' : `<button class="btn icon" data-d="set" title="Settings" aria-label="Settings" aria-haspopup="dialog">${svg('gear')}</button>`}</header>
-  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside>${dun.shop ? `<div class="shopbar"><button class="btn small solid" data-d="shop">${svg('person', 16)}${dun.shop.s.merchants ? 'Everything in this market' : `What ${esc(dun.shop.s.owner.split(' ')[0])} sells`}</button></div>` : ''}${fogBar()}${heroesHtml()}<div class="initiative" data-feat="initiative">${initHtml()}</div><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}${dun.board ? `<div class="quests">${jobsBox(`hall|${dun.board.guild}|${dun.board.town}`)}</div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.filter(t => t !== 'Trapped' || feat('traps')).map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${(feat('traps') ? [...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])] : []).map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot && feat('treasure') ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(feat('treasure') && o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
-  el.hidden = false; paintDungeon(); fitDungeon(); startDunAnim();
+  <label class="check" data-feat="grid"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check" data-feat="anim"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check" data-feat="weather">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${skies.concat(skies.includes(weather) ? [] : [weather]).map(k => `<option value="${k}" ${k === weather ? 'selected' : ''}>${WEATHERS[k].name}</option>`).join('')}</select></label>` : ''}${darknessOf(D) ? `<label class="check" data-feat="light" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${PLAYER ? '' : `<label class="check" ${feat('foes') || feat('folk') && D.house ? '' : 'hidden'} title="${D.house ? 'Show markers for everyone in the building' : 'Automatically place draggable tokens where enemies spawn'}"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> ${D.house ? 'People' : 'Enemy markers'}</label>${gm && tokens.some(t => t.role !== 'hero') ? `<button class="btn small" data-d="respawn" title="Put everyone but the adventurers back where they started" ${showEnemies ? '' : 'hidden'}>Reset</button>` : ''}<label class="check"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label><button class="btn" data-d="present" data-feat="present" aria-pressed="${!!(pres && !pres.closed)}" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" data-d="reroll" title="New layout" aria-label="New layout" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn icon sound-btn" data-d="sound" data-feat="sound" aria-label="Sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}</button><button class="btn" data-d="png" title="Save picture" aria-label="Save picture">${svg('image')}<span>Save picture</span></button>${PLAYER ? '' : `<button class="btn icon" data-d="set" title="Settings" aria-label="Settings" aria-haspopup="dialog">${svg('gear')}</button>`}</header>
+  <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside>${dun.shop ? `<div class="shopbar"><button class="btn small solid" data-d="shop">${svg('person', 16)}${dun.shop.s.merchants ? 'Everything in this market' : `What ${esc(dun.shop.s.owner.split(' ')[0])} sells`}</button></div>` : ''}${fogBar()}${heroesHtml()}<div class="initiative" data-feat="initiative">${initHtml()}</div><div class="areas" data-feat="spells">${areaHtml()}</div><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}${dun.board ? `<div class="quests">${jobsBox(`hall|${dun.board.guild}|${dun.board.town}`)}</div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.filter(t => t !== 'Trapped' || feat('traps')).map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${(feat('traps') ? [...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])] : []).map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot && feat('treasure') ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(feat('treasure') && o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}</li>`).join('')}</ol></aside>` : ''}</div>`;
+  el.hidden = false; paintDungeon(); fitDungeon(); startDunAnim(); soundButtons();
   // the bar above can change height by itself, and the map must keep the size that clicks are measured by
   new ResizeObserver(() => { const c = $('#dun .stage canvas'); if (c && !el.hidden && dun && dun.img && (Math.abs(c.height - c.clientHeight * dun.d) > 2 || Math.abs(c.width - c.clientWidth * dun.d) > 2)) fitDungeon(); }).observe($('.stage', el));
   $('[data-d=close]', el).focus({ preventScroll: true });
@@ -304,11 +304,11 @@ function openDungeon(poi, level = 0, from = null) {
 const fightKey = p => hereId() + '|' + p.id, fightPlan = p => `${p.reroll || 0}|${JSON.stringify(p.plan || 0)}`;
 function foeLoad(poi, level, tokens) {
   const f = !PLAYER && root.fights && root.fights[fightKey(poi)], l = f && f.k === fightPlan(poi) && f.l[level]; if (!l) return;
-  for (const t of tokens) { const q = l[t.id]; if (!q || q[0] !== t.name) continue; t.hp = clamp(t.maxHp - q[1], 0, t.maxHp); t.dead = !!q[2]; t.x = q[3]; t.y = q[4]; }
+  for (const t of tokens) { const q = l[t.id]; if (!q || q[0] !== t.name) continue; t.hp = clamp(t.maxHp - q[1], 0, t.maxHp); t.dead = !!q[2]; t.x = q[3]; t.y = q[4]; if (q[5]) t.cond = q[5].map(c => ({ ...c })); }
 }
 function foeSave() {
   if (PLAYER || !dun) return; const p = dun.poi, k = fightKey(p), l = {}, all = root.fights || {}, was = all[k];
-  for (const t of dun.tokens) if (t.role !== 'hero' && (t.dead || t.hp < t.maxHp || t.x !== t.spawnX || t.y !== t.spawnY)) l[t.id] = [t.name, t.maxHp - t.hp, t.dead ? 1 : 0, +t.x.toFixed(2), +t.y.toFixed(2)];
+  for (const t of dun.tokens) if (t.role !== 'hero' && (t.dead || t.hp < t.maxHp || t.x !== t.spawnX || t.y !== t.spawnY || t.cond && t.cond.length)) l[t.id] = [t.name, t.maxHp - t.hp, t.dead ? 1 : 0, +t.x.toFixed(2), +t.y.toFixed(2), ...(t.cond && t.cond.length ? [t.cond.map(c => ({ ...c }))] : [])];
   const f = was && was.k === fightPlan(p) ? was : { k: fightPlan(p), l: {} }, here = new Set(dun.tokens.map(t => t.id));
   if (!feat('foes') || !feat('folk') || !feat('markets')) for (const [id, q] of Object.entries(f.l[dun.level] || {})) if (!here.has(id)) l[id] = q;   // keep what befell those switched off in the settings
   if (Object.keys(l).length) f.l[dun.level] = l; else delete f.l[dun.level];
@@ -331,7 +331,7 @@ function dunDraw() {
   drawDungeonAnim(g, dun.D, dun.img, dun.frame, { gm: dun.gm, light: dun.light });
   drawWeather(g, dun.D, dun.img, dun.frame, wk);
   if (dun.hot >= 0) { const o = dun.D.rooms[dun.hot], P = dun.img.P; if (o) { g.strokeStyle = INK.ink; g.lineWidth = 5; g.beginPath(); g.arc(o.cx * P + dun.img.pad, o.cy * P + dun.img.pad, P * .8, 0, 7); g.stroke(); } }
-  drawBoardMark(g, dun.img); drawFog(g);
+  drawBoardMark(g, dun.img); drawFog(g); drawAreas(g, dun.img);
   if (dun.focus != null && dun.D.rooms[dun.focus]) { const b = roomBox(dun.D.rooms[dun.focus]), P = dun.img.P, p = dun.img.pad; g.save(); g.strokeStyle = INK.ink; g.lineWidth = 3 / Math.max(.4, dun.s); g.setLineDash([12, 8]); g.strokeRect(p + (b[0] - .6) * P, p + (b[1] - .6) * P, (b[2] - b[0] + 1.2) * P, (b[3] - b[1] + 1.2) * P); g.restore(); }
   drawPresenter();
   const vt = visTokens(); if (vt.length) drawDungeonTokens(g, dun.D, dun.img, vt, { hoverId: dun.hoverTok && dun.hoverTok.id, dragId: dun.dragTok && dun.dragTok.id, held: dun.held, names: dun.gm, sel: dun.sel, turn: turnIds() }); drawKeeperMark(g, dun.img, vt);
@@ -445,12 +445,12 @@ function heroTokens(D, taken, from) {
   const by = from != null && from !== D.level && (D.stairs.find(q => stairTo(D, q) === from) || D.stairs.find(q => q.dir !== 'in' && stairTo(D, q) > D.level === from > D.level)), s = by || D.stairs.find(q => q.dir === 'in'), o = D.rooms[0], up = D.stairs[0], start = s ? [s.x, s.y] : D.entry ? D.entry : up ? [up.x, up.y] : D.road != null ? [1, Math.floor(roadY(D, 1))] : [Math.floor(o.cx), Math.floor(o.cy)];
   const room = D.house && new Set(D.rooms.flatMap(o => o.free || o.cells).map(c => c.join())), used = new Set(taken.map(t => Math.floor(t.x) + ',' + Math.floor(t.y))), seen = new Set([start.join()]), q = [start], spots = [];
   while (q.length && spots.length < hs.length) { const [x, y] = q.shift(); if (G(D, x, y) === 1 && (!room || room.has(x + ',' + y)) && !used.has(x + ',' + y) && !(s && x === s.x && y === s.y) && !D.items.some(i => i.x === x && i.y === y && i.t !== 'rug')) spots.push([x, y]); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (x + dx) + ',' + (y + dy); if (!seen.has(k) && G(D, x + dx, y + dy)) { seen.add(k); q.push([x + dx, y + dy]); } } }
-  return hs.map((h, i) => { const c = spots[i] || start; return { id: 'hero_' + h.id, hero: h.id, role: 'hero', name: h.name, short: initials(h.name), num: 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp: h.hp, maxHp: h.max, ac: h.ac, dead: h.hp <= 0 }; });
+  return hs.map((h, i) => { const c = spots[i] || start; return { id: 'hero_' + h.id, hero: h.id, role: 'hero', name: h.name, short: initials(h.name), num: 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp: h.hp, maxHp: h.max, ac: h.ac, dead: h.hp <= 0, cond: (h.cond || []).map(c => ({ ...c })) }; });
 }
 // copy adventurers' hit points back onto the world, so they are saved
 function heroSave(list) {
   const hs = list.filter(t => t.role === 'hero'); if (!hs.length) return;
-  change(() => { for (const t of hs) { const h = (root.heroes || []).find(q => q.id === t.hero); if (h) h.hp = t.dead && t.hp > 0 ? 0 : t.hp; } }, { light: true, soft: true }); heroPanel();
+  change(() => { for (const t of hs) { const h = (root.heroes || []).find(q => q.id === t.hero); if (h) { h.hp = t.dead && t.hp > 0 ? 0 : t.hp; if (t.cond && t.cond.length) h.cond = t.cond.map(c => ({ ...c })); else delete h.cond; } } }, { light: true, soft: true }); heroPanel();
 }
 function heroesHtml() {
   const hs = root.heroes || [];
@@ -473,16 +473,17 @@ function heroEdit(id) {
   const d = $('#dlg [data-del]'); if (d) d.onclick = () => { $('#dlg').close(); change(() => { root.heroes = root.heroes.filter(q => q !== h); }, { light: true, soft: true }); heroRefresh(); };
 }
 // type an amount; damage first, so pressing Enter deals it
-function hpDialog(list) {
+function hpDialog(list, then) {
   const names = list.length > 1 ? `${list.length} markers: ${list.slice(0, 6).map(t => esc(t.name) + (t.num ? ' #' + t.num : '')).join(', ')}${list.length > 6 ? '…' : ''}` : esc(list[0].name) + ` (${list[0].hp}/${list[0].maxHp} HP)`;
   dialog(`<h2>Damage or heal</h2><p>${names}</p><label>How much<input name="n" type="number" min="0" max="999" required autofocus inputmode="numeric"></label>${list.length > 1 ? '<label class="check"><input type="checkbox" name="half"> Half damage, because they made their saving throw</label>' : ''}<div class="end"><button class="btn solid" value="dmg" style="order:9">Damage</button><button type="button" class="btn" data-cancel>Cancel</button><button class="btn" value="heal">Heal</button></div>`, (v, which) => {
-    const n = clamp(parseInt(v.n) || 0, 0, 999), half = v.half ? Math.floor(n / 2) : n;
+    const n = clamp(parseInt(v.n) || 0, 0, 999), half = v.half ? Math.floor(n / 2) : n, hits = [];
     for (const t of list) {
       if (which === 'heal') { t.hp = Math.min(t.maxHp, t.hp + n); if (t.hp > 0) t.dead = false; }
-      else { t.hp = Math.max(0, t.hp - half); if (t.hp === 0) t.dead = true; }
+      else { t.hp = Math.max(0, t.hp - half); if (t.hp === 0) t.dead = true; hits.push([t, half]); }
     }
+    const held = condHurt(hits);
     heroSave(list); foeSave(); dunDraw();
-    toast(`${which === 'heal' ? 'Healed' : 'Dealt'} ${which === 'heal' ? n : half} ${list.length > 1 ? `to ${list.length} markers` : ''}`.trim());
+    toast(`${which === 'heal' ? 'Healed' : 'Dealt'} ${which === 'heal' ? n : half} ${list.length > 1 ? `to ${list.length} markers` : ''}`.trim() + (held ? '. ' + held : '')); if (then) then(); areaPanel();
   });
 }
 // ---------- grid names, so a player can say "move me to G6" ----------
@@ -521,14 +522,17 @@ function initStart() {
 }
 function initStep(d, quiet) {
   const I = dun.init; if (!I) return; const n = I.list.length;
-  for (let i = 0; i < n; i++) { const was = I.turn; I.turn = (I.turn + d + n) % n; if (d > 0 && I.turn < was) I.round++; if (d < 0 && I.turn > was) I.round = Math.max(1, I.round - 1); if (initAlive(I.list[I.turn])) break; }
+  if (d < 0) { const p = (I.past || []).pop(); if (p) { I.turn = Math.min(p.turn, n - 1); I.round = p.round; roundBack(p.back); condKeep(dun.tokens); return; } }
+  const step = { turn: I.turn, round: I.round, back: [] };
+  for (let i = 0; i < n; i++) { const was = I.turn; I.turn = (I.turn + d + n) % n; if (d > 0) step.back.push(...roundPass(I.list[I.turn].key)); if (d > 0 && I.turn <= was) I.round++; if (d < 0 && I.turn > was) I.round = Math.max(1, I.round - 1); if (initAlive(I.list[I.turn])) break; }
+  if (d > 0) { (I.past || (I.past = [])).push(step); if (I.past.length > 60) I.past.shift(); if (step.back.length) condKeep(dun.tokens); }
   if (!quiet) { initPanel(true); dunDraw(); }
 }
 function initHtml() {
   const I = dun && dun.init;
   if (!I) return `<h3>Initiative</h3><p>Roll for the enemies and type in the party's rolls, then step through the turns.</p><button class="btn small" data-d="istart">Roll initiative</button>`;
   return `<h3>Initiative <span class="round">Round ${I.round}</span></h3><ol>${I.list.map((e, i) => { const ts = e.ids.map(id => dun.tokens.find(q => q.id === id)).filter(Boolean), hp = ts.reduce((s, t) => s + t.hp, 0), max = ts.reduce((s, t) => s + t.maxHp, 0), out = !initAlive(e);
-    return `<li class="${i === I.turn ? 'now' : ''} ${out ? 'out' : ''} ${e.hero ? 'pc' : ''}"><button class="iroll" data-iroll="${i}" title="Change this roll">${e.roll}</button><button class="iname" data-iturn="${i}" title="Make it their turn">${esc(e.name)}${!e.hero && ts[0] && ts[0].room != null ? ` <small>room ${ts[0].room + 1}</small>` : ''}</button><span>${hp}/${max}</span></li>`; }).join('')}</ol><div class="row"><button class="btn small" data-d="iprev">Back</button><button class="btn small solid" data-d="inext">Next turn</button><button class="btn small" data-d="iend">End combat</button></div><p class="note">Press N for the next turn.</p>`;
+    return `<li class="${i === I.turn ? 'now' : ''} ${out ? 'out' : ''} ${e.hero ? 'pc' : ''}"><button class="iroll" data-iroll="${i}" title="Change this roll">${e.roll}</button><button class="iname" data-iturn="${i}" title="Make it their turn">${esc(e.name)}${!e.hero && ts[0] && ts[0].room != null ? ` <small>room ${ts[0].room + 1}</small>` : ''}</button><span>${hp}/${max}</span>${feat('conditions') ? ts.filter(t => !t.dead && condText(t)).map(t => `<button class="icond" data-icond="${t.id}" title="Change conditions">${ts.length > 1 ? '#' + t.num + ': ' : ''}${esc(condText(t))}</button>`).join('') : ''}</li>`; }).join('')}</ol><div class="row"><button class="btn small" data-d="iprev">Back</button><button class="btn small solid" data-d="inext">Next turn</button><button class="btn small" data-d="iend">End combat</button></div><p class="note">Press N for the next turn.</p>`;
 }
 function initPanel(force) { const e = $('#dun .initiative'); if (!e) return; const h = initHtml(); if (force || h !== initPanel.last) { initPanel.last = h; e.innerHTML = h; } }
 // the turn order on the players' screen, leaving out foes they have not seen
@@ -599,7 +603,7 @@ function presView() {
   presParty(); if (!dunAnimTimer) drawPresenter();
 }
 // what is worth loading the world again for. The clock and the party's travels are sent on their own
-const presKey = d => JSON.stringify(d, (k, v) => ['time', 'season', 'trek', 'mist', 'seen', 'whispers'].includes(k) ? undefined : v);
+const presKey = d => JSON.stringify(d, (k, v) => ['time', 'season', 'trek', 'mist', 'seen', 'whispers', 'cond'].includes(k) ? undefined : v);
 // after an edit, send the players' copy of the world again (only when what players see has changed)
 function presSend() {
   if (!pres || pres.closed || !pres.realmwright) return;
@@ -633,7 +637,7 @@ function drawPresenter() {
   const wk = skyNow(); ANIM_WIND = (WEATHERS[wk] && WEATHERS[wk].wind) || 1;
   drawDungeonAnim(g, D, img, dun.frame, { gm: false, light: dun.light });
   drawWeather(g, D, img, dun.frame, wk);
-  drawFog(g, false, true);
+  drawAreas(g, img, true); drawFog(g, false, true);
   // enemy markers only where the players can see
   // the party is always shown; enemy markers only where the players can see
   if (dun.tokens) { const seen = dun.tokens.filter(t => t.role === 'hero' || t.role === 'npc' && npcSeen(t) || t.role !== 'npc' && f && dun.showEnemies && fogClear(t)); if (seen.length) drawDungeonTokens(g, D, img, seen, { turn: turnIds() }); drawKeeperMark(g, img, seen); }
@@ -695,12 +699,12 @@ function wireDungeon() {
     const jb = e.target.closest('[data-jobdo]'); if (jb) { jobClick(jb); return; } const rm = e.target.closest('[data-rm]'); if (rm) return dropExtra(rm.dataset.rm); if (e.target.closest('.stat')) return; const b = e.target.closest('button'), li = e.target.closest('li[data-r]');
     if (li) { dun.hot = +li.dataset.r; const o = dun.D.rooms[dun.hot], P = dun.img.P, r = $('.stage', el).getBoundingClientRect(); dun.s = Math.max(dun.s, .9); dun.x = r.width / 2 - (o.cx * P + dun.img.pad) * dun.s; dun.y = r.height / 2 - (o.cy * P + dun.img.pad) * dun.s; mark(); dunDraw(); return; }
     if (!b) return; if (b.dataset.l) redo(+b.dataset.l); const k = b.dataset.d;
-    if (k === 'close') closeDungeon();
+    if (k === 'close') closeDungeon(); if (b.closest('.areas')) return areaClick(b); if (b.dataset.icond) { const t = dun.tokens.find(q => q.id === b.dataset.icond); if (t) condDialog([t]); return; }
     if (k === 'shop' && dun.shop) openShop(dun.shop.town, dun.shop.s);
     if (k === 'trouble') newInside(dun.poi, s => openDungeon(s), true);
     if (k === 'reroll') dun.poi.inside ? newInside(dun.poi, s => openDungeon(s)) : newLayout(dun.poi, () => openDungeon(dun.poi));
     if (k === 'png') exportDungeonPng();
-    if (k === 'present') openPresenter(); if (k === 'set') openSettings();
+    if (k === 'present') openPresenter(); if (k === 'set') openSettings(); if (k === 'sound') soundDialog();
     if (k === 'fogshow' || k === 'foghide') { const t = k === 'fogshow' ? 'show' : 'hide'; dun.fogTool = dun.fogTool === t ? null : t; fogRedraw(); }
     if ((k === 'fogall' || k === 'fognone') && dun.fog) { dun.fog.fill(k === 'fogall' ? 1 : 0); dun.fogVer++; fogSave(); fogRedraw(); }
     if (k === 'hadd') heroEdit(null);
@@ -709,12 +713,12 @@ function wireDungeon() {
     if (k === 'iend') { dun.init = null; initPanel(true); dunDraw(); }
     if (b.dataset.iturn != null && dun.init) { dun.init.turn = +b.dataset.iturn; initPanel(true); dunDraw(); }
     if (b.dataset.iroll != null && dun.init) { const e = dun.init.list[+b.dataset.iroll]; dialog(`<h2>Initiative for ${esc(e.name)}</h2><label>Roll<input name="n" type="number" min="-10" max="60" value="${e.roll}" required autofocus></label>${dlgEnd('Save')}`, v => { const cur = dun.init.list[dun.init.turn]; e.roll = parseInt(v.n) || 0; initSort(cur); initPanel(true); dunDraw(); }); }
-    if (k === 'hrest') { change(() => { for (const h of root.heroes || []) h.hp = h.max; }, { light: true, soft: true }); heroRefresh(); toast('The party is rested and back to full health'); }
+    if (k === 'hrest') { change(() => { for (const h of root.heroes || []) { h.hp = h.max; delete h.cond; } }, { light: true, soft: true }); heroRefresh(); toast('The party is rested and back to full health'); }
     if (b.dataset.hedit) heroEdit(b.dataset.hedit);
-    if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { if (t.role === 'hero') continue; t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; } foeSave(); dunDraw(); toast('Everyone but the adventurers is back where they started'); }
+    if (k === 'respawn' && dun && dun.tokens) { for (const t of dun.tokens) { if (t.role === 'hero') continue; t.x = t.spawnX; t.y = t.spawnY; t.dead = false; t.hp = t.maxHp; delete t.cond; } dun.areas = []; areaPanel(); foeSave(); dunDraw(); toast('Everyone but the adventurers is back where they started'); }
   });
   el.addEventListener('change', e => {
-    const k = e.target.dataset.d;
+    const k = e.target.dataset.d; if (e.target.dataset.area) return areaInput(e);
     if (k === 'grid') { dun.grid = e.target.checked; paintDungeon(); dunDraw(); }
     if (k === 'fogwalk') { fogWalk = e.target.checked; return; }
     if (k === 'fog') { if (e.target.checked) fogStart(); else { dun.fog = null; dun.fogTool = null; dun.fogVer++; fogSave(); } fogRedraw(); return; }
@@ -729,7 +733,7 @@ function wireDungeon() {
     const r = $('.stage', el).getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, s = clamp(dun.s * Math.exp(-clamp(e.deltaY, -200, 200) * .002), .12, 4), k = s / dun.s; dun.x = x - (x - dun.x) * k; dun.y = y - (y - dun.y) * k; dun.s = s; dunDraw(); }, { passive: false });
   el.addEventListener('contextmenu', e => {
     if (e.target.tagName !== 'CANVAS' || !dun.gm) return;
-    e.preventDefault(); drag = null; tokDrag = null; dun.dragTok = null; dun.held = null; dun.box = null;
+    e.preventDefault(); drag = null; tokDrag = null; dun.dragTok = null; dun.held = null; dun.box = null; if (dun.aim) { dun.sel.clear(); return aimStop(); }
     const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy);
     if (tok) {
       if (tok.room != null) focusRoom(tok.room);
@@ -738,13 +742,13 @@ function wireDungeon() {
       const list = dun.sel.size > 1 ? dun.tokens.filter(t => dun.sel.has(t.id)) : [tok], many = list.length > 1, hero = !many && tok.role === 'hero';
       dunDraw();
       const title = many ? `${list.length} markers selected` : esc(tok.name) + (tok.num ? ' #' + tok.num : '') + ' (' + tok.hp + '/' + tok.maxHp + ' HP)';
-      showMenu(e.clientX, e.clientY, many ? 'Markers' : hero ? 'Adventurer' : tok.role === 'npc' ? 'Townsfolk' : 'Enemy marker', '<b>' + title + '</b>' + (!many && sellerOf(tok) ? '<button role="menuitem" data-a="shop">See what they sell</button>' : '') + '<button role="menuitem" data-a="hp">Damage or heal…</button><button role="menuitem" data-a="dead">' + (list.every(t => t.dead) ? (hero ? 'Back on their feet' : 'Revive') : (hero ? 'Mark as down' : 'Mark defeated')) + '</button>' + (hero ? '<button role="menuitem" data-a="edit">Edit adventurer</button>' : list.some(t => t.role !== 'hero') ? '<button role="menuitem" data-a="reset">Reset to spawn</button>' : ''), b => {
+      showMenu(e.clientX, e.clientY, many ? 'Markers' : hero ? 'Adventurer' : tok.role === 'npc' ? 'Townsfolk' : 'Enemy marker', '<b>' + title + '</b>' + (!many && sellerOf(tok) ? '<button role="menuitem" data-a="shop">See what they sell</button>' : '') + '<button role="menuitem" data-a="hp">Damage or heal…</button>' + (feat('conditions') ? '<button role="menuitem" data-a="cond">Conditions…</button>' : '') + '<button role="menuitem" data-a="dead">' + (list.every(t => t.dead) ? (hero ? 'Back on their feet' : 'Revive') : (hero ? 'Mark as down' : 'Mark defeated')) + '</button>' + (hero ? '<button role="menuitem" data-a="edit">Edit adventurer</button>' : list.some(t => t.role !== 'hero') ? '<button role="menuitem" data-a="reset">Reset to spawn</button>' : ''), b => {
         const a = b.dataset.a;
         if (a === 'shop') return openShop(dun.shop.town, sellerOf(tok) || dun.shop.s);
         if (a === 'hp') return hpDialog(list);
-        if (a === 'edit') return heroEdit(tok.hero);
+        if (a === 'cond') return condDialog(list); if (a === 'edit') return heroEdit(tok.hero);
         if (a === 'dead') { const up = list.every(t => t.dead); for (const t of list) { t.dead = !up; if (up && t.hp === 0) t.hp = t.role === 'hero' ? 1 : t.maxHp; } heroSave(list); }
-        if (a === 'reset') for (const t of list) if (t.role !== 'hero') { t.x = t.spawnX; t.y = t.spawnY; t.hp = t.maxHp; t.dead = false; }
+        if (a === 'reset') for (const t of list) if (t.role !== 'hero') { t.x = t.spawnX; t.y = t.spawnY; t.hp = t.maxHp; t.dead = false; delete t.cond; }
         foeSave(); dunDraw();
       });
       return;
@@ -752,13 +756,13 @@ function wireDungeon() {
     roomMenu(Math.floor(gx), Math.floor(gy), e.clientX, e.clientY);
   });
   el.addEventListener('dblclick', e => {
-    if (e.target.tagName !== 'CANVAS' || dun.fogTool) return;
+    if (e.target.tagName !== 'CANVAS' || dun.fogTool || dun.aim || !$('#menu').hidden) return;
     const { gx, gy } = dunGridPos(e); if (hitDunToken(gx, gy)) return;
     const x = Math.floor(gx), y = Math.floor(gy), i = G(dun.D, x, y) ? roomAt(dun.D, x, y) : -1; focusRoom2(i);
   });
   el.addEventListener('pointerdown', e => {
     if (e.target.tagName !== 'CANVAS' || e.button) return;
-    const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy); hold(e.target, e);
+    const { gx, gy } = dunGridPos(e), tok = hitDunToken(gx, gy); hold(e.target, e); if (dun.aim) { aimDown(gx, gy); return; }
     // a fog brush paints over everything except adventurers, who can still be moved
     if (dun.fogTool && dun.fog && dun.gm && !(tok && tok.role === 'hero')) { fogDrag = true; fogBrush(gx, gy, dun.fogTool === 'show'); return; }
     if (tok) { tokDrag = { tok, x0: e.clientX, y0: e.clientY, far: 0, ox: tok.x - gx, oy: tok.y - gy, multi: e.shiftKey || e.ctrlKey || e.metaKey, tap: lastTap && lastTap.tok === tok && performance.now() - lastTap.t < 600 }; dun.dragTok = tok; tokDrag.at = [Math.floor(tok.x), Math.floor(tok.y)]; showTip(null); dunDraw(); return; }
@@ -766,6 +770,7 @@ function wireDungeon() {
     drag = [e.clientX, e.clientY, 0, e.clientX, e.clientY];
   });
   el.addEventListener('pointermove', e => {
+    if (dun && dun.aim) { if (e.target.tagName === 'CANVAS') { const { gx, gy } = dunGridPos(e); showTip(null); aimTo(gx, gy); } return; }
     if (dun && dun.box) { const { gx, gy } = dunGridPos(e); dun.box[2] = gx; dun.box[3] = gy; dunDraw(); return; }
     if (fogDrag) { const { gx, gy } = dunGridPos(e); fogBrush(gx, gy, dun.fogTool === 'show'); return; }
     if (tokDrag) {
@@ -783,7 +788,7 @@ function wireDungeon() {
       dun.hoverTok = tok;
       { const cx = Math.floor(gx), cy = Math.floor(gy), on = cx >= 0 && cy >= 0 && cx < dun.D.w && cy < dun.D.h ? [cx, cy] : null; if (String(on) !== String(dun.hoverCell)) { dun.hoverCell = on; if ((dun.grid || dun.held) && !dunAnimTimer) dunDraw(); } }
       if (tok && tok.role === 'npc') { e.target.style.cursor = 'pointer'; showTip(sellerOf(tok) ? (dun.gm ? tok.note + ' — Tap to talk and see what they sell. Drag to move.' : tok.stall ? 'Tap to see what ' + tok.name + ' sells' : dun.shop.s.merchants ? 'Tap to ask who sells what' : 'Tap to talk to the shopkeeper') : dun.gm ? tok.note + ' — Drag to move, or tap and then tap a square.' : null, sx, sy); if (prevHover !== tok) dunDraw(); return; }
-      if (tok) { e.target.style.cursor = 'pointer'; showTip(tok.name + (tok.num ? ' #' + tok.num : '') + ' • ' + cellName(Math.floor(tok.x), Math.floor(tok.y)) + ' • AC ' + tok.ac + ' • HP ' + tok.hp + '/' + tok.maxHp + (tok.dead ? (tok.role === 'hero' ? ' (Down)' : ' (Defeated)') : '') + (tok.role === 'hero' ? ' — Drag to move, or tap and then tap a square. Right-click for more.' : ' — Drag to move. Click to mark defeated. Shift-click to select several.'), sx, sy); if (prevHover !== tok) dunDraw(); return; }
+      if (tok) { e.target.style.cursor = 'pointer'; showTip(tok.name + (tok.num ? ' #' + tok.num : '') + ' • ' + cellName(Math.floor(tok.x), Math.floor(tok.y)) + ' • AC ' + tok.ac + ' • HP ' + tok.hp + '/' + tok.maxHp + (condText(tok) ? ' • ' + condText(tok) : '') + (tok.dead ? (tok.role === 'hero' ? ' (Down)' : ' (Defeated)') : '') + (tok.role === 'hero' ? ' — Drag to move, or tap and then tap a square. Right-click for more.' : ' — Drag to move. Click to mark defeated. Shift-click to select several.'), sx, sy); if (prevHover !== tok) dunDraw(); return; }
       const ch = hitDunProp(dun.img.anim && dun.img.anim.chests, gx, gy);
       if (ch) { e.target.style.cursor = 'pointer'; const rm = ch.room != null ? dun.D.rooms[ch.room] : null; showTip('Treasure chest (' + (ch.opened ? 'Open' : 'Closed') + ')' + (rm && rm.loot ? ': ' + rm.loot : '') + ' — Click to ' + (ch.opened ? 'close' : 'open'), sx, sy); if (prevHover) dunDraw(); return; }
       const tr = dun.gm ? hitDunProp(dun.img.anim && dun.img.anim.traps, gx, gy) : null;
@@ -797,7 +802,7 @@ function wireDungeon() {
     const td = tokDrag, t = td.tok; tokDrag = null; dun.dragTok = null;
     if (td.far < SHAKE) {
       if (e.type === 'pointercancel') { dunDraw(); return; }
-      if (td.multi) { dun.held = null; dun.sel.has(t.id) ? dun.sel.delete(t.id) : dun.sel.add(t.id); if (dun.sel.size) toast(`${dun.sel.size} selected. Right-click one of them to damage or heal them all.`); }
+      if (td.multi) { dun.held = null; dun.sel.has(t.id) ? dun.sel.delete(t.id) : dun.sel.add(t.id); if (dun.sel.size) toast(`${dun.sel.size} selected. Right-click one of them to act on them all.`); }
       else if (dun.sel.size) dun.sel.clear();
       else if (sellerOf(t) && !dun.held) { showTip(null); dunDraw(); openShop(dun.shop.town, sellerOf(t)); return; }
       else if (t.role === 'hero' || t.role === 'npc') { dun.held = dun.held === t.id ? null : t.id; if (dun.held && !told) { told = true; toast('Now tap a square to move them there'); } }
@@ -814,7 +819,8 @@ function wireDungeon() {
   const lost = e => { if (tokDrag) letGo({ type: 'pointercancel' }); if (fogDrag) { fogDrag = false; fogSave(); } if (dun && dun.box) { dun.box = null; dunDraw(); } drag = null; };
   el.addEventListener('pointercancel', lost); el.addEventListener('lostpointercapture', lost);
   el.addEventListener('pointerup', e => {
-    if (dun && dun.box) { const b = dun.box, [x0, x1] = [Math.min(b[0], b[2]), Math.max(b[0], b[2])], [y0, y1] = [Math.min(b[1], b[3]), Math.max(b[1], b[3])]; for (const t of visTokens()) if (t.x >= x0 && t.x <= x1 && t.y >= y0 && t.y <= y1) dun.sel.add(t.id); dun.box = null; if (dun.sel.size) toast(`${dun.sel.size} selected. Right-click one of them to damage or heal them all.`); dunDraw(); return; }
+    if (dun && dun.aim) { if (e.target.tagName === 'CANVAS' && !e.button) { const { gx, gy } = dunGridPos(e); aimUp(gx, gy, e.clientX, e.clientY); } return; }
+    if (dun && dun.box) { const b = dun.box, [x0, x1] = [Math.min(b[0], b[2]), Math.max(b[0], b[2])], [y0, y1] = [Math.min(b[1], b[3]), Math.max(b[1], b[3])]; for (const t of visTokens()) if (t.x >= x0 && t.x <= x1 && t.y >= y0 && t.y <= y1) dun.sel.add(t.id); dun.box = null; if (dun.sel.size) toast(`${dun.sel.size} selected. Right-click one of them to act on them all.`); dunDraw(); return; }
     if (fogDrag) { fogDrag = false; fogSave(); return; }
     if (tokDrag) return letGo(e);
     if (drag && drag[2] < SHAKE) {
@@ -877,7 +883,7 @@ function wire() {
   wireDay();
   const on = (q, ev, fn) => { const e = $(q); if (e) e.addEventListener(ev, fn); };
   on('#z-in', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, 2)); on('#z-out', 'click', () => map.zoomAt(map.w / 2 + (map.inset[0] - map.inset[1]) / 2, map.h / 2, .5)); on('#z-home', 'click', () => { closeInfo(); map.home(); });
-  on('#b-tilt', 'click', () => map.toggleTilt());
+  on('#b-tilt', 'click', () => map.toggleTilt()); on('#b-sound', 'click', soundDialog); soundStart();
   on('#b-north', 'click', () => { map.setTurn(0, true); map.c.focus(); });
   map.on.turn = a => { const b = $('#b-north'); if (b) { b.hidden = Math.abs(a) < .02; b.firstElementChild.style.transform = `rotate(${a}rad)`; } };
   map.on.tilt = (deg, target) => {
@@ -897,7 +903,7 @@ function wire() {
   document.addEventListener('pointerdown', e => { if (!e.target.closest('.find')) $('#found').hidden = true; if (!e.target.closest('#tools')) popUp(null); if (!e.target.closest('#menu')) $('#menu').hidden = true; });
   wireDungeon(); addEventListener('resize', () => { if (!$('#dun').hidden) fitDungeon(); });
   addEventListener('keydown', e => { if ((e.key === 'n' || e.key === 'N') && dun && dun.init && feat('initiative') && !$('#dun').hidden && !$('#dlg').open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { initStep(1); return; }
-  if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && (dun.held || dun.sel && dun.sel.size)) { dun.held = null; dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); mistTool ? setMistTool(null) : terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
+  if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && dun.aim) { dun.sel.clear(); aimStop(); } else if (dun && (dun.held || dun.sel && dun.sel.size)) { dun.held = null; dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); mistTool ? setMistTool(null) : terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
   on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-party', 'click', () => partyOpen() ? closeInfo() : openParty()); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
@@ -912,5 +918,5 @@ function wire() {
 function loadShared(doc, realm) {
   busy(() => { const v = map && { x: map.x, y: map.y, s: map.s }; setInk(doc.ink || 'white'); world = openDoc(doc); root = world.doc; const there = realm && docOf(root, realm); if (there && there !== root) { world = finishWorld({ doc: there, T: world.T }); setInk(there.ink || 'white'); } show(true); if (v) Object.assign(map, v); map.dirty = true; }, 'Updating the map');
 }
-window.realmwright = { load: loadShared, setParty: takeParty, partyFor, placeParty, sendParty, setOff, travel, openParty, setMist: on => change(() => { on ? root.mist = true : delete root.mist; }, { light: true, soft: true }), roadBridges, setTime: h => showTime(h), setSeason: k => showSeason(k), setFeatures: l => setFeatures(knownOff(l)), feat, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+window.realmwright = { load: loadShared, setParty: takeParty, partyFor, placeParty, sendParty, setOff, travel, openParty, setMist: on => change(() => { on ? root.mist = true : delete root.mist; }, { light: true, soft: true }), roadBridges, setTime: h => showTime(h), setSeason: k => showSeason(k), setFeatures: l => setFeatures(knownOff(l)), feat, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, Sound, VOICES, SOUNDSCAPES, soundMix, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
 start();

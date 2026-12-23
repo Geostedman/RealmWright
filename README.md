@@ -35,6 +35,9 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **The party**: the Party button puts a banner on the map. Send it anywhere by road, wild country or ship: the days pass, the seasons turn, and something may be waiting on the road. You see each encounter first, and use it, swap it or skip it. Keeps a travel log
 - **Unexplored map**: turn it on in the party panel and players start with blank paper that fills in as the party travels. In each new town they hear of places nearby, which show as question marks. Uncover or cover areas by hand with a brush
 - **Add place**: put new towns, dungeons or landmarks on the map at any time
+- **Spells and areas**, beside an encounter map, puts a circle, cone, line or square on the grid. Everyone inside is selected, ready for damage or a condition. Areas such as Web can stay for a number of rounds
+- **Conditions**, such as poisoned or prone, show as badges on markers. Right-click a marker to add them, with rounds that count down as you step through initiative
+- **Sound**, the speaker button, plays background sound that follows the map: tavern chatter, rain, dripping caves, and drums in a fight
 - **Settings**, the gear at the top right, turns features on or off one by one: 3D, shadows, seasons, factions, guilds, shopping, fog of war, initiative and more. Things are only hidden, never deleted. The settings apply to all your worlds, the players' screen and the files you share. **Drawing detail**, at the top, can be full, lighter for older computers, or automatic, which switches to lighter if the map cannot keep up
 - **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser
 - **Share**: writes one `.html` file with the world inside
@@ -66,6 +69,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `09-shops.js` | what every kind of shop sells, and talking to the shopkeeper |
 | `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |
+| `09-spells.js` | spell areas and conditions |
+| `09-sounds.js` | background sound |
 | `08-solid.js` | the 3D buildings and bridges |
 | `08-speed.js` | long work in small slices, and lighter drawing on slow computers |
 | `08-folk.js` | how each race builds |

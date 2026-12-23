@@ -20,7 +20,8 @@ const FEATURES = [
     ['models', '3D buildings and trees', 'Off draws flat shapes, which is quicker'],
     ['shadows', 'Shadows', 'Under buildings and trees'],
     ['time', 'Time of day', 'Off keeps it at noon'],
-    ['seasons', 'Seasons', 'Off keeps it summer']
+    ['seasons', 'Seasons', 'Off keeps it summer'],
+    ['sound', 'Sound', 'Background sound that follows the map']
   ]],
   ['Factions and realms', [
     ['factions', 'Factions', 'Borders, war fronts and the faction editor'],
@@ -41,6 +42,8 @@ const FEATURES = [
     ['foes', 'Enemy markers', 'Enemies you can move and damage', 'maps'],
     ['folk', 'Townsfolk markers', 'Shopkeepers, guests and regulars', 'maps'],
     ['initiative', 'Initiative', 'The turn order', 'maps'],
+    ['spells', 'Spell areas', 'Circles and cones that select everyone inside', 'maps'],
+    ['conditions', 'Conditions', 'Poisoned, prone and so on, with rounds left', 'maps'],
     ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],
     ['stats', 'Stat blocks', 'For monsters and guards', 'maps'],
     ['traps', 'Traps', 'On the map and in the notes', 'maps'],
@@ -87,13 +90,13 @@ function setFeatures(next) {
   if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
   if (!feat('measure') && map.trip) endPick(); if (!feat('factions') && facs) closeFactions(); if (!feat('paint') && terr) closeTerrain();
   if (!feat('party')) { stopTrek(); if (mistTool) setMistTool(null); if (partyOpen()) closeInfo(); } if (!feat('mist') && mistTool) setMistTool(null); if (hit('mist')) { map.invalidate(); if (map.t3d) map.t3d.mesh = null; }
-  if (hit('time')) showTime(root.time); if (hit('seasons')) showSeason(root.season);
+  if (hit('sound')) soundSync(); if (hit('time')) showTime(root.time); if (hit('seasons')) showSeason(root.season);
   if (hit('models', 'shadows', 'factions', 'ferries', 'lighthouses', 'roadside', 'worlds')) map.invalidate(true);
   if (hit('worlds')) { if (!feat('worlds') && hereId()) goRealm(''); drawRealms(); }
   if (!$('#info').hidden) { const q = world.byId.get(map.sel); if (q ? gone(q) : !feat('guilds')) closeInfo(); else if (q) openPoi(q, true); }
   for (const k of ['grid', 'anim', 'light']) if (dun && hit(k)) dun[k] = true;
   if ($('#dun').hidden) return; if (!feat('maps')) return closeDungeon();
-  const o = dun; openDungeon(o.poi, o.level, o.level); Object.assign(dun, { x: o.x, y: o.y, s: o.s, init: o.init, focus: o.focus }); initPanel(true); dunDraw();
+  const o = dun; openDungeon(o.poi, o.level, o.level); Object.assign(dun, { x: o.x, y: o.y, s: o.s, init: o.init, focus: o.focus, areas: o.areas }); initPanel(true); areaPanel(); dunDraw();
 }
 const setFeature = (id, on) => { const n = new Set(OFF); on ? n.delete(id) : n.add(id); setFeatures(n); };
 
