@@ -90,7 +90,7 @@ function* thingsWork(C, poi) {
       if (talk) { const z = at(s + W, D + .0012), g = .42 * T; out.talk.push([z[0] - u[0] * g, z[1] - u[1] * g, Atan2(u[1], u[0])], [z[0] + u[0] * g, z[1] + u[1] * g, Atan2(-u[1], -u[0])]); const o = [c[0], c[1], 0, W, D, '']; all.push(o); spot(o); } else { const o = [c[0], c[1], Atan2(n[1], n[0]) - 1.5708, W, D, kind]; keep(o); spot(o); } s = next;
     }
     // washing or little flags to the house across
-    if (!poi.ruined && room < .021 && r() < .16) { const s = l * r.range(.2, .8); let k = room - .001; while (k < room + .004 && !builtAt(C, ...at(s, k))) k += .0003; const e = at(s, k + .0004), b2 = C.buildings.find(q => dist(q.m[0], q.m[1], ...e) < .04 && inPoly(q.p, ...e)); if (b2 && b2 !== b) { const z = Math.min(houseTall(b), houseTall(b2), .0095) - .0004; if (z > TALL * 1.5) out.lines.push([...at(s, 0), ...at(s, k), z, r() < .3 ? 1 : 0]); } }
+    if (!poi.ruined && room < .021 && r() < .16) { const s = l * r.range(.2, .8); let k = room - .001; while (k < room + .004 && !builtAt(C, ...at(s, k))) k += .0003; const e = at(s, k + .0004), b2 = C.buildings.find(q => dist(q.m[0], q.m[1], ...e) < .04 && inPoly(q.p, ...e)); if (b2 && b2 !== b) { const z = Math.min(houseLow(b), houseLow(b2), .0095) - .0004; if (z > TALL * 1.5) out.lines.push([...at(s, 0), ...at(s, k), z, r() < .3 ? 1 : 0]); } }
   } }
   yield;
   // a bed of flowers round the trees of the avenue, and bigger things out in the wide streets
@@ -158,7 +158,10 @@ function curbOf(C, b) {
 }
 function curbAt(C, x, y) { for (const b of housesAt(C, x, y)) { const v = curbOf(C, b); if (v && inPoly(v.q, x, y)) return CURB_Z; } return 0; }
 // ----- on the walls: a step and an awning at the door, flowers under the windows, and washing over the lanes -----
-const houseTall = b => clamp(Math.sqrt(Math.abs(polyArea(b.p))) * .34, .0045, .011) * (.8 + hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * .5);
+// How high the walls of a house are. The first is the height towns were laid out with: what stands in the streets turns on it, so it stays.
+// The second is how high they are built. A room inside is .0082 high, so even the smallest house must be well over the head of somebody at its door
+const houseLow = b => clamp(Math.sqrt(Math.abs(polyArea(b.p))) * .34, .0045, .011) * (.8 + hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * .5);
+const houseTall = (b, st) => { const h = houseLow(b), k = st ? FOLK_TALL[st] : 1; return Math.max(h * k, .0073 + (h - .0036) * .62 * k); };
 const doorAt = l => { const n = Math.min(8, Math.floor(l / .0065)); return n < 1 ? null : l * (((n >> 1) + .5) / n); };
 function wallSolid(C, b, poi, theme, above) {   // above: seen on the flat map, where only the walls to the south show
   const S = solidOf(...b.m), h = houseTall(b), T = TALL, z = curbOf(C, b) ? CURB_Z : 0, dark = DARK_MOOD.test(theme), plain = !folkStyle(poi.folk); S.bits = true; let done = 0;

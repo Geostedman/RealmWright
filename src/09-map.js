@@ -110,6 +110,16 @@ function elevGridOf(T) {
     if (x > 0 && y < GH - 1 && dRiv[i + GW - 1] + 1.414 < d) { d = dRiv[i + GW - 1] + 1.414; s = rStr[i + GW - 1]; }
     dRiv[i] = d; rStr[i] = s;
   }
+  // How hilly the open country is, cell by cell: rolling downs, some plains that stay level, higher hills where the map draws hills.
+  // Nothing on shores and river banks, nor under the mountains, which have ridges of their own.
+  // This only goes into elevAt. Roads are laid out from the grid below, so it must not go in there: old worlds would get other roads
+  const roll = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (T.water[i] || T.relief[i] === 2) continue; const x = i % GW, y = (i / GW) | 0;
+    const kind = T.relief[i] === 1 ? .21 : lerp(.035, .15, smooth(-.34, .3, T.wob(x / 17 + 60.3, y / 17 - 41.7)));
+    roll[i] = kind * (T.biome[i] === B.SWAMP ? .2 : 1) * (dw[i] < 0 ? 1 : smooth(0, 5, dw[i])) * smooth(0, 4.5, dRiv[i]);
+  }
+  T.rollGrid = blur(roll, GW, GH, 1);
   // Carve smooth V-shaped valleys around rivers + subtle headwater creek depressions from T.flow
   for (let i = 0; i < N; i++) {
     if (T.water[i]) { base[i] = 0; continue; }
@@ -157,7 +167,7 @@ function riverBucketsOf(T) {
   });
   return T.rivBkt = { bw, map };
 }
-function elevAt(T, wx, wy) {
+function elevAt(T, wx, wy, bare) {
   const v0 = sampleGrid(elevGridOf(T), wx, wy);
   if (v0 <= 1e-4) return 0;
   const rel = Math.max(0, sampleGrid(T.rel, wx, wy));
@@ -182,6 +192,12 @@ function elevAt(T, wx, wy) {
     const gully = (Math.sqrt(nG * nG + .022) - .56) * .082;
     const crag = (Math.sqrt(nC * nC + .035) - .55) * .026;
     v += mtn * (rib + gully + crag) * Math.min(1, v0 * 1.4) * coastFade;
+  }
+  // Hills away from the mountains: long swells, rounded hills on them, and small folds
+  const roll = bare ? 0 : sampleGrid(T.rollGrid, wx, wy);
+  if (roll > .001) {
+    const ax = wx + 4 * T.wob(wx / 24, wy / 24), ay = wy + 4 * T.wob2(wx / 24, wy / 24), big = smooth(-.42, .5, T.detail(ax / 19 - 31.4, ay / 19 + 12.9)), hill = smooth(-.3, .55, T.wob(ax / 8.2 + 44.1, ay / 8.2 - 27.3));
+    v += roll * (.55 * big + .5 * hill * (.35 + .65 * big) + .08 * T.wob2(ax / 4.2 + 8.8, ay / 4.2 - 35.2)) * coastFade;
   }
   // Gentle broad undulation on plains/lowlands + subtle micro character
   const nF = T.wob2(wx / 3.4, wy / 3.4);
@@ -577,6 +593,7 @@ class Tilt3D {
       attribute float a_clim;
       uniform vec4 u_view;
       uniform vec2 u_tilt;
+      uniform float u_lift;
       uniform vec2 u_turn;
       uniform vec3 u_move;
       varying vec2 v_uv;
@@ -587,7 +604,7 @@ class Tilt3D {
       varying float v_clim;
       void main() {
         float F = u_view.z;
-        float z = a_pos.z * u_view.w;
+        float z = (a_pos.z + u_lift * (1.0 - exp(-a_pos.z / 0.32))) * u_view.w;
         vec2 g = a_pos.xy * u_move.z + u_move.xy;
         vec2 q = vec2(g.x * u_turn.x - g.y * u_turn.y, g.x * u_turn.y + g.y * u_turn.x);
         float depth = max(F * 0.14, F - q.y * u_tilt.x - z * u_tilt.y);
@@ -735,6 +752,7 @@ class Tilt3D {
       norm: gl.getAttribLocation(p, 'a_norm'),
       view: gl.getUniformLocation(p, 'u_view'),
       tilt: gl.getUniformLocation(p, 'u_tilt'),
+      lift: gl.getUniformLocation(p, 'u_lift'),
       tiltFrac: gl.getUniformLocation(p, 'u_tiltFrac'),
       turn: gl.getUniformLocation(p, 'u_turn'),
       season: gl.getUniformLocation(p, 'u_season'),
@@ -787,7 +805,7 @@ class Tilt3D {
       return [(sx * F * ct) / denom, (sy * F) / denom];
     };
     const tl = unproj(-40, -30), tr = unproj(v.w + 40, -30), bl = unproj(-40, v.h + 30), br = unproj(v.w + 40, v.h + 30);
-    const botPad = Math.max(110, v.elevScale() * 3.4 * st / Math.max(0.35, ct));
+    const botPad = Math.max(110, v.elevScale() * (3.4 + v.lowLift()) * st / Math.max(0.35, ct));
     // the ground in sight, turned to face the way the view does; while turning, a little extra either side
     const see = [[tl[0] - 50, tl[1] - 50], [tr[0] + 50, tr[1] - 50], [bl[0] - 50, bl[1] + botPad], [br[0] + 50, br[1] + botPad]], us = [], vs = [];
     for (const d of extra ? [-extra, 0, extra] : [0]) { const c = Math.cos(v.turn + d), s = Math.sin(v.turn + d); for (const q of see) { us.push(q[0] * c + q[1] * s); vs.push(q[1] * c - q[0] * s); } }
@@ -849,7 +867,7 @@ class Tilt3D {
     drawMist({ world: v.world, s, w: uSpan, h: vSpan, toScreen: toTex }, g);
   }
   buildMesh(v, b) {
-    const NX = this.NX, NY = this.NY, T = v.world.T, s = v.s, hScale = v.elevScale();
+    const NX = this.NX, NY = this.NY, T = v.world.T, s = v.s, hScale = v.elevScale(), low = v.lowLift() / .32;
     const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
     const du = uSpan / (NX - 1), dv = vSpan / (NY - 1);
     const E = this.elevBuf, V = this.verts, known = PLAYER && misty() ? knownLand(v.world.doc) : null;
@@ -878,7 +896,7 @@ class Tilt3D {
         const eUL = E[jm * NX + im], eUR = E[jm * NX + ip], eDL = E[jp * NX + im], eDR = E[jp * NX + ip];
         const dzdu = (eR - eL) * hScale * inv2du * (i === 0 || i === NX - 1 ? 2 : 1);
         const dzdv = (eD - eU) * hScale * inv2dv * (j === 0 || j === NY - 1 ? 2 : 1);
-        const nx = -dzdu, ny = -dzdv, nz = 1;
+        const up = 1 + low * Math.exp(-e / .32), nx = -dzdu * up, ny = -dzdv * up, nz = 1;
         const nl = Math.hypot(nx, ny, nz) || 1;
         // Max 1D directional convexity detects sharp mountain divides & radiating flank ribs
         let ridge = 0;
@@ -953,7 +971,7 @@ class Tilt3D {
       const stepSz = .18 / 2 ** oct;
       const elevFadeLo = lerp(.14, .018, clamp(uOct / 4.5, 0, 1));
       gl.uniform4f(this.loc.view, v.w, v.h, v.tiltFocal(), v.elevScale());
-      gl.uniform2f(this.loc.tilt, Math.sin(rad), Math.cos(rad));
+      gl.uniform2f(this.loc.tilt, Math.sin(rad), Math.cos(rad)); gl.uniform1f(this.loc.lift, v.lowLift());
       gl.uniform3f(this.loc.move, (m.x - v.x) * v.s, (m.y - v.y) * v.s, v.s / m.s);
       gl.uniform3f(this.loc.sun, ...sunAt(v.time).hills);
       gl.uniform2f(this.loc.season, ...SEASONS[SEASON].sky);
@@ -1020,6 +1038,9 @@ class MapView {
   home() { const [l, r] = this.inset; const w = this.w - l - r; this.s = Math.min(w / WW, (this.h - 96) / WH) * .97; this.x = WW / 2 - (l - r) / 2 / this.s; this.y = WH / 2 - 26 / this.s; this.anim = null; this.dirty = true; this.autoHome = true; this.setTurn(0, true); }
   tiltFocal() { return Math.max(this.w, this.h) * 1.15; }
   elevScale() { return clamp(26 * Math.pow(this.s, .35), 18, 96); }
+  // On the tilted map low ground rises more steeply than it should, or hills beside mountains would look level. Off before the houses of a town stand up
+  lowLift() { return .5 * (1 - smooth(14, 34, this.s)); }
+  rise(e) { return (e + this.lowLift() * (1 - Math.exp(-e / .32))) * this.elevScale(); }
   setTilt(deg, animate) {
     const t = feat('view3d') ? clamp(deg, 0, TILT_MAX) : 0;
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) { this.tiltTo = t; }
@@ -1041,7 +1062,7 @@ class MapView {
     let u = (x - this.x) * this.s, v = (y - this.y) * this.s;
     if (this.tilt <= .01) return [u + this.w / 2, v + this.h / 2]; [u, v] = this.spin(u, v);
     const e = elev !== undefined ? elev : (this.world && x >= 0 && x <= WW && y >= 0 && y <= WH ? elevAt(this.world.T, x, y) : 0);
-    const z = e * this.elevScale(), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
+    const z = this.rise(e), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
     const depth = Math.max(F * .14, F - v * st - z * ct), yc = v * ct - z * st;
     return [this.w / 2 + (u * F) / depth, this.h / 2 + (yc * F) / depth];
   }

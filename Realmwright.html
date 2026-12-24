@@ -1565,7 +1565,7 @@ function switchbacks(T, l, towns) {
   const n = l.x.length, most = CLIMB[l.k] || .1, UP = ELEV_FT / FT_PER_MI, out = { x: [], y: [], src: [] };
   const put = (x, y, s) => { out.x.push(x); out.y.push(y); out.src.push(s); };
   const pos = m => { let a = 0, b = n - 1; while (b - a > 1) { const c = (a + b) >> 1; l.d[c] <= m ? a = c : b = c; } const t = clamp((m - l.d[a]) / (l.d[b] - l.d[a] || 1), 0, 1); return [lerp(l.x[a], l.x[b], t), lerp(l.y[a], l.y[b], t), lerp(l.src[a], l.src[b], t)]; };
-  const slope = (x, y, h) => [(elevHere(T, x + h, y) - elevHere(T, x - h, y)) / (2 * h) * UP, (elevHere(T, x, y + h) - elevHere(T, x, y - h)) / (2 * h) * UP];
+  const up = (x, y) => elevHere(T, x, y, true), slope = (x, y, h) => [(up(x + h, y) - up(x - h, y)) / (2 * h) * UP, (up(x, y + h) - up(x, y - h)) / (2 * h) * UP];   // without the hills of open country, which came later: roads of old worlds stay as they were
   const clear = (x, y) => shoreAt(T, x, y, .05) > .012 && !towns.some(q => dist(x, y, q.x, q.y) < TOWN_KINDS[q.kind].r * 2 + .5);
   let k = 1, bends = 0; put(l.x[0], l.y[0], l.src[0]);
   const plainTo = m => { for (; k < n && l.d[k] <= m + 1e-9; k++) if (l.src[k] > out.src[out.src.length - 1]) put(l.x[k], l.y[k], l.src[k]); };
@@ -4726,7 +4726,7 @@ function folkRoofs(S, p, z, up, c, st, k, big) {
 }
 const FOLK_TALL = { elf: 1.4, dwarf: .92, halfling: .62, gnome: 1.05, orc: .85, goblin: .8, dragonkin: .95 };
 function folkHouse(S, b, h, size, k, roof, st) {
-  const p = wound(b.p), m = polyMid(p), up = clamp(size * .3, .004, .01), wall = FOLK_WALL[st], folkRoof = (...a) => { S.eave = S.faces.length; folkRoofs(...a); }; h *= FOLK_TALL[st];
+  const p = wound(b.p), m = polyMid(p), up = clamp(size * .3, .004, .01), wall = FOLK_WALL[st], folkRoof = (...a) => { S.eave = S.faces.length; folkRoofs(...a); };
   if (st === 'dwarf') { const t = shrink(p, .93, m); solidRise(S, p, 0, t, h, 'stone', null, true); return folkRoof(S, t, h, up, roof, st, k); }
   if (st === 'orc') { solidRise(S, p, 0, shrink(p, .92, m), h, 'wood', null, true); return folkRoof(S, shrink(p, .92, m), h, up, roof, st, k); }
   if (st === 'gnome') { const t = moved(shrink(p, 1.04, m), (k - .5) * size * .12, 0); solidRise(S, shrink(p, .9, m), 0, t, h, 'wall', null, true); return folkRoof(S, t, h, up, roof, st, k); }
@@ -4934,7 +4934,7 @@ const lampHouse = (x, y) => { const a = hash01(31, Math.round(x * 9999), Math.ro
 function lampWindow(f) { let x = 0, y = 0, z = 0; for (const p of f.p) { x += p[0]; y += p[1]; z += p[2]; } const n = f.p.length, [u, v] = f.n; return Math.floor(hash01(77, Math.round((y * u - x * v) / n * 4000), Math.round(z / n * 4000)) * 4); }
 // the houses of a town in squares, so that one finds what stands near
 function lampTown(C, poi, theme) {
-  const key = (poi.folk || '') + '|' + theme; let B = lampBook.get(C); if (B && B.key === key) return B; const Z = .03, cells = new Map(), st = folkStyle(poi.folk), l = [...C.buildings, ...C.marks.filter(k => k.p), ...C.temple ? [C.temple] : []].map(b => { const mark = b.t === undefined, x = b.p.map(p => p[0]), y = b.p.map(p => p[1]); return { b, x0: Math.min(...x), y0: Math.min(...y), x1: Math.max(...x), y1: Math.max(...y), top: mark ? MARK_H[b.kind] || (b === C.temple ? MARK_H.temple : .026) : houseTall(b) * (st ? FOLK_TALL[st] : 1) + roofUp(b) * .55, a: LAMP_HOUSE[lampHouse(b.m[0], b.m[1])], late: lateOpen(b), panes: null, seen: '' }; });
+  const key = (poi.folk || '') + '|' + theme; let B = lampBook.get(C); if (B && B.key === key) return B; const Z = .03, cells = new Map(), st = folkStyle(poi.folk), l = [...C.buildings, ...C.marks.filter(k => k.p), ...C.temple ? [C.temple] : []].map(b => { const mark = b.t === undefined, x = b.p.map(p => p[0]), y = b.p.map(p => p[1]); return { b, x0: Math.min(...x), y0: Math.min(...y), x1: Math.max(...x), y1: Math.max(...y), top: mark ? MARK_H[b.kind] || (b === C.temple ? MARK_H.temple : .026) : houseTall(b, st) + roofUp(b) * .55, a: LAMP_HOUSE[lampHouse(b.m[0], b.m[1])], late: lateOpen(b), panes: null, seen: '' }; });
   for (const o of l) for (let i = Math.floor(o.x0 / Z); i <= Math.floor(o.x1 / Z); i++) for (let j = Math.floor(o.y0 / Z); j <= Math.floor(o.y1 / Z); j++) { const k = i + ',' + j; cells.has(k) ? cells.get(k).push(o) : cells.set(k, [o]); }
   lampBook.set(C, B = { key, l, high: Math.max(.01, ...l.map(o => o.top)), near: (x, y) => cells.get(Math.floor(x / Z) + ',' + Math.floor(y / Z)) }); return B;
 }
@@ -5331,7 +5331,7 @@ function citySolids(C, poi, theme, T) {
   // two towers with a room over the way between them. u: along the wall
   const gatehouse = (x, y, u, half, r, h) => { for (const d of [-half, half]) tower([x + u[0] * d, y + u[1] * d], r, h, true); if (!ruined) solidBlock(add(x, y, .05), slab(x, y, half * 2, r * 1.3, Math.atan2(u[1], u[0])), h * .55, h * .82, 'stone'); };
   for (const b of C.buildings) {
-    if (ruined && b.t < .4) continue; const S = add(b.m[0], b.m[1], .04), k = hue(b.m), size = Math.sqrt(Math.abs(polyArea(b.p))), h = clamp(size * .34, .0045, .011) * (.8 + k * .5), roof = b.shop ? 'shop' : 'R' + Math.floor(k * 64);
+    if (ruined && b.t < .4) continue; const S = add(b.m[0], b.m[1], .04), k = hue(b.m), size = Math.sqrt(Math.abs(polyArea(b.p))), h = houseTall(b, st), roof = b.shop ? 'shop' : 'R' + Math.floor(k * 64);
     if (!st) solidBlock(S, b.p, 0, ruined ? h * .7 : h, 'wall', ruined ? 'gone' : null, !ruined); if (ruined) continue; S.house = b; S.eave = S.faces.length;
     if (st) folkHouse(S, b, h, size, k, roof, st); else solidRoof(S, b.p, h, h + clamp(size * .3, .004, .01), roof, 'wall', b.t > .5 ? .22 : 0);
     if (b.deco && theme === 'steam') { const x = b.m[0] + size * .15, y = b.m[1]; solidBlock(S, slab(x, y, .004, .004), h, h + .022, 'stone', 'dark'); }
@@ -5717,7 +5717,7 @@ function* thingsWork(C, poi) {
       if (talk) { const z = at(s + W, D + .0012), g = .42 * T; out.talk.push([z[0] - u[0] * g, z[1] - u[1] * g, Atan2(u[1], u[0])], [z[0] + u[0] * g, z[1] + u[1] * g, Atan2(-u[1], -u[0])]); const o = [c[0], c[1], 0, W, D, '']; all.push(o); spot(o); } else { const o = [c[0], c[1], Atan2(n[1], n[0]) - 1.5708, W, D, kind]; keep(o); spot(o); } s = next;
     }
     // washing or little flags to the house across
-    if (!poi.ruined && room < .021 && r() < .16) { const s = l * r.range(.2, .8); let k = room - .001; while (k < room + .004 && !builtAt(C, ...at(s, k))) k += .0003; const e = at(s, k + .0004), b2 = C.buildings.find(q => dist(q.m[0], q.m[1], ...e) < .04 && inPoly(q.p, ...e)); if (b2 && b2 !== b) { const z = Math.min(houseTall(b), houseTall(b2), .0095) - .0004; if (z > TALL * 1.5) out.lines.push([...at(s, 0), ...at(s, k), z, r() < .3 ? 1 : 0]); } }
+    if (!poi.ruined && room < .021 && r() < .16) { const s = l * r.range(.2, .8); let k = room - .001; while (k < room + .004 && !builtAt(C, ...at(s, k))) k += .0003; const e = at(s, k + .0004), b2 = C.buildings.find(q => dist(q.m[0], q.m[1], ...e) < .04 && inPoly(q.p, ...e)); if (b2 && b2 !== b) { const z = Math.min(houseLow(b), houseLow(b2), .0095) - .0004; if (z > TALL * 1.5) out.lines.push([...at(s, 0), ...at(s, k), z, r() < .3 ? 1 : 0]); } }
   } }
   yield;
   // a bed of flowers round the trees of the avenue, and bigger things out in the wide streets
@@ -5785,7 +5785,10 @@ function curbOf(C, b) {
 }
 function curbAt(C, x, y) { for (const b of housesAt(C, x, y)) { const v = curbOf(C, b); if (v && inPoly(v.q, x, y)) return CURB_Z; } return 0; }
 // ----- on the walls: a step and an awning at the door, flowers under the windows, and washing over the lanes -----
-const houseTall = b => clamp(Math.sqrt(Math.abs(polyArea(b.p))) * .34, .0045, .011) * (.8 + hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * .5);
+// How high the walls of a house are. The first is the height towns were laid out with: what stands in the streets turns on it, so it stays.
+// The second is how high they are built. A room inside is .0082 high, so even the smallest house must be well over the head of somebody at its door
+const houseLow = b => clamp(Math.sqrt(Math.abs(polyArea(b.p))) * .34, .0045, .011) * (.8 + hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * .5);
+const houseTall = (b, st) => { const h = houseLow(b), k = st ? FOLK_TALL[st] : 1; return Math.max(h * k, .0073 + (h - .0036) * .62 * k); };
 const doorAt = l => { const n = Math.min(8, Math.floor(l / .0065)); return n < 1 ? null : l * (((n >> 1) + .5) / n); };
 function wallSolid(C, b, poi, theme, above) {   // above: seen on the flat map, where only the walls to the south show
   const S = solidOf(...b.m), h = houseTall(b), T = TALL, z = curbOf(C, b) ? CURB_Z : 0, dark = DARK_MOOD.test(theme), plain = !folkStyle(poi.folk); S.bits = true; let done = 0;
@@ -5903,7 +5906,7 @@ function trimWalls(C, b, st, h) {
 const roofUp = b => clamp(Math.sqrt(Math.abs(polyArea(b.p))) * .3, .004, .01);
 function trimSolid(C, b, poi, theme, much = 0, south) {
   const st = folkStyle(poi.folk), mark = b.t === undefined; if (poi.ruined) return null; const S = Object.assign(solidOf(...b.m), { late: lateOpen(b) }), H = q => hash01(q, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)), O = TRIM_FOLK[st], M = O ? [O[0], O[1], O[5]] : TRIM_MOOD[theme] || TRIM_MOOD.high, stony = /^(barracks|prison|arena)$/.test(b.kind || ''), cute = st === 'halfling' && !mark, rough = st === 'goblin' && !mark;
-  const h = mark ? MARK_H[b.kind] || (b === C.temple ? MARK_H.temple : .026) : houseTall(b) * (st ? FOLK_TALL[st] : 1), top = st === 'orc' && !mark ? h * .8 : h, timber = !mark && (!st || O) && H(61) < M[0], cols = L(M[2]), shut = !stony && !mark && H(62) < M[1] ? cols[Math.floor(H(63) * cols.length)] : '', wood = O ? O[4] : theme === 'norse' || H(64) < .6 ? 'beam' : 'pdark', frame = mark ? 'quoin' : O ? O[3] : timber ? wood : H(65) < .55 ? 'ppale' : 'beam', dc = shut || (H(66) < .5 && st !== 'orc' ? 'plank' : cols[Math.floor(H(67) * cols.length)]), z = curbOf(C, b) ? CURB_Z : 0, stones = !timber && (mark || O && O[2] || H(68) < .55) && !cute && !rough; S.bits = true;
+  const h = mark ? MARK_H[b.kind] || (b === C.temple ? MARK_H.temple : .026) : houseTall(b, st), top = st === 'orc' && !mark ? h * .8 : h, timber = !mark && (!st || O) && H(61) < M[0], cols = L(M[2]), shut = !stony && !mark && H(62) < M[1] ? cols[Math.floor(H(63) * cols.length)] : '', wood = O ? O[4] : theme === 'norse' || H(64) < .6 ? 'beam' : 'pdark', frame = mark ? 'quoin' : O ? O[3] : timber ? wood : H(65) < .55 ? 'ppale' : 'beam', dc = shut || (H(66) < .5 && st !== 'orc' ? 'plank' : cols[Math.floor(H(67) * cols.length)]), z = curbOf(C, b) ? CURB_Z : 0, stones = !timber && (mark || O && O[2] || H(68) < .55) && !cute && !rough; S.bits = true;
   const Q = trimWalls(C, b, st, h), best = b.shop && Q.reduce((m, f) => f.room > m.room ? f : m, Q[0]);
   Q.forEach((f, i) => {
     const { a, u, n: N, l, room } = f; if (room < .0026 || l < .003 || south && N[1] < .2) return; const W = trimWall(S, f, much), n = Math.min(8, Math.floor(l / .0065)), dk = n >> 1, d = cute ? l / 2 : n ? l * (dk + .5) / n : -1, awning = f === best && h >= .0064 && !st, seed = k => hash01(5, Math.round(a[0] * 9999) + k, Math.round(a[1] * 9999));
@@ -7272,6 +7275,16 @@ function elevGridOf(T) {
     if (x > 0 && y < GH - 1 && dRiv[i + GW - 1] + 1.414 < d) { d = dRiv[i + GW - 1] + 1.414; s = rStr[i + GW - 1]; }
     dRiv[i] = d; rStr[i] = s;
   }
+  // How hilly the open country is, cell by cell: rolling downs, some plains that stay level, higher hills where the map draws hills.
+  // Nothing on shores and river banks, nor under the mountains, which have ridges of their own.
+  // This only goes into elevAt. Roads are laid out from the grid below, so it must not go in there: old worlds would get other roads
+  const roll = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (T.water[i] || T.relief[i] === 2) continue; const x = i % GW, y = (i / GW) | 0;
+    const kind = T.relief[i] === 1 ? .21 : lerp(.035, .15, smooth(-.34, .3, T.wob(x / 17 + 60.3, y / 17 - 41.7)));
+    roll[i] = kind * (T.biome[i] === B.SWAMP ? .2 : 1) * (dw[i] < 0 ? 1 : smooth(0, 5, dw[i])) * smooth(0, 4.5, dRiv[i]);
+  }
+  T.rollGrid = blur(roll, GW, GH, 1);
   // Carve smooth V-shaped valleys around rivers + subtle headwater creek depressions from T.flow
   for (let i = 0; i < N; i++) {
     if (T.water[i]) { base[i] = 0; continue; }
@@ -7319,7 +7332,7 @@ function riverBucketsOf(T) {
   });
   return T.rivBkt = { bw, map };
 }
-function elevAt(T, wx, wy) {
+function elevAt(T, wx, wy, bare) {
   const v0 = sampleGrid(elevGridOf(T), wx, wy);
   if (v0 <= 1e-4) return 0;
   const rel = Math.max(0, sampleGrid(T.rel, wx, wy));
@@ -7344,6 +7357,12 @@ function elevAt(T, wx, wy) {
     const gully = (Math.sqrt(nG * nG + .022) - .56) * .082;
     const crag = (Math.sqrt(nC * nC + .035) - .55) * .026;
     v += mtn * (rib + gully + crag) * Math.min(1, v0 * 1.4) * coastFade;
+  }
+  // Hills away from the mountains: long swells, rounded hills on them, and small folds
+  const roll = bare ? 0 : sampleGrid(T.rollGrid, wx, wy);
+  if (roll > .001) {
+    const ax = wx + 4 * T.wob(wx / 24, wy / 24), ay = wy + 4 * T.wob2(wx / 24, wy / 24), big = smooth(-.42, .5, T.detail(ax / 19 - 31.4, ay / 19 + 12.9)), hill = smooth(-.3, .55, T.wob(ax / 8.2 + 44.1, ay / 8.2 - 27.3));
+    v += roll * (.55 * big + .5 * hill * (.35 + .65 * big) + .08 * T.wob2(ax / 4.2 + 8.8, ay / 4.2 - 35.2)) * coastFade;
   }
   // Gentle broad undulation on plains/lowlands + subtle micro character
   const nF = T.wob2(wx / 3.4, wy / 3.4);
@@ -7739,6 +7758,7 @@ class Tilt3D {
       attribute float a_clim;
       uniform vec4 u_view;
       uniform vec2 u_tilt;
+      uniform float u_lift;
       uniform vec2 u_turn;
       uniform vec3 u_move;
       varying vec2 v_uv;
@@ -7749,7 +7769,7 @@ class Tilt3D {
       varying float v_clim;
       void main() {
         float F = u_view.z;
-        float z = a_pos.z * u_view.w;
+        float z = (a_pos.z + u_lift * (1.0 - exp(-a_pos.z / 0.32))) * u_view.w;
         vec2 g = a_pos.xy * u_move.z + u_move.xy;
         vec2 q = vec2(g.x * u_turn.x - g.y * u_turn.y, g.x * u_turn.y + g.y * u_turn.x);
         float depth = max(F * 0.14, F - q.y * u_tilt.x - z * u_tilt.y);
@@ -7897,6 +7917,7 @@ class Tilt3D {
       norm: gl.getAttribLocation(p, 'a_norm'),
       view: gl.getUniformLocation(p, 'u_view'),
       tilt: gl.getUniformLocation(p, 'u_tilt'),
+      lift: gl.getUniformLocation(p, 'u_lift'),
       tiltFrac: gl.getUniformLocation(p, 'u_tiltFrac'),
       turn: gl.getUniformLocation(p, 'u_turn'),
       season: gl.getUniformLocation(p, 'u_season'),
@@ -7949,7 +7970,7 @@ class Tilt3D {
       return [(sx * F * ct) / denom, (sy * F) / denom];
     };
     const tl = unproj(-40, -30), tr = unproj(v.w + 40, -30), bl = unproj(-40, v.h + 30), br = unproj(v.w + 40, v.h + 30);
-    const botPad = Math.max(110, v.elevScale() * 3.4 * st / Math.max(0.35, ct));
+    const botPad = Math.max(110, v.elevScale() * (3.4 + v.lowLift()) * st / Math.max(0.35, ct));
     // the ground in sight, turned to face the way the view does; while turning, a little extra either side
     const see = [[tl[0] - 50, tl[1] - 50], [tr[0] + 50, tr[1] - 50], [bl[0] - 50, bl[1] + botPad], [br[0] + 50, br[1] + botPad]], us = [], vs = [];
     for (const d of extra ? [-extra, 0, extra] : [0]) { const c = Math.cos(v.turn + d), s = Math.sin(v.turn + d); for (const q of see) { us.push(q[0] * c + q[1] * s); vs.push(q[1] * c - q[0] * s); } }
@@ -8011,7 +8032,7 @@ class Tilt3D {
     drawMist({ world: v.world, s, w: uSpan, h: vSpan, toScreen: toTex }, g);
   }
   buildMesh(v, b) {
-    const NX = this.NX, NY = this.NY, T = v.world.T, s = v.s, hScale = v.elevScale();
+    const NX = this.NX, NY = this.NY, T = v.world.T, s = v.s, hScale = v.elevScale(), low = v.lowLift() / .32;
     const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
     const du = uSpan / (NX - 1), dv = vSpan / (NY - 1);
     const E = this.elevBuf, V = this.verts, known = PLAYER && misty() ? knownLand(v.world.doc) : null;
@@ -8040,7 +8061,7 @@ class Tilt3D {
         const eUL = E[jm * NX + im], eUR = E[jm * NX + ip], eDL = E[jp * NX + im], eDR = E[jp * NX + ip];
         const dzdu = (eR - eL) * hScale * inv2du * (i === 0 || i === NX - 1 ? 2 : 1);
         const dzdv = (eD - eU) * hScale * inv2dv * (j === 0 || j === NY - 1 ? 2 : 1);
-        const nx = -dzdu, ny = -dzdv, nz = 1;
+        const up = 1 + low * Math.exp(-e / .32), nx = -dzdu * up, ny = -dzdv * up, nz = 1;
         const nl = Math.hypot(nx, ny, nz) || 1;
         // Max 1D directional convexity detects sharp mountain divides & radiating flank ribs
         let ridge = 0;
@@ -8115,7 +8136,7 @@ class Tilt3D {
       const stepSz = .18 / 2 ** oct;
       const elevFadeLo = lerp(.14, .018, clamp(uOct / 4.5, 0, 1));
       gl.uniform4f(this.loc.view, v.w, v.h, v.tiltFocal(), v.elevScale());
-      gl.uniform2f(this.loc.tilt, Math.sin(rad), Math.cos(rad));
+      gl.uniform2f(this.loc.tilt, Math.sin(rad), Math.cos(rad)); gl.uniform1f(this.loc.lift, v.lowLift());
       gl.uniform3f(this.loc.move, (m.x - v.x) * v.s, (m.y - v.y) * v.s, v.s / m.s);
       gl.uniform3f(this.loc.sun, ...sunAt(v.time).hills);
       gl.uniform2f(this.loc.season, ...SEASONS[SEASON].sky);
@@ -8182,6 +8203,9 @@ class MapView {
   home() { const [l, r] = this.inset; const w = this.w - l - r; this.s = Math.min(w / WW, (this.h - 96) / WH) * .97; this.x = WW / 2 - (l - r) / 2 / this.s; this.y = WH / 2 - 26 / this.s; this.anim = null; this.dirty = true; this.autoHome = true; this.setTurn(0, true); }
   tiltFocal() { return Math.max(this.w, this.h) * 1.15; }
   elevScale() { return clamp(26 * Math.pow(this.s, .35), 18, 96); }
+  // On the tilted map low ground rises more steeply than it should, or hills beside mountains would look level. Off before the houses of a town stand up
+  lowLift() { return .5 * (1 - smooth(14, 34, this.s)); }
+  rise(e) { return (e + this.lowLift() * (1 - Math.exp(-e / .32))) * this.elevScale(); }
   setTilt(deg, animate) {
     const t = feat('view3d') ? clamp(deg, 0, TILT_MAX) : 0;
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) { this.tiltTo = t; }
@@ -8203,7 +8227,7 @@ class MapView {
     let u = (x - this.x) * this.s, v = (y - this.y) * this.s;
     if (this.tilt <= .01) return [u + this.w / 2, v + this.h / 2]; [u, v] = this.spin(u, v);
     const e = elev !== undefined ? elev : (this.world && x >= 0 && x <= WW && y >= 0 && y <= WH ? elevAt(this.world.T, x, y) : 0);
-    const z = e * this.elevScale(), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
+    const z = this.rise(e), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
     const depth = Math.max(F * .14, F - v * st - z * ct), yc = v * ct - z * st;
     return [this.w / 2 + (u * F) / depth, this.h / 2 + (yc * F) / depth];
   }
@@ -9427,7 +9451,7 @@ const PACE = { road: 24, wild: 16, sea: 48 };
 // Elevation in feet, from the same whole-map field the contour lines are drawn from. One elevation unit is 5,000 ft.
 // Sea and lakes are 0 ft.
 const ELEV_FT = 5000, FT_PER_MI = 5280;
-const elevHere = (T, x, y) => sampleGrid(T.shore, x, y) < .002 ? 0 : elevAt(T, x, y);
+const elevHere = (T, x, y, bare) => sampleGrid(T.shore, x, y) < .002 ? 0 : elevAt(T, x, y, bare);   // bare: without the hills of open country
 const feetText = f => `${(Math.round(f / 10) * 10).toLocaleString('en-US')} ft`;
 
 // Slope-aware travel-time multiplier (relative to flat = 1.0).

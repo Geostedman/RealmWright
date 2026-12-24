@@ -6,7 +6,7 @@ const PACE = { road: 24, wild: 16, sea: 48 };
 // Elevation in feet, from the same whole-map field the contour lines are drawn from. One elevation unit is 5,000 ft.
 // Sea and lakes are 0 ft.
 const ELEV_FT = 5000, FT_PER_MI = 5280;
-const elevHere = (T, x, y) => sampleGrid(T.shore, x, y) < .002 ? 0 : elevAt(T, x, y);
+const elevHere = (T, x, y, bare) => sampleGrid(T.shore, x, y) < .002 ? 0 : elevAt(T, x, y, bare);   // bare: without the hills of open country
 const feetText = f => `${(Math.round(f / 10) * 10).toLocaleString('en-US')} ft`;
 
 // Slope-aware travel-time multiplier (relative to flat = 1.0).

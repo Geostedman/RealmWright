@@ -163,7 +163,7 @@ function switchbacks(T, l, towns) {
   const n = l.x.length, most = CLIMB[l.k] || .1, UP = ELEV_FT / FT_PER_MI, out = { x: [], y: [], src: [] };
   const put = (x, y, s) => { out.x.push(x); out.y.push(y); out.src.push(s); };
   const pos = m => { let a = 0, b = n - 1; while (b - a > 1) { const c = (a + b) >> 1; l.d[c] <= m ? a = c : b = c; } const t = clamp((m - l.d[a]) / (l.d[b] - l.d[a] || 1), 0, 1); return [lerp(l.x[a], l.x[b], t), lerp(l.y[a], l.y[b], t), lerp(l.src[a], l.src[b], t)]; };
-  const slope = (x, y, h) => [(elevHere(T, x + h, y) - elevHere(T, x - h, y)) / (2 * h) * UP, (elevHere(T, x, y + h) - elevHere(T, x, y - h)) / (2 * h) * UP];
+  const up = (x, y) => elevHere(T, x, y, true), slope = (x, y, h) => [(up(x + h, y) - up(x - h, y)) / (2 * h) * UP, (up(x, y + h) - up(x, y - h)) / (2 * h) * UP];   // without the hills of open country, which came later: roads of old worlds stay as they were
   const clear = (x, y) => shoreAt(T, x, y, .05) > .012 && !towns.some(q => dist(x, y, q.x, q.y) < TOWN_KINDS[q.kind].r * 2 + .5);
   let k = 1, bends = 0; put(l.x[0], l.y[0], l.src[0]);
   const plainTo = m => { for (; k < n && l.d[k] <= m + 1e-9; k++) if (l.src[k] > out.src[out.src.length - 1]) put(l.x[k], l.y[k], l.src[k]); };

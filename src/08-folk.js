@@ -48,7 +48,7 @@ function folkRoofs(S, p, z, up, c, st, k, big) {
 }
 const FOLK_TALL = { elf: 1.4, dwarf: .92, halfling: .62, gnome: 1.05, orc: .85, goblin: .8, dragonkin: .95 };
 function folkHouse(S, b, h, size, k, roof, st) {
-  const p = wound(b.p), m = polyMid(p), up = clamp(size * .3, .004, .01), wall = FOLK_WALL[st], folkRoof = (...a) => { S.eave = S.faces.length; folkRoofs(...a); }; h *= FOLK_TALL[st];
+  const p = wound(b.p), m = polyMid(p), up = clamp(size * .3, .004, .01), wall = FOLK_WALL[st], folkRoof = (...a) => { S.eave = S.faces.length; folkRoofs(...a); };
   if (st === 'dwarf') { const t = shrink(p, .93, m); solidRise(S, p, 0, t, h, 'stone', null, true); return folkRoof(S, t, h, up, roof, st, k); }
   if (st === 'orc') { solidRise(S, p, 0, shrink(p, .92, m), h, 'wood', null, true); return folkRoof(S, shrink(p, .92, m), h, up, roof, st, k); }
   if (st === 'gnome') { const t = moved(shrink(p, 1.04, m), (k - .5) * size * .12, 0); solidRise(S, shrink(p, .9, m), 0, t, h, 'wall', null, true); return folkRoof(S, t, h, up, roof, st, k); }
