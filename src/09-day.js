@@ -25,7 +25,7 @@ function drawDaylight(v, g) {
       if (t.ruined || gone(t) || t.secret && v.viewer || veiled(t)) continue; const T = TOWN_KINDS[t.kind];
       if (T) {
         const R = T.r * s; lamp(t.x, t.y, Math.max([26, 20, 14, 9][T.rank], R * 1.5), '255,190,104', R > 120 ? .5 : .8);
-        if (s > 300 && dist(t.x, t.y, v.x, v.y) * s < Math.max(v.w, v.h) + R * 1.5) { const C = getCity(v.world, t); for (const k of C.shops) lamp(t.x + k.at[0], t.y + k.at[1], .055 * s, '255,196,110', .75); for (const k of C.marks) lamp(t.x + k.m[0], t.y + k.m[1], .1 * s, '255,196,110', .6); }
+        if (s > 300 && dist(t.x, t.y, v.x, v.y) * s < Math.max(v.w, v.h) + R * 1.5) { const C = cityIf(v, v.world, t) || NO_CITY; for (const k of C.shops) lamp(t.x + k.at[0], t.y + k.at[1], .055 * s, '255,196,110', .75); for (const k of C.marks) lamp(t.x + k.m[0], t.y + k.m[1], .1 * s, '255,196,110', .6); }
       } else if (LAMPS[t.kind] && s > .9) {
         const big = t.kind === 'lighthouse'; lamp(t.x, t.y, Math.max(big ? 16 : 9, (big ? .3 : .17) * s), LAMPS[t.kind], .95);
         if (big) { const up = s * (v.tilt > .01 ? Math.sin(v.tilt * Math.PI / 180) : SOLID_LEAN) * .14, p = v.toScreen(t.x, t.y), L = Math.max(46, Math.min(1.1 * s, 900)); if (p[0] > -L && p[1] > -L && p[0] < v.w + L && p[1] < v.h + L) beams.push([p[0], p[1] - (s > SOLID_SITE ? up : 0), L, h * 1.7 + t.seed % 63 / 10]); }

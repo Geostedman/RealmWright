@@ -44,6 +44,13 @@ function* growCity(world, poi) {
     const r = cityWork(world, poi, stamp).it.next(); if (r.done) { r.value.stamp = stamp; world.cities.set(poi.id, r.value); world.cities.delete('part ' + poi.id); } yield;
   }
 }
+// a town if it is laid out already. If not, a few milliseconds of work on it, and the view asks again next frame
+function cityIf(v, world, poi) {
+  const c = world.cities.get(poi.id), stamp = cityStamp(poi) + harborStamp(world, poi) + (wantsAdv(world, poi) ? 'adv' : ''); if (c && c.stamp === stamp) return c;
+  const now = performance.now(); if (now - (cityIf.t || -99) > 14) cityIf.t = now; v.dirty = true; if (now - cityIf.t > 6) return null;
+  const it = growCity(world, poi); let r; do r = it.next(); while (!r.done && performance.now() - cityIf.t < 6); return r.done ? r.value : null;
+}
+const NO_CITY = { marks: [], homes: [], shops: [] };
 const cityStamp = p => [p.x, p.y, p.kind, p.seed, p.ruined ? 1 : 0, (p.extraShops || []).length, (p.extraShops || []).filter(s => s.guild).map(s => s.id + s.name + s.type), p.guildMark, p.shopCount, JSON.stringify(p.shopEdits || 0), p.streets, JSON.stringify(p.markNames || 0), JSON.stringify(p.homes || 0), p.folk].join();
 
 function* genCity(world, poi) {

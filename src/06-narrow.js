@@ -1,17 +1,20 @@
 // ---------- how wide the streets are ----------
 // Houses are never moved, because what is inside them is kept by where they stand. They grow a little toward the street instead
 const WALL_Z = .06;
-// every wall of a town, sorted into squares: houses, big buildings, town walls, and bridges and docks, which must stay open
+// every wall of a town, sorted into squares, four numbers each (where it starts, and how far it goes): houses, big buildings, town walls, and bridges and docks, which must stay open
 function wallGrid(C) {
-  const G = new Map(), put = (a, b) => { const s = [a[0], a[1], b[0] - a[0], b[1] - a[1]]; for (let i = Math.floor(Math.min(a[0], b[0]) / WALL_Z); i <= Math.floor(Math.max(a[0], b[0]) / WALL_Z); i++) for (let j = Math.floor(Math.min(a[1], b[1]) / WALL_Z); j <= Math.floor(Math.max(a[1], b[1]) / WALL_Z); j++) { const k = i * 4096 + j, l = G.get(k); l ? l.push(s) : G.set(k, [s]); } }, poly = p => { if (p) p.forEach((v, i) => put(v, p[(i + 1) % p.length])); };
+  const G = new Map(), put = (a, b) => { const u = b[0] - a[0], v = b[1] - a[1]; for (let i = Math.floor(Math.min(a[0], b[0]) / WALL_Z); i <= Math.floor(Math.max(a[0], b[0]) / WALL_Z); i++) for (let j = Math.floor(Math.min(a[1], b[1]) / WALL_Z); j <= Math.floor(Math.max(a[1], b[1]) / WALL_Z); j++) { const k = i * 4096 + j, l = G.get(k); l ? l.push(a[0], a[1], u, v) : G.set(k, [a[0], a[1], u, v]); } }, poly = p => { if (p) p.forEach((v, i) => put(v, p[(i + 1) % p.length])); };
   for (const b of C.buildings) poly(b.p); for (const k of C.marks) poly(k.p); if (C.temple) poly(C.temple.p); if (C.castle) poly(C.castle.wall); for (const w of C.wall) put([w[0], w[1]], [w[2], w[3]]);
   for (const [a, b, c, d, w = .027] of C.bridges.concat(C.piers.map(p => [p.x, p.y, p.x2, p.y2, .014]))) { const l = dist(a, b, c, d) || 1, x = -(d - b) / l * w / 2, y = (c - a) / l * w / 2; poly([[a + x, b + y], [c + x, d + y], [c - x, d - y], [a - x, b - y]]); }
   return G;
 }
 // how far it is from here to the next wall, looking along n
 function roomAhead(G, x, y, n, most) {
-  let far = most; const X = x + n[0] * most, Y = y + n[1] * most; for (let i = Math.floor(Math.min(x, X) / WALL_Z); i <= Math.floor(Math.max(x, X) / WALL_Z); i++) for (let j = Math.floor(Math.min(y, Y) / WALL_Z); j <= Math.floor(Math.max(y, Y) / WALL_Z); j++) for (const [a, b, u, v] of G.get(i * 4096 + j) || []) {
-    const c = n[0] * v - n[1] * u; if (c < 1e-12 && c > -1e-12) continue; const p = a - x, q = b - y, t = (p * v - q * u) / c, s = (p * n[1] - q * n[0]) / c; if (t >= 0 && t < far && s >= 0 && s <= 1) far = t;
+  let far = most; const N = n[0], M = n[1], X = x + N * most, Y = y + M * most, i1 = Math.floor(Math.max(x, X) / WALL_Z), j0 = Math.floor(Math.min(y, Y) / WALL_Z), j1 = Math.floor(Math.max(y, Y) / WALL_Z);
+  for (let i = Math.floor(Math.min(x, X) / WALL_Z); i <= i1; i++) for (let j = j0; j <= j1; j++) {
+    const l = G.get(i * 4096 + j); if (!l) continue; for (let k = 0; k < l.length; k += 4) {
+      const u = l[k + 2], v = l[k + 3], c = N * v - M * u; if (c < 1e-12 && c > -1e-12) continue; const p = l[k] - x, q = l[k + 1] - y, t = (p * v - q * u) / c; if (!(t >= 0 && t < far)) continue; const s = (p * M - q * N) / c; if (s >= 0 && s <= 1) far = t;
+    }
   } return far;
 }
 // the sides of a house, all pushed out by their own distance

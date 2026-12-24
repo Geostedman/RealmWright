@@ -90,16 +90,17 @@ function* solidSteps(g, list, at, eye, s, poi, flat) {
   if (!list.length) return; const FX = flat ? flat[0] : 0, FY = flat ? flat[1] : 0; let nth = 0; list.sort((a, b) => (a.x - b.x) * eye[0] + (a.y - b.y) * eye[1]);
   g.save(); g.lineJoin = g.lineCap = 'round'; g.setLineDash([]);
   const path = (p, S) => { g.beginPath(); if (flat) { for (let i = 0; i < p.length; i++) { const v = p[i], x = FX + v[0] * s, y = FY + (v[1] - (v[2] || 0) * SOLID_LEAN) * s; i ? g.lineTo(x, y) : g.moveTo(x, y); } return g.closePath(); } for (let i = 0; i < p.length; i++) { const q = at(p[i][0], p[i][1], p[i][2] || 0, S); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } g.closePath(); };
-  // shadows: every face the sun can see, pressed flat on the ground away from it. All in one path, so none is darker where two meet
+  // shadows: every face the sun can see, pressed flat on the ground away from it. All in one path, so none is darker where two meet.
+  // Left open: filling closes them, and closePath looks through the whole path every time
   const L = SUN.light, fine = s > 600; g.beginPath();
   if (SUN.dark > .02) for (const S of list) { if (++nth % 60 === 0) yield; for (const f of S.faces) {
     if (f.tiny && !fine || f.n[0] * L[0] + f.n[1] * L[1] + f.n[2] * L[2] <= .001) continue;
     if (flat) {
       const p = f.p, n = p.length, dx = SUN.dx, dy = SUN.dy; let a = 0, u = p[n - 1], ux = u[0] + u[2] * dx, uy = u[1] + u[2] * dy; for (let i = 0; i < n; i++) { const v = p[i], vx = v[0] + v[2] * dx, vy = v[1] + v[2] * dy; a += ux * vy - vx * uy; ux = vx; uy = vy; }
-      for (let i = 0; i < n; i++) { const v = p[a < 0 ? n - 1 - i : i], x = FX + (v[0] + v[2] * dx) * s, y = FY + (v[1] + v[2] * dy) * s; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.closePath(); continue;
+      for (let i = 0; i < n; i++) { const v = p[a < 0 ? n - 1 - i : i], x = FX + (v[0] + v[2] * dx) * s, y = FY + (v[1] + v[2] * dy) * s; i ? g.lineTo(x, y) : g.moveTo(x, y); } continue;
     }
     const p = f.p.map(q => at(q[0] + q[2] * SUN.dx, q[1] + q[2] * SUN.dy, 0, S)); let a = 0; for (let i = 0; i < p.length; i++) { const q = p[i], r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; }
-    if (a < 0) p.reverse(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath();
+    if (a < 0) p.reverse(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]));
   } }
   g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = shadowInk() * SUN.dark; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
   for (const S of list) { if (++nth % 25 === 0) yield; let round = false; for (const f of S.faces) {
@@ -286,7 +287,7 @@ const tiltedAt = v => { const s = v.s, rad = v.tilt * Math.PI / 180, st = Math.s
 function tiltedPlaces(v, page) {
   const s = v.s, ts = S0 * 2 ** clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), W = v.world, T = W.T, es = v.elevScale(), theme = W.doc.params.theme, put = tiltedAt(v), all = []; if (ts <= SOLID_SITE) return all;
   const seen = (q, m) => { if (q.secret && v.viewer || veiled(q) || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
-  if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2)) {
+  if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2) && (page || cityIf(v, W, q))) {
     const kept = v.t3d && v.t3d.sol && v.t3d.sol.kept, houses = () => citySolids(getCity(W, q), q, theme, T); let out = [];
     // carts and the rest join in once the houses stand
     if (s > OUT_FROM && (page || kept)) { if (page || kept.has(q.id)) { out = townOut(v, getCity(W, q), q).filter(c => s > c.from && seen({ x: q.x + c.m[0], y: q.y + c.m[1] }, c.r * s)); } else v.dirty = true; }
@@ -343,10 +344,10 @@ class Corners {
 }
 function solidBuffers(t3, list, q, T) {
   const gl = t3.gl, P = t3.sol, key = q.id; let B = P.kept.get(key);
-  if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); return B; }
+  if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); B.at = P.frame; return B; }
   if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
-  // let go of what was seen longest ago, by number and by how much room it takes
-  while (P.kept.size > 600 || P.kept.size > 1 && [...P.kept.values()].reduce((n, b) => n + b.corners, 0) > 4e6) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
+  // let go of what was seen longest ago, by number and by how much room it takes, but never of what is on screen now
+  for (let all = P.kept.size > 1 ? [...P.kept.values()].reduce((n, b) => n + b.corners, 0) : 0; P.kept.size > 600 || all > 4e6;) { const [k, old] = P.kept.entries().next().value; if (old.at === P.frame) break; all -= old.corners; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
   const face = new Corners(), line = new Corners(), win = new Corners(), rim = new Corners(), none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
   for (const S of q.make ? q.make() : list) {    // a grove is modelled only for this, and not kept
     const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), put = (A, p, c, n) => A.add(p, e, c, n);
@@ -358,7 +359,7 @@ function solidBuffers(t3, list, q, T) {
         for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
     }
   }
-  B = { list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, corners: face.n + line.n + win.n + rim.n, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, A.data, gl.STATIC_DRAW); return { b, n: A.n }; }) };
+  B = { at: P.frame, list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, corners: face.n + line.n + win.n + rim.n, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, A.data, gl.STATIC_DRAW); return { b, n: A.n }; }) };
   P.kept.set(key, B); return B;
 }
 function drawSolidsGL(t3, v) {
@@ -368,7 +369,7 @@ function drawSolidsGL(t3, v) {
   gl.uniform3f(P.sun, ...sun.light); gl.uniform2f(P.much, ...much);
   for (const a of [P.pos, P.col, P.nrm]) gl.enableVertexAttribArray(a);
   // new models are made a few at a time, nearest first, and the rest join in over the next frames
-  const t0 = performance.now(), sets = []; for (let i = show.length - 1; i >= 0; i--) { const [q, f] = show[i]; if (!P.kept.has(q.id) && performance.now() - t0 > 8) { v.dirty = true; continue; } sets.push([q, solidBuffers(t3, f(), q, v.world.T)]); } sets.reverse();
+  P.frame = (P.frame || 0) + 1; const t0 = performance.now(), sets = []; for (let i = show.length - 1; i >= 0; i--) { const [q, f] = show[i]; if (!P.kept.has(q.id) && performance.now() - t0 > 8) { v.dirty = true; continue; } sets.push([q, solidBuffers(t3, f(), q, v.world.T)]); } sets.reverse();
   // each layer sits a hair nearer than the last: ground, shadows, faces, then the ink on their edges
   const pass = (i, lift) => {
     gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0);

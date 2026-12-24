@@ -398,9 +398,12 @@ function traceRivers(T, order, thr, amount, drawn, rflow) {
     c.w = R.w[Math.min(n, k - k % 4 + 2)] / 2; c.r = Math.max(dist(ax, ay, R.x[k], R.y[k]), dist(ex, ey, R.x[k], R.y[k])); c.x = R.x[k]; c.y = R.y[k]; bends.set(id, c); return c;
   };
   T.riverEdge = (x, y) => {
-    const key = Math.floor(y / bs) * bw + Math.floor(x / bs); let l = lastOnes;
+    // half-mile squares, each with only the bends that can be the nearest to somewhere in it
+    const fx = Math.floor(x * 2), fy = Math.floor(y * 2), key = (fy + 5000) * 1e5 + fx + 5000; let l = lastOnes;
     if (key !== lastKey) {
-      l = close.get(key); if (!l) { const b = buckets.get(key), all = new Set(); if (b) for (let j = 0; j < b.length; j += 2) { const n = T.rivers[b[j]].x.length - 1; if (n >= 2) for (let k = Math.max(1, b[j + 1] - 1); k <= Math.min(n - 1, b[j + 1]); k++) all.add(bend(b[j], k)); } close.set(key, l = all.size ? [...all] : none); }
+      l = close.get(key); if (!l) { const b = buckets.get(Math.floor(y / bs) * bw + Math.floor(x / bs)), all = new Set(); if (b) for (let j = 0; j < b.length; j += 2) { const n = T.rivers[b[j]].x.length - 1; if (n >= 2) for (let k = Math.max(1, b[j + 1] - 1); k <= Math.min(n - 1, b[j + 1]); k++) all.add(bend(b[j], k)); } 
+        const mx = fx / 2 + .25, my = fy / 2 + .25; let far = 1e9; l = [...all]; for (const c of l) for (let q = 0; q < c.length; q += 2) far = Math.min(far, dist(mx, my, c[q], c[q + 1]) - c.w);
+        l = l.filter(c => dist(mx, my, c.x, c.y) - c.r - c.w <= far + .708); close.set(key, l = l.length ? l : none); }
       lastKey = key; lastOnes = l;
     }
     let best = 99;
