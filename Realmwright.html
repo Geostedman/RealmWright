@@ -321,6 +321,8 @@ dialog:has(.welcome) { width: 660px; } .welcome .moods { grid-template-columns: 
 /* a volume for each kind of sound, and the list of keys */
 .mixer { border: 2px solid var(--line, #0002); border-radius: 10px; margin: 12px 0; padding: 6px 12px 10px; } .mixer legend { font-weight: 600; padding: 0 6px; } .mixer label { margin: 6px 0; }
 .keys dl { margin: 10px 0; display: grid; gap: 7px; } .keys dl div { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 10px; } .keys dt, .keys dd { margin: 0; } kbd { display: inline-block; min-width: 28px; padding: 3px 7px; text-align: center; border: 2px solid var(--ink); border-bottom-width: 4px; border-radius: 7px; background: var(--shade); font: 600 14px/1.2 var(--serif); }
+/* the storyteller's list for tonight */
+.planrow { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line, #0003); } .planrow .check { flex: 1; min-width: 0; margin: 0; padding: 9px 0; overflow-wrap: anywhere; } .planrow.done span, .planrumor.done { text-decoration: line-through; color: var(--mute); } .planrow .btn { font-size: 22px; } .planrows { max-height: 44vh; overflow-y: auto; } #dlg .planadd { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 14px 0; } #dlg .planadd input { width: 100%; min-width: 0; margin: 0; box-sizing: border-box; } .planrumor { margin: 6px 0; } .planrumor small { color: var(--mute); }
 </style>
 </head>
 <body>
@@ -7152,7 +7154,7 @@ function ledgerClick(b) {
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-book],[data-hand],[data-fame],[data-loot],[data-chat]'); if (b && !PLAYER) ledgerClick(b); });
 // for player copies: the score that sets prices and pay, and nothing else
 function hideLedger(d) {
-  for (const k of ['pack', 'sold', 'looted', 'fameWhy', 'deeds', 'tale', 'session', 'recaps', 'handouts', 'folk']) delete d[k]; if (!d.fame) return; const hid = new Set((d.guilds || []).filter(g => g.secret).map(g => 'g:' + g.id)); d.fame = Object.fromEntries(Object.entries(d.fame).filter(q => !hid.has(q[0]))); if (!feat('fame')) delete d.fame;
+  for (const k of ['pack', 'sold', 'looted', 'fameWhy', 'deeds', 'tale', 'session', 'recaps', 'handouts', 'folk', 'checklist']) delete d[k]; if (!d.fame) return; const hid = new Set((d.guilds || []).filter(g => g.secret).map(g => 'g:' + g.id)); d.fame = Object.fromEntries(Object.entries(d.fame).filter(q => !hid.has(q[0]))); if (!feat('fame')) delete d.fame;
 }
 ICONS.bag = 'M8 8c-5 4-6 13-2 13h12c4 0 3-9-2-13z M8 8L6 3h12l-2 5z';
 ICONS.book = 'M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1z M12 6v14';
@@ -8476,6 +8478,19 @@ function folkBox(poi) {
   if (!canChat() || poi.ruined) return ''; const had = Object.entries(world.doc.folk || {}).filter(([k]) => k.startsWith(poi.id + '|')).map(([k, v]) => [k.slice(poi.id.length + 1), v]), n = had.filter(q => q[0].startsWith('st')).length;
   return `<div class="acts">${chatBtn(poi, 'st' + (n + 1 + hashStr(poi.id) % 90), 'Meet someone in the street')}</div>${had.length ? `<h3>People the party has met here</h3><ul class="why">${had.map(([ref, v]) => `<li><b>${esc(v.n)}</b> ${esc(v.j)} ${ref.includes('|') || !whoIs(poi, ref) ? '' : chatBtn(poi, ref, 'Talk again')}</li>`).join('')}</ul>` : ''}`;
 }
+
+// ---------- the storyteller's own list for tonight: what they want to happen, ticked off while they play ----------
+// root.checklist: [{ id, text, done }]. Only the storyteller ever sees it: hideLedger takes it out of everything players get
+const PLAN_MAX = 60, planNow = () => root.checklist || [], PLAN_MORE = []; ICONS.checks = 'M4 6l2 2 3-4 M4 14l2 2 3-4 M12 7h8 M12 15h8 M4 21h16';   // other files may add a part of their own to the window
+function planOpen() {
+  const d = $('#dlg'), save = l => change(() => { root.checklist = l; }, { light: true, soft: true });
+  d.innerHTML = `<form method="dialog" class="planlist"><h2>Tonight's plan</h2><p>What you want to happen in this session. Only you can see it.</p><div class="planrows"></div><div class="planadd"><input name="text" maxlength="200" placeholder="The baron's messenger arrives" aria-label="Something to add" autocomplete="off"><button type="button" class="btn solid" data-add>Add</button></div><div class="planmore"></div><div class="end"><button type="button" class="btn" data-clear>Remove the ticked ones</button><span class="gap"></span><button class="btn solid">Close</button></div></form>`;
+  const i = $('[name=text]', d), draw = () => { const l = planNow(); $('.planrows', d).innerHTML = l.map(q => `<div class="planrow${q.done ? ' done' : ''}"><label class="check"><input type="checkbox" data-tick="${esc(q.id)}" ${q.done ? 'checked' : ''}><span>${esc(q.text)}</span></label><button type="button" class="btn icon bare" data-drop="${esc(q.id)}" aria-label="Remove: ${esc(q.text)}">×</button></div>`).join('') || '<p class="note">Nothing yet.</p>'; $('[data-clear]', d).hidden = !l.some(q => q.done); $('.planmore', d).innerHTML = PLAN_MORE.map(f => f()).join(''); };
+  const add = () => { const text = i.value.replace(/\s+/g, ' ').trim(); if (!text) return i.focus(); if (planNow().length >= PLAN_MAX) return toast('That is a full evening. Remove something first'); save([...planNow(), { id: 'c' + Math.random().toString(36).slice(2, 9), text, done: 0 }]); i.value = ''; draw(); i.focus(); };
+  i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }; $('[data-add]', d).onclick = add; $('[data-clear]', d).onclick = () => { save(planNow().filter(q => !q.done)); draw(); };
+  $('.planrows', d).onchange = e => { const id = e.target.dataset.tick; if (id) { save(planNow().map(q => q.id === id ? { ...q, done: e.target.checked ? 1 : 0 } : q)); draw(); const b = $(`[data-tick="${id}"]`, d); if (b) b.focus(); } }; $('.planrows', d).onclick = e => { const b = e.target.closest('[data-drop]'); if (b) { save(planNow().filter(q => q.id !== b.dataset.drop)); draw(); } }; draw(); d.showModal();
+}
+KEYS.splice(KEYS.length - 1, 0, { k: 'l', name: "Tonight's plan", when: () => true, run: () => planOpen() });
 
 // ---------- mirror realms: other worlds laid over this one ----------
 // The main world is `root`. Each mirror is a whole doc of its own in root.realms, with the same land,
@@ -10579,7 +10594,7 @@ function build() {
     <div class="find" data-feat="search"><label>${svg('search', 18)}<input id="find" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></label><ul id="found" hidden></ul></div>
     ${PLAYER ? '' : `<button class="btn" id="b-add" data-feat="adding">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button><button class="btn" id="b-party" title="The party: where they are, and where they go next">${svg('banner')}<span>Party</span></button>
     <span class="gap"></span><button class="btn" id="b-present" data-feat="present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button>
-    ${dropMenu('More', 'more', `<button class="btn" id="b-save">${svg('save')}<span>Save to a file</span></button><button class="btn" id="b-open">${svg('open')}<span>Open a file</span></button><button class="btn" id="b-png">${svg('image')}<span>Save picture</span></button><button class="btn sound-btn" id="b-sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button><button class="btn" id="b-set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button>`)}`}
+    ${dropMenu('More', 'more', `<button class="btn" id="b-save">${svg('save')}<span>Save to a file</span></button><button class="btn" id="b-open">${svg('open')}<span>Open a file</span></button><button class="btn" id="b-png">${svg('image')}<span>Save picture</span></button><button class="btn sound-btn" id="b-sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button><button class="btn" id="b-plan" aria-haspopup="dialog">${svg('checks')}<span>Tonight's plan</span></button><button class="btn" id="b-set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button>`)}`}
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
@@ -11476,7 +11491,7 @@ function wire() {
   if (e.key === 'Escape' && !$('#dlg').open && dropsShut()) return;
   if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && dun.aim) { dun.sel.clear(); aimStop(); } else if (dun && (dun.held || dun.sel && dun.sel.size)) { dun.held = null; dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); mistTool ? setMistTool(null) : terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
-  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-party', 'click', () => partyOpen() ? closeInfo() : openParty()); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());
+  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-party', 'click', () => partyOpen() ? closeInfo() : openParty()); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-plan', 'click', planOpen); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
   on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));

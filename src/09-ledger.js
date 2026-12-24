@@ -215,7 +215,7 @@ function ledgerClick(b) {
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-book],[data-hand],[data-fame],[data-loot],[data-chat]'); if (b && !PLAYER) ledgerClick(b); });
 // for player copies: the score that sets prices and pay, and nothing else
 function hideLedger(d) {
-  for (const k of ['pack', 'sold', 'looted', 'fameWhy', 'deeds', 'tale', 'session', 'recaps', 'handouts', 'folk']) delete d[k]; if (!d.fame) return; const hid = new Set((d.guilds || []).filter(g => g.secret).map(g => 'g:' + g.id)); d.fame = Object.fromEntries(Object.entries(d.fame).filter(q => !hid.has(q[0]))); if (!feat('fame')) delete d.fame;
+  for (const k of ['pack', 'sold', 'looted', 'fameWhy', 'deeds', 'tale', 'session', 'recaps', 'handouts', 'folk', 'checklist']) delete d[k]; if (!d.fame) return; const hid = new Set((d.guilds || []).filter(g => g.secret).map(g => 'g:' + g.id)); d.fame = Object.fromEntries(Object.entries(d.fame).filter(q => !hid.has(q[0]))); if (!feat('fame')) delete d.fame;
 }
 ICONS.bag = 'M8 8c-5 4-6 13-2 13h12c4 0 3-9-2-13z M8 8L6 3h12l-2 5z';
 ICONS.book = 'M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1z M12 6v14';
