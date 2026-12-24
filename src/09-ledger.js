@@ -98,11 +98,11 @@ function buyWare(poi, s, w, shelf, cost) {   // says what happened
   change(() => {
     moveGold(-cost); if (w.left) { const k = soldKey(poi, s, w); root.sold = { ...(root.sold || {}), [k]: [soldCount(k) + 1, dayNow()] }; } if (!only) packAdd(w.name, 1, w.note, w.cost, payer() === 'all' || isBoat(w.name) ? '' : payer());
     tell('paid', '', { key: 'buy|' + poi.id + '|' + s.id, g: -cost, w: w.name, at: `${s.name} in ${poi.name}` });
-  }, { light: true, soft: true }); booksChanged(); return `${only ? 'Paid for' : 'Bought'} ${w.name}${cost ? ` for ${money(cost)}` : ''}.`;
+  }, { light: true, soft: true }); booksChanged(); soundAct('coins'); return `${only ? 'Paid for' : 'Bought'} ${w.name}${cost ? ` for ${money(cost)}` : ''}.`;
 }
-const sellPrice = (i, mul) => i.worth ? Math.max(1, Math.round(i.worth * .5 / mul)) : 0;
+const sellPrice = (i, mul) => i.worth && !(i.bites && i.q < 2) ? Math.max(1, Math.round(i.worth * .5 / mul)) : 0;
 function sellWare(poi, s, k, mul) {
-  const i = packOf().items[k]; if (!i) return ''; const n = sellPrice(i, mul); change(() => { const p = packIn(), q = p.items[k]; moveGold(n); if (--q.q < 1) p.items.splice(k, 1); tell('got', `sold ${i.n} for ${money(n)}`, { g: n }); }, { light: true, soft: true }); booksChanged(); return `Sold ${i.n} for ${money(n)}.`;
+  const i = packOf().items[k]; if (!i) return ''; const n = sellPrice(i, mul); change(() => { const p = packIn(), q = p.items[k]; moveGold(n); if (--q.q < 1) p.items.splice(k, 1); tell('got', `sold ${i.n} for ${money(n)}`, { g: n }); }, { light: true, soft: true }); booksChanged(); soundAct('coins'); return `Sold ${i.n} for ${money(n)}.`;
 }
 
 // ---------- reputation ----------

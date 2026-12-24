@@ -269,7 +269,7 @@ function spawnPeople(D, taken) {
   if (!D.house) return spawnGuests(D, taken); const out = [], r = makeRng(D.seed + 31), rf = makeRng(D.seed + 57), key = (x, y) => x + ',' + y, used = new Set(taken.map(t => key(Math.floor(t.x), Math.floor(t.y)))), SEAT = /^(rtable|table|longtable|pew|bench|stool|desk|workbench|mstall|bed|oven)$/;
   for (const i of D.items) if (/^(chest|trap|stairs)$/.test(i.t)) used.add(key(i.x, i.y));
   D.rooms.forEach((o, k) => {
-    const inside = i => i.x >= o.x && i.y >= o.y && i.x < o.x + o.w && i.y < o.y + o.h, seats = D.items.filter(i => SEAT.test(i.t) && inside(i)), stools = seats.filter(i => i.t === 'stool').map(i => [i.x, i.y]), near = (c, i) => Math.max(Math.max(0, Math.abs(c[0] - i.x) - ((i.w || 1) - 1) / 2), Math.max(0, Math.abs(c[1] - i.y) - ((i.h || 1) - 1) / 2)), doors = D.doors.filter(d => o.cells.some(c => c[0] === d.x && c[1] === d.y));
+    const inside = i => i.x >= o.x && i.y >= o.y && i.x < o.x + o.w && i.y < o.y + o.h, seats = D.items.filter(i => SEAT.test(i.t) && inside(i)), stools = seats.filter(i => i.t === 'stool').map(i => [i.x, i.y]), near = (c, i) => Math.max(Math.max(0, Math.abs(c[0] - i.x) - ((i.w || 1) - 1) / 2), Math.max(0, Math.abs(c[1] - i.y) - ((i.h || 1) - 1) / 2)), doors = D.doors.filter(d => o.cells.some(c => c[0] === d.x && c[1] === d.y)), corner = (c, i) => /table/.test(i.t) && Math.abs(c[0] - i.x) > ((i.w || 1) - 1) / 2 && Math.abs(c[1] - i.y) > ((i.h || 1) - 1) / 2, bar = stools.length ? D.items.find(i => i.t === 'counter' && inside(i)) : null, atBar = c => bar && c[1] === bar.y + 1 && Math.abs(c[0] - bar.x) <= ((bar.w || 1) - 1) / 2;
     (o.folks || []).forEach((f, fi) => {
       if (!f.who) return; const name = f.name || cap1(f.job), n = f.c || 1;
       for (let m = 0; m < n; m++) {
@@ -277,7 +277,7 @@ function spawnPeople(D, taken) {
         const score = c => {
           if (f.who === 'merchant' && f.at) return -dist(c[0], c[1], f.at[0], f.at[1]); let v = r() * 1.5; const door = doors.length ? Math.min(...doors.map(d => dist(c[0], c[1], d.x, d.y))) : 9; if (out.some(t => t.room === k && dist(t.x - .5, t.y - .5, c[0], c[1]) < 1.2)) v -= 1;
           if (f.who === 'keeper') return v - 3 * (o.staff ? dist(c[0], c[1], o.staff[0], o.staff[1]) : dist(c[0], c[1], o.lab[0], o.lab[1])); if (f.who === 'guard') return v - Math.abs(door - 1.5) * 1.5;
-          if (door < 2) v -= 3; return v + (seats.some(i => near(c, i) <= 1) ? 2.5 : 0);
+          if (door < 2) v -= 3; return v + (seats.some(i => near(c, i) <= 1 && !corner(c, i)) ? 2.5 : atBar(c) ? 2.2 : 0);
         };
         const c = cand.map(c => [score(c), c]).sort((a, b) => b[0] - a[0])[0][1]; used.add(key(c[0], c[1]));
         const folk = f.folk || rf.pick(D.folkPool), b = f.who === 'guard' && f.b, hp = b ? b.hp : 4; out.push({ id: `npc_${k}_${fi}_${m}`, group: `npc_${k}_${fi}`, init: 0, room: k, name, named: !!f.name, folk, face: hashStr(D.seed + name + fi + '.' + m), note: f.name ? cap1(f.text) : `${name}, ${folk}, ${f.who === 'guard' ? 'on duty' : f.text.split(', ').slice(1).join(', ')}`, role: 'npc', keeper: f.who === 'keeper', stall: f.stall, short: '', num: n > 1 ? m + 1 : 0, x: c[0] + .5, y: c[1] + .5, spawnX: c[0] + .5, spawnY: c[1] + .5, hp, maxHp: hp, ac: b ? b.ac : f.who === 'guard' ? 14 : 10, dead: false });

@@ -493,6 +493,7 @@ function hpDialog(list, then) {
       if (which === 'heal') { t.hp = Math.min(t.maxHp, t.hp + n); if (t.hp > 0) t.dead = false; }
       else { t.hp = Math.max(0, t.hp - half); if (t.hp === 0) t.dead = true; hits.push([t, half]); }
     }
+    soundAct(which === 'heal' ? 'heal' : 'hit'); if (hits.some(([t]) => t.dead)) setTimeout(() => soundAct('fall'), 260);
     const held = condHurt(hits);
     heroSave(list); foeSave(); dunDraw();
     toast(`${which === 'heal' ? 'Healed' : 'Dealt'} ${which === 'heal' ? n : half} ${list.length > 1 ? `to ${list.length} markers` : ''}`.trim() + (held ? '. ' + held : '')); if (then) then(); areaPanel();

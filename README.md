@@ -42,7 +42,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Roll initiative** opens a fight with a VS banner: the party on one side, the foes on the other, on your screen and the players' screen. Foes hidden by the fog of war are not named there
 - **Players see HP bars**, under View on an encounter map and in Settings: turn it off and players no longer see how hurt anybody is. You still do, on your own map
 - **Conditions**, such as poisoned or prone, show as badges on markers. Right-click a marker to add them, with rounds that count down as you step through initiative
-- **Sound**, the speaker button, plays background sound that follows the map: tavern chatter, rain, dripping caves, and drums in a fight
+- **Sound**, the speaker button, plays background sound that follows the map: tavern chatter, rain, dripping caves, and drums in a fight. Blows, healing, spells and coins have sounds of their own
 - **Party stash** counts the money and goods the party owns. There is a shared pool and a purse for each adventurer, and you pick whose money pays. Items are shared or carried by one adventurer. Chests, jobs and shops add to it and take from it, and shops buy things back. Boats, charters and sea passage are paid from it too
 - **Reputation**: factions and guilds remember what the party did. It changes prices, pay, which jobs are offered and who comes after them on the road
 - **Session journal** writes down where the party went, who they met and what they earned, then turns it into a "last time on" recap
@@ -87,7 +87,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `09-shops.js` | what every kind of shop sells, and talking to the shopkeeper |
 | `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |
-| `09-sounds.js` | background sound |
+| `09-sounds.js` | background sound, and one sound for each action |
 | `09-guide.js` | the first visit: making a world, adding the party, the tour and the getting started list |
 | `09-touch.js` | press and hold, and two-finger zoom, for tablets |
 | `09-ledger.js` | the party's stash, reputation and session journal |

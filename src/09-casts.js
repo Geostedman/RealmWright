@@ -10,7 +10,7 @@ const CAST_TONES = { fire: L('#fff6c9|#ffbf3f|#ea5a1c|#5c2b22'), cold: L('#fffff
 // a spell of the storyteller's own goes by its shape, its color and whether it stays
 const castLook = a => CAST_LOOK[a.name] || (a.left ? a.color === 'fire' ? 'flames' : /cold|poison|dark|plain/.test(a.color) ? 'cloud' : 'hush' : a.shape === 'cone' ? 'spray' : a.shape === 'line' ? a.color === 'storm' ? 'bolt' : 'ray' : 'burst');
 // when each was cast, on this screen's clock. What was already there when the map opened has been cast long ago
-const castAt = new Map(), castStart = (id, fresh = true) => { if (!castAt.has(id)) { if (castAt.size > 300) castAt.clear(); castAt.set(id, fresh ? performance.now() : -1e7); } }, castAge = id => (performance.now() - (castAt.has(id) ? castAt.get(id) : -1e7)) / 1000;
+const castAt = new Map(), castStart = (id, fresh = true, look = '') => { if (!castAt.has(id)) { if (castAt.size > 300) castAt.clear(); castAt.set(id, fresh ? performance.now() : -1e7); if (fresh && look) soundAct(CAST_SOUNDS[look] || 'magic'); } }, castAge = id => (performance.now() - (castAt.has(id) ? castAt.get(id) : -1e7)) / 1000;
 const castStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // A: { id, look, shape, x, y, a, R, color, has(x, y), src }. top: what is drawn over everybody, or else what lies under them. T: a clock for what keeps moving
 function castDraw(g, A, at, top, T) {
