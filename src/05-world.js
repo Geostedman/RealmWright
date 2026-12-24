@@ -130,7 +130,7 @@ function keepDry(T, l) {
   for (let i = 1; i < n - 1; i++) {                       // the ends sit in towns, which may be on the water
     let x = l.x[i], y = l.y[i]; if (!wet(x, y)) continue;
     for (let k = 0, go = 0; k < 40 && go < 6; k++) {
-      const h = .25, gx = shoreAt(T, x + h, y, .05) - shoreAt(T, x - h, y, .05), gy = shoreAt(T, x, y + h, .05) - shoreAt(T, x, y - h, .05), m = Math.hypot(gx, gy) || 1;
+      const h = .25, gx = shoreAt(T, x + h, y, .05) - shoreAt(T, x - h, y, .05), gy = shoreAt(T, x, y + h, .05) - shoreAt(T, x, y - h, .05), m = Hypot(gx, gy) || 1;
       x += gx / m * .2; y += gy / m * .2; go += .2; if (!wet(x, y) && shoreAt(T, x, y, .05) > .02) break;
     }
     if (!wet(x, y)) { l.x[i] = x; l.y[i] = y; moved[i] = 1; any = true; }   // still wet after six miles: a real crossing, leave it
@@ -168,11 +168,11 @@ function switchbacks(T, l, towns) {
   let k = 1, bends = 0; put(l.x[0], l.y[0], l.src[0]);
   const plainTo = m => { for (; k < n && l.d[k] <= m + 1e-9; k++) if (l.src[k] > out.src[out.src.length - 1]) put(l.x[k], l.y[k], l.src[k]); };
   for (let m = 0; m < l.len - .05;) {
-    const L = Math.min(.9, l.len - m), p = pos(m), q = pos(m + L), vx = q[0] - p[0], vy = q[1] - p[1], D = Math.hypot(vx, vy);
+    const L = Math.min(.9, l.len - m), p = pos(m), q = pos(m + L), vx = q[0] - p[0], vy = q[1] - p[1], D = Hypot(vx, vy);
     let legs = null;
     if (D > .4) {
       let gx = 0, gy = 0; for (const t of [.2, .5, .8]) { const g = slope(p[0] + vx * t, p[1] + vy * t, .3); gx += g[0] / 3; gy += g[1] / 3; }
-      const G = Math.hypot(gx, gy), along = (gx * vx + gy * vy) / D;
+      const G = Hypot(gx, gy), along = (gx * vx + gy * vy) / D;
       if (Math.abs(along) > most) {
         const f = along > 0 ? 1 : -1, ux = gx / G * f, uy = gy / G * f, c = clamp(most / G, .3, .42), s = Math.sqrt(1 - c * c);
         const up = vx * ux + vy * uy, side = -vx * uy + vy * ux, a = (up / c + side / s) / 2, b = (up / c - side / s) / 2;   // lengths of the two legs
@@ -369,7 +369,7 @@ function nameLand(world, r, used) {
   }
   T.rivers.slice(0, 14).forEach(R => {
     const k = Math.floor(R.x.length * .5), a = Math.max(0, k - 12), b = Math.min(R.x.length - 1, k + 12);
-    let ang = Math.atan2(R.y[b] - R.y[a], R.x[b] - R.x[a]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+    let ang = Atan2(R.y[b] - R.y[a], R.x[b] - R.x[a]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
     add('river', geoName(theme, 'river', r, used), R.x[k], R.y[k], Math.min(130, R.len * .4), ang);
   });
 }
@@ -379,7 +379,7 @@ function orient(cells, w = HW, c = HC) {
   let xx = 0, yy = 0, xy = 0, bi = cells[0], bd = 1e9;
   for (const i of cells) { const x = i % w - mx, y = ((i / w) | 0) - my; xx += x * x; yy += y * y; xy += x * y; const d = x * x + y * y; if (d < bd) { bd = d; bi = i; } }
   xx /= cells.length; yy /= cells.length; xy /= cells.length;
-  let ang = .5 * Math.atan2(2 * xy, xx - yy);
+  let ang = .5 * Atan2(2 * xy, xx - yy);
   const l = Math.sqrt(Math.max(0, (xx + yy) / 2 + Math.sqrt((xx - yy) * (xx - yy) / 4 + xy * xy)));
   ang = clamp(ang, -.6, .6);
   return { x: (bi % w + .5) * c, y: (((bi / w) | 0) + .5) * c, ang, len: Math.max(60, l * c * 2.6) };

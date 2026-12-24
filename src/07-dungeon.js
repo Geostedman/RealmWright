@@ -182,13 +182,13 @@ function layTower(D, r, level) {
 
 function layField(D, r) {
   [D.w, D.h] = bySize(D, [30, 22], [40, 28], [56, 38]); D.cell = new Uint8Array(D.w * D.h).fill(1); D.field = true; const cx = D.w / 2, cy = D.h / 2, sx = v => Math.round(v * D.w / 40), sy = v => Math.round(v * D.h / 28);
-  if (D.kind === 'wreck') { const sea = r.range(.3, .5); for (let x = 0; x < D.w; x++) { const e = Math.round(D.h * (1 - sea * .7) + Math.sin(x / 6 + r() * .2) * 2); for (let y = e; y < D.h; y++) S(D, x, y, 3); } D.ship = { x: cx, y: cy + 1, a: r.range(-.4, .4) }; }
+  if (D.kind === 'wreck') { const sea = r.range(.3, .5); for (let x = 0; x < D.w; x++) { const e = Math.round(D.h * (1 - sea * .7) + Sin(x / 6 + r() * .2) * 2); for (let y = e; y < D.h; y++) S(D, x, y, 3); } D.ship = { x: cx, y: cy + 1, a: r.range(-.4, .4) }; }
   else if (isRoad(D.kind)) {
     D.road = r() * 6.283; if (onRiver(D.kind)) { let x = cx - 2; for (let y = 0; y < D.h; y++) { for (let k = 0; k < 4; k++) S(D, Math.round(x) + k, y, 3); if (Math.abs(y - cy) > 4) x = clamp(x + r.int(-1, 1), cx - 5, cx + 2); else x = cx - 2; } }
     dressRoad(D, r);
   } else if (r.chance(.6)) { let y = r.int(4, D.h - 5); for (let x = 0; x < D.w; x++) { for (let k = 0; k < 3; k++) if (dist(x, y + k, cx, cy) > 6) S(D, x, y + k, 3); y = clamp(y + r.int(-1, 1), 2, D.h - 5); } }
-  if (D.kind === 'stones' || D.kind === 'portal') { const n = r.int(7, 11); for (let k = 0; k < n; k++) { const a = k / n * 6.283; D.items.push({ t: 'menhir', x: Math.round(cx + Math.cos(a) * 5.5), y: Math.round(cy + Math.sin(a) * 5.5) }); } D.items.push({ t: D.kind === 'portal' ? 'gateway' : 'altar', x: cx, y: cy }); }
-  if (D.kind === 'camp') { D.items.push({ t: 'fire', x: cx, y: cy }); const n = r.int(4, 6); for (let k = 0; k < n; k++) { const a = k / n * 6.283 + r() * .3; D.items.push({ t: 'tent', x: Math.round(cx + Math.cos(a) * 6), y: Math.round(cy + Math.sin(a) * 5), big: k === 0 }); } }
+  if (D.kind === 'stones' || D.kind === 'portal') { const n = r.int(7, 11); for (let k = 0; k < n; k++) { const a = k / n * 6.283; D.items.push({ t: 'menhir', x: Math.round(cx + Cos(a) * 5.5), y: Math.round(cy + Sin(a) * 5.5) }); } D.items.push({ t: D.kind === 'portal' ? 'gateway' : 'altar', x: cx, y: cy }); }
+  if (D.kind === 'camp') { D.items.push({ t: 'fire', x: cx, y: cy }); const n = r.int(4, 6); for (let k = 0; k < n; k++) { const a = k / n * 6.283 + r() * .3; D.items.push({ t: 'tent', x: Math.round(cx + Cos(a) * 6), y: Math.round(cy + Sin(a) * 5), big: k === 0 }); } }
   for (let k = 0; k < bySize(D, 34, 60, 115); k++) { const x = r.int(0, D.w - 1), y = r.int(0, D.h - 1); if ((D.road == null ? dist(x, y, cx, cy) > 8 : Math.abs(y + .5 - roadY(D, x)) > (D.kind === 'ambush' ? 3.2 : 4.5) && dist(x, y, cx, cy) > 5) && G(D, x, y) === 1 && !near(D, x, y, 1.6)) D.items.push({ t: r.chance(.8) ? 'tree' : 'rubble', x, y }); }
   const pts = [[sx(5), cy], [cx, cy], [sx(r.int(26, 34)), sy(r.int(4, 8))], [sx(r.int(28, 35)), sy(r.int(18, 23))], [sx(13), sy(5)], [sx(13), sy(23)]].slice(0, r.int(...bySize(D, [2, 3], [3, 4], [5, 6])));
   D.rooms = pts.map(p => ({ cx: p[0] + .5, cy: p[1] + 2, cells: [] })); for (let y = 1; y < D.h - 1; y++) for (let x = 1; x < D.w - 1; x++) { const o = D.rooms.find(q => dist(q.cx, q.cy, x, y) < 5.5); if (o && G(D, x, y) === 1) o.cells.push([x, y]); }

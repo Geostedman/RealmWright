@@ -26,7 +26,7 @@ function seaLanes(world) {
   return out;
 }
 const lanesOf = (world, p) => (world.lanes && world.lanes.get(p.id)) || [];
-function onSea(world, p) { const R = TOWN_KINDS[p.kind].r + CELL; for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8; if (world.T.water[cellAt(p.x + Math.cos(a) * R, p.y + Math.sin(a) * R)] === 1) return true; } return false; }
+function onSea(world, p) { const R = TOWN_KINDS[p.kind].r + CELL; for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8; if (world.T.water[cellAt(p.x + Cos(a) * R, p.y + Sin(a) * R)] === 1) return true; } return false; }
 const hasHarbor = (world, p) => !p.ruined && (lanesOf(world, p).length > 0 || p.port && p.kind !== 'village' && onSea(world, p));
 const harborStamp = (world, p) => '|' + (hasHarbor(world, p) ? 'harbor' + lanesOf(world, p).map(l => l.to + ':' + Math.round(l.way[0]) + ',' + Math.round(l.way[1])) : '');
 
@@ -35,7 +35,7 @@ function addHarbor(world, poi, C) {
   const s = { id: 'x-harbor', harbor: size + 1, type: HARBOR_LABEL[size], purpose: lanes.length ? 'Passage across the water, and boats to charter or buy' : 'Boats to charter or buy', name: fillName(r.pick(L(size > 1 ? '{S} Harbor Office|The {A} Anchor|{S} & {N} Shipping|The {A} Tide Company' : '{S}\'s Boats|The {A} Oar|{F}\'s Landing|Rope & {N}')), theme, r, who), owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), wares: HARBOR_WARES.filter(w => w[2] <= size).map(w => [w[0], w[1]]), ...((poi.shopEdits || {})['x-harbor'] || {}) };
   if (s.gone) return;
   // in the building closest to a pier, preferring the piers that face the route
-  const w = lanes.length ? lanes[0].way : [0, 0], l = Math.hypot(w[0], w[1]) || 1, u = [w[0] / l, w[1] / l], spots = C.piers.length ? C.piers.map(q => [q.x, q.y, (1 - (q.x * u[0] + q.y * u[1]) / (Math.hypot(q.x, q.y) || 1)) * C.R * .12]) : [[u[0] * C.R, u[1] * C.R, 0]];
+  const w = lanes.length ? lanes[0].way : [0, 0], l = Hypot(w[0], w[1]) || 1, u = [w[0] / l, w[1] / l], spots = C.piers.length ? C.piers.map(q => [q.x, q.y, (1 - (q.x * u[0] + q.y * u[1]) / (Hypot(q.x, q.y) || 1)) * C.R * .12]) : [[u[0] * C.R, u[1] * C.R, 0]];
   let b = null, bd = 1e9, spot = spots[0]; for (const q of C.buildings) if (!q.shop && !q.home) for (const v of spots) { const d = dist(q.m[0], q.m[1], v[0], v[1]) + v[2]; if (d < bd) { bd = d; b = q; spot = v; } }
   if (b) b.shop = s; s.at = b ? b.m : [spot[0], spot[1]]; C.shops.unshift(s);
 }
@@ -73,13 +73,13 @@ function clearShore(world, poi, C, wet, river, o) {
   const lines = [...C.approach.map(a => a.pts), ...(C.walled ? [] : C.mains), ...C.bridges.map(b => [[b[0], b[1]], [b[2], b[3]]])], h = Math.max(.04, o.w * .8), span = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => lerp(a, b, i / n));
   const cs = span(-o.w * .93, o.w * .93, Math.max(4, Math.round(o.w / .012))), dry = span(-o.back, -o.land, 4), deep = span(o.sea, o.out, Math.max(2, Math.round((o.out - o.sea) / .02))), cw = span(-o.w + o.side, o.w - o.side, Math.max(2, Math.round(o.w / .016)));
   for (let k = 0; k < 140; k++) {
-    const a = k / 140 * 6.2832, c = Math.cos(a), s = Math.sin(a); let d = .08; while (d < R * 1.35 && !wet(c * d, s * d)) d += .01; if (d >= R * 1.35) continue; let x = c * d, y = s * d, u = null;
-    for (let n = 0; n < 2; n++) { let gx = 0, gy = 0; for (let j = 0; j < 16; j++) { const p = Math.cos(j * Math.PI / 8), q = Math.sin(j * Math.PI / 8), v = at(x + p * h, y + q * h) < 0 ? 1 : -1; gx += p * v; gy += q * v; } const l = Math.hypot(gx, gy); if (l < 2) { u = null; break; } u = [gx / l, gy / l]; let m = -.06; while (m < .06 && !wet(x + u[0] * m, y + u[1] * m)) m += .003; if (m >= .06 || m <= -.06) { u = null; break; } x += u[0] * m; y += u[1] * m; }
+    const a = k / 140 * 6.2832, c = Cos(a), s = Sin(a); let d = .08; while (d < R * 1.35 && !wet(c * d, s * d)) d += .01; if (d >= R * 1.35) continue; let x = c * d, y = s * d, u = null;
+    for (let n = 0; n < 2; n++) { let gx = 0, gy = 0; for (let j = 0; j < 16; j++) { const p = Cos(j * Math.PI / 8), q = Sin(j * Math.PI / 8), v = at(x + p * h, y + q * h) < 0 ? 1 : -1; gx += p * v; gy += q * v; } const l = Hypot(gx, gy); if (l < 2) { u = null; break; } u = [gx / l, gy / l]; let m = -.06; while (m < .06 && !wet(x + u[0] * m, y + u[1] * m)) m += .003; if (m >= .06 || m <= -.06) { u = null; break; } x += u[0] * m; y += u[1] * m; }
     if (!u) continue; const P = (p, q) => [x + u[0] * p - u[1] * q, y + u[1] * p + u[0] * q], inside = (v, m) => { const dx = v[0] - x, dy = v[1] - y, p = dx * u[0] + dy * u[1], q = dy * u[0] - dx * u[1]; return p > -o.back - m && p < o.out + m && Math.abs(q) < o.w + m; };
     if (!cs.every(q => dry.every(p => { const v = P(p, q); return !wet(...v) && river(...v) > .03; })) || !cw.every(q => deep.every(p => { const v = P(p, q); return wet(...v) && river(...v) > .03; }))) continue;
     if (C.wall.some(w => inside([w[0], w[1]], .008) || inside([w[2], w[3]], .008)) || solid.some(p => p.some(v => inside(v, .006)) || [[-.3, -.9], [-.3, 0], [-.3, .9], [-.95, -.9], [-.95, .9]].some(q => inPoly(p, ...P(q[0] * o.back, q[1] * o.w)))) || C.fountain && inside(C.fountain, .03)) continue;
     if (lines.some(l => l.some((v, i) => { if (!i) return false; const w = l[i - 1], n = Math.ceil(dist(v[0], v[1], w[0], w[1]) / .012) || 1; for (let j = 0; j <= n; j++) if (inside([lerp(w[0], v[0], j / n), lerp(w[1], v[1], j / n)], .012)) return true; return false; }))) continue;
-    const reach = Math.hypot(o.w, Math.max(o.back, o.out)) + .08, houses = C.buildings.filter(b => dist(b.m[0], b.m[1], x, y) < reach && (inside(b.m, .002) || b.p.some(v => inside(v, .002)))); if (houses.some(b => b.home || kept[houseRef(b)] || b.shop && b.shop.spot)) continue;
+    const reach = Hypot(o.w, Math.max(o.back, o.out)) + .08, houses = C.buildings.filter(b => dist(b.m[0], b.m[1], x, y) < reach && (inside(b.m, .002) || b.p.some(v => inside(v, .002)))); if (houses.some(b => b.home || kept[houseRef(b)] || b.shop && b.shop.spot)) continue;
     const piers = C.piers.filter(p => [0, .5, 1].some(t => inside([lerp(p.x, p.x2, t), lerp(p.y, p.y2, t)], .02))); if (o.spare && piers.length && C.piers.length - piers.length < o.spare) continue;
     const door = P(-o.back, 0), away = inPoly(C.outline, ...door) ? 0 : 1 + Math.min(...C.outline.map((v, i, l) => { const w = l[(i + 1) % l.length]; return segDist(door[0], door[1], v[0], v[1], w[0], w[1]); })) * 2;
     const cost = houses.length * .12 + houses.filter(b => b.shop).length * 1.5 + piers.length * o.pier * .5 + away * (o.near ? 12 : 45) + dist(x, y, 0, 0) / R * 12 + (stalls && !o.near ? dist(x, y, stalls.m[0], stalls.m[1]) / R * 10 : 0) + (C.castle ? Math.max(0, .42 - dist(x, y, C.castle.m[0], C.castle.m[1])) * 50 : 0) + (o.near ? dist(x, y, o.near.x, o.near.y) * 160 : 0); if (!best || cost < best.cost) best = { cost, houses, piers, x, y, u, P, inside };

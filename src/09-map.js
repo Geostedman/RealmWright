@@ -819,7 +819,7 @@ class Tilt3D {
     const toTex = (wx, wy) => [(wx - A.x) * s - b.uMin, (wy - A.y) * s - b.vMin];
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const key = '3d/' + z + '/' + x + '/' + y, t = v.tiles.get(key), a = toTex(x * TILE / ts, y * TILE / ts);
-      const px = a[0], py = a[1], qx = a[0] + size, qy = a[1] + size;
+      const px = Math.round(a[0] * sx) / sx, py = Math.round(a[1] * sy) / sy, qx = Math.round((a[0] + size) * sx) / sx, qy = Math.round((a[1] + size) * sy) / sy;   // whole pixels, or the sea shows in the seams
       if (!t || t.ver !== v.ver || t.face !== v.face) need.push([dist(a[0] + size / 2, a[1] + size / 2, -b.uMin, -b.vMin), x, y, key]);
       if (t) { t.used = v.tick; if (t.c.grove) this.groves.push(t.c.grove); } if (!paint) continue;
       if (t) { g.drawImage(t.c, px, py, qx - px, qy - py); continue; }

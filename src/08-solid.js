@@ -283,10 +283,15 @@ const bridgesIn = (world, ox, oy, span) => roadBridges(world).filter(B => { cons
 // ----- the tilted map: the same models, standing up off the hills -----
 const tiltedAt = v => { const s = v.s, rad = v.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = v.tiltFocal(); return (x, y, up) => { const [a, b] = v.spin((x - v.x) * s, (y - v.y) * s), d = Math.max(F * .14, F - b * st - up * ct), c = b * ct - up * st; return [v.w / 2 + a * F / d, v.h / 2 + c * F / d]; }; };
 // the towns and places in sight, far to near, each with a way to get its models
-function tiltedPlaces(v) {
+function tiltedPlaces(v, page) {
   const s = v.s, ts = S0 * 2 ** clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), W = v.world, T = W.T, es = v.elevScale(), theme = W.doc.params.theme, put = tiltedAt(v), all = []; if (ts <= SOLID_SITE) return all;
   const seen = (q, m) => { if (q.secret && v.viewer || veiled(q) || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
-  if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2)) all.push([q, () => citySolids(getCity(W, q), q, theme, T)]);
+  if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2)) {
+    const kept = v.t3d && v.t3d.sol && v.t3d.sol.kept, houses = () => citySolids(getCity(W, q), q, theme, T); let out = [];
+    // carts and the rest join in once the houses stand
+    if (s > OUT_FROM && (page || kept)) { if (page || kept.has(q.id)) { out = townOut(v, getCity(W, q), q).filter(c => s > c.from && seen({ x: q.x + c.m[0], y: q.y + c.m[1] }, c.r * s)); } else v.dirty = true; }
+    if (page) all.push([q, () => out.length ? houses().concat(...out.map(c => c.list())) : houses()]); else { all.push([q, houses]); for (const c of out) all.push([c, () => c.list()]); }
+  }
   for (const q of W.doc.pois) if (hasSite(q) && !atBridge(W, q) && seen(q, .3 * s)) all.push([q, () => siteSolids(q, theme)]);
   if (ts > SOLID_TOWN) for (const B of roadBridges(W)) if (seen(B, .4 * s)) all.push([B, () => roadBridgeSolids(W, B)]);
   if (v.t3d && v.t3d.gl) for (const G of v.t3d.groves || []) if (seen({ x: G.x + G.r / 2, y: G.y + G.r / 2 }, G.r * s * .75 + 60)) all.push([G, () => G.list]);
@@ -295,7 +300,7 @@ function tiltedPlaces(v) {
 // without a graphics card: the slower way, on the page
 function drawSolidsTilted(v) {
   SUN = sunAt(v.time); const s = v.s, T = v.world.T, rad = v.tilt * Math.PI / 180, es = v.elevScale(), put = tiltedAt(v); v.g.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-  for (const [q, f] of tiltedPlaces(v)) {
+  for (const [q, f] of tiltedPlaces(v, true)) {
     const lift = new Map(), show = f().filter(S => { const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)) * es, p = put(q.x + S.x, q.y + S.y, e), m = ((S.r || .1) * 1.6 + S.h) * s; lift.set(S, e); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m; });
     drawSolids(v.g, show, (x, y, z, S) => put(q.x + x, q.y + y, lift.get(S) + z * s), [0, Math.sin(rad), Math.cos(rad)], s, q);
   }
@@ -341,14 +346,14 @@ function solidBuffers(t3, list, q, T) {
   if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); return B; }
   if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
   // let go of what was seen longest ago, by number and by how much room it takes
-  while (P.kept.size > 220 || P.kept.size > 1 && [...P.kept.values()].reduce((n, b) => n + b.corners, 0) > 4e6) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
+  while (P.kept.size > 600 || P.kept.size > 1 && [...P.kept.values()].reduce((n, b) => n + b.corners, 0) > 4e6) { const [k, old] = P.kept.entries().next().value; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
   const face = new Corners(), line = new Corners(), win = new Corners(), rim = new Corners(), none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
   for (const S of q.make ? q.make() : list) {    // a grove is modelled only for this, and not kept
     const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), put = (A, p, c, n) => A.add(p, e, c, n);
     for (const f of S.faces) {
-      const c = base(f.c), nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
+      const bit = S.bits && BITS[f.c], c = bit ? rgbOf(bitLit(f.c, 1)) : base(f.c), edge = S.bits ? c.map((k, i) => lerp(k, ink[i], .6)) : ink, nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
       if (f.soft) { for (const t of f.cut) for (const p of t) { const m = S.mid, d = Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]) || 1, k = 1 + S.rim / d; put(rim, p.map((c, i) => m[i] + (c - m[i]) * k), ink, none); } continue; }   // a slightly bigger shape in ink, set just behind, shows as an outline
-      for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], ink, none); put(line, f.p[(i + 1) % f.p.length], ink, none); }
+      for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], edge, none); put(line, f.p[(i + 1) % f.p.length], edge, none); }
       if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l, o = .00012;
         for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
     }
@@ -367,7 +372,7 @@ function drawSolidsGL(t3, v) {
   // each layer sits a hair nearer than the last: ground, shadows, faces, then the ink on their edges
   const pass = (i, lift) => {
     gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0);
-    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(P.col, 4, gl.UNSIGNED_BYTE, true, 24, 16); gl.vertexAttribPointer(P.nrm, 4, gl.BYTE, true, 24, 20); gl.drawArrays(i === 1 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
+    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n || i === 1 && q.fine > v.s) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(P.col, 4, gl.UNSIGNED_BYTE, true, 24, 16); gl.vertexAttribPointer(P.nrm, 4, gl.BYTE, true, 24, 20); gl.drawArrays(i === 1 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
   };
   if (sun.dark > .02) {                          // the same faces pressed flat, away from the sun. The stencil lets each spot darken only once
     const dim = INK.dark ? [0, 0, 0] : tone; gl.uniform4f(P.tone, ...dim, 1); gl.uniform4f(P.shade, sun.dx, sun.dy, shadowInk() * sun.dark, 1);

@@ -1,6 +1,7 @@
 // ---------- core: deterministic randomness, noise, small helpers ----------
 // The generators must give the same world on every computer, so terrain code
 // uses only + - * / and sqrt (exact in every browser), never sin/pow/exp.
+// Towns and dungeons may use Sin, Cos, Atan2 and Hypot from 01-exact.js, but not Math's own.
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;

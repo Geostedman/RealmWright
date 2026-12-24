@@ -66,6 +66,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 | File | What it holds |
 | --- | --- |
+| `01-exact.js` | sines and angles rounded the same way in every browser, so towns come out the same |
 | `02-terrain.js` | plates, sea level, climate, rivers |
 | `03-themes.js` | every name, shop, monster and phrase, by mood. Add a mood here |
 | `08-icons.js` | the map icons for each mood |

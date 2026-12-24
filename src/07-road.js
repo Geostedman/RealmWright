@@ -77,7 +77,7 @@ FOLK.ambush = FOLK.toll = FOLK.crossing = FOLK.camp; FOLK.trollbridge = /troll|o
 const onRiver = k => ROAD[k] && ROAD[k].river; FOLK.beast = /spider|bear|wolf|troll|wyvern|dragon|giant|crab|serpent|worm|hydra|hound|beast|crocodile|constrictor|boar|panther|stalker|\broc\b|manticore|mammoth|ogre|linnorm|scorpion|jackal/i;
 
 // where the road runs on the encounter map, as a height for each column
-const roadY = (D, x) => D.h / 2 + Math.sin(x / 8 + D.road) * 1.7 - Math.sin(D.w / 16 + D.road) * 1.7;
+const roadY = (D, x) => D.h / 2 + Sin(x / 8 + D.road) * 1.7 - Sin(D.w / 16 + D.road) * 1.7;
 function dressRoad(D, r) {
   const cx = D.w / 2, cy = D.h / 2, put = (t, x, y, o) => D.items.push({ t, x: Math.round(x), y: Math.round(y), rot: 0, ...o }), on = x => roadY(D, x) - .5;
   if (D.kind === 'ambush') { put('log', cx, on(cx), { big: 1 }); put('rubble', cx + 1, on(cx) - 4); put('rubble', cx - 2, on(cx) + 4); }

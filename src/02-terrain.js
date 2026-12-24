@@ -320,7 +320,7 @@ function extendHeadwaters(T, rflow) {
 // squares and can lie further off, which would leave that end on dry land: then the line carries on to the nearest open water
 function riverLine(T, pts, last, first) {
   const wet = (x, y) => shoreAt(T, x, y, .02) < -.0005, reach = (x, y) => {
-    if (!wet(x, y)) for (let d = .1; d < 9; d += .1) for (let k = 0; k < 48; k++) { const c = Math.cos(k * Math.PI / 24), s = Math.sin(k * Math.PI / 24); if (wet(x + c * d, y + s * d) && wet(x + c * (d + .15), y + s * (d + .15)) && wet(x + c * (d + .3), y + s * (d + .3))) return [[x + c * (d + .3), y + s * (d + .3), 1]]; }   // the 1 keeps this point from wandering
+    if (!wet(x, y)) for (let d = .1; d < 9; d += .1) for (let k = 0; k < 48; k++) { const c = Cos(k * Math.PI / 24), s = Sin(k * Math.PI / 24); if (wet(x + c * d, y + s * d) && wet(x + c * (d + .15), y + s * (d + .15)) && wet(x + c * (d + .3), y + s * (d + .3))) return [[x + c * (d + .3), y + s * (d + .3), 1]]; }   // the 1 keeps this point from wandering
     return [];
   };
   let line = smoothLine(T, pts, 6, 2.2); const n = line.x.length - 1, tail = T.water[last] ? reach(line.x[n], line.y[n]) : [], lead = first !== undefined && T.water[first] ? reach(line.x[0], line.y[0]) : [];
