@@ -58,7 +58,7 @@ function drawAreas(g, img, players) {
     g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = c; g.fill();
     if (a.left && a !== dun.aim) { g.font = `700 ${Math.round(P * .34)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeStyle = INK.paper; g.lineWidth = 4; const t = `${areaName(a)}${dun.init ? `, ${a.left} round${a.left === 1 ? '' : 's'}` : ''}`, ty = y - (a.shape === 'circle' ? R : a.shape === 'square' ? R / 2 : P * .5) + P * .05; g.strokeText(t, x, ty); g.fillStyle = INK.ink; g.fillText(t, x, ty); }
   }
-  g.restore();
+  g.restore(); drawCasts(g, img, players, false);
 }
 // ----- aiming: circles and squares land where you click; cones and lines start there and then turn to the pointer -----
 function aimStart() {
@@ -90,7 +90,7 @@ function aimTo(gx, gy) {
 function aimDown(gx, gy) { const a = dun.aim; if (areaTurns(a)) { if (!a.set) { aimTo(gx, gy); a.set = true; a.a = 0; a.cells = new Set(); a.pressed = true; } else { a.pressed = false; aimTo(gx, gy); } } else aimTo(gx, gy); }
 function aimUp(gx, gy, sx, sy) {
   const a = dun.aim; if (areaTurns(a) && !a.aimed) return dunDraw(); if (a.pressed && Math.hypot(gx - a.x, gy - a.y) < .8) return; aimTo(gx, gy);
-  const n = turnNow(), area = { id: 'a' + Date.now().toString(36), shape: a.shape, ft: a.ft, color: a.color, left: a.left, name: a.name, walls: a.walls, x: a.x, y: a.y, a: a.a, from: a.from, at: a.at, spare: a.spare, by: n }, on = areaGoes(a) && visTokens().find(t => !t.dead && Math.floor(t.x) === a.from[0] && Math.floor(t.y) === a.from[1]); if (on) { area.on = area.spare = on.id; area.at = [a.from[0] + .5, a.from[1] + .5]; [area.x, area.y] = area.at; } dun.aim = null; $('#dun canvas').style.cursor = ''; (dun.areas || (dun.areas = [])).push(area); areaChoose(area); areaMenu(area, sx, sy);
+  const n = turnNow(), c = areaCaster(), src = c && !a.at && !a.id && (Math.abs(c.t.x - a.x) > 1 || Math.abs(c.t.y - a.y) > 1) ? [c.t.x, c.t.y] : null, area = { id: a.id || 'a' + Date.now().toString(36), src, open: src && (c.t.role === 'hero' || c.t.role === 'npc' || dun.showEnemies) ? 1 : 0, shape: a.shape, ft: a.ft, color: a.color, left: a.left, name: a.name, walls: a.walls, x: a.x, y: a.y, a: a.a, from: a.from, at: a.at, spare: a.spare, by: n }, on = areaGoes(a) && visTokens().find(t => !t.dead && Math.floor(t.x) === a.from[0] && Math.floor(t.y) === a.from[1]); if (on) { area.on = area.spare = on.id; area.at = [a.from[0] + .5, a.from[1] + .5]; [area.x, area.y] = area.at; } dun.aim = null; $('#dun canvas').style.cursor = ''; castStart(area.id); (dun.areas || (dun.areas = [])).push(area); areaChoose(area); areaMenu(area, sx, sy);
 }
 function areaChoose(a) { dun.sel.clear(); const l = areaTokens(a); for (const t of l) dun.sel.add(t.id); dun.hit = l.length === 1 ? l[0].id : null; areaPanel(); dunDraw(); return l; }
 function areaDrop(a) { dun.areas = dun.areas.filter(q => q !== a); dun.sel.clear(); areaPanel(); dunDraw(); }

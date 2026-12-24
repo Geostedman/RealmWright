@@ -64,6 +64,8 @@ function landSound(x, y) {
   if (b === B.SWAMP && !cold) m.frogs = .8; if (b === B.SPECIAL) m.hum = .6; if (dark && !cold && b !== B.DESERT) m.crickets = .8; else if (!dark && !cold) { if (b === B.JUNGLE) m.jungle = 1; else if (b === B.FOREST || b === B.TAIGA) m.birds = 1; else if (b === B.GRASS || b === B.SAVANNA) m.birds = .5; } return m;
 }
 // what should be heard now
+// what the weather adds, and what it hushes
+const skySound = (m, w) => { const add = (m, o) => { for (const q in o) m[q] = Math.max(m[q] || 0, o[q]); }; if (w !== 'clear') { delete m.birds; delete m.jungle; delete m.gulls; if (w !== 'wind') delete m.crickets; add(m, { wind: { wind: .9 }, rain: { rain: 1 }, storm: SOUNDSCAPES.storm[1], snow: { wind: .5 }, blizzard: { gale: 1 }, sand: { gale: .9 } }[w] || {}); } };
 function soundMix() {
   const add = (m, o, k = 1) => { for (const q in o) m[q] = Math.max(m[q] || 0, o[q] * k); return m; }, here = dun && !$('#dun').hidden; let m = {};
   if (Sound.scene !== 'auto') m = { ...SOUNDSCAPES[Sound.scene][1] };
@@ -72,10 +74,10 @@ function soundMix() {
     if (D.house) { add(m, SOUNDSCAPES[D.cellar || D.ruined ? 'dungeon' : PLAN_SCENE[p.about && p.about.plan] || 'quiet'][1]); if (D.level && !D.cellar) for (const k in m) m[k] *= .45; }   // upstairs, the room below is muffled
     else if (D.field) { add(m, landSound(p.x, p.y)); if (p.kind === 'camp') m.fire = .8; if (p.kind === 'portal' || p.kind === 'stones') m.hum = .6; if (p.kind === 'wreck') add(m, { sea: 1, gulls: .5 }); else if (wet) m.stream = .7; }
     else { add(m, SOUNDSCAPES[p.kind === 'cave' || p.kind === 'mine' || p.kind === 'lair' ? 'cave' : 'dungeon'][1]); if (p.kind === 'temple') m.hymn = .5; if (p.kind === 'mine') m.hammer = .25; if (dun.img && dun.img.anim && dun.img.anim.fires.length) m.fire = .3; if (!wet) delete m.stream; }
-    const w = skyNow(); if (w !== 'clear') { delete m.birds; delete m.jungle; delete m.gulls; if (w !== 'wind') delete m.crickets; add(m, { wind: { wind: .9 }, rain: { rain: 1 }, storm: SOUNDSCAPES.storm[1], snow: { wind: .5 }, blizzard: { gale: 1 }, sand: { gale: .9 } }[w] || {}); }
+    skySound(m, skyNow());
   } else {
     const [l, r] = map.inset, [x, y] = map.toWorld(l + (map.w - l - r) / 2, map.h / 2), T = world.T, sh = x > 0 && y > 0 && x < WW && y < WH ? shoreAt(T, x, y, .05) : -1, near = Math.min(1, .35 + map.s / 40); if (!veiled({ x, y })) { if (sh < 0) add(m, T.water[cellAt(clamp(x, 0, WW - 1), clamp(y, 0, WH - 1))] === 2 ? { stream: .3, wind: .3 } : { sea: 1, gulls: .2 }); else { add(m, landSound(x, y)); if (map.s > 12 && T.riverGap(x, y) < .4) m.stream = .6; if (map.s > 5 && nearWater(T, x, y, 1.2)) add(m, { sea: .5, gulls: .5 }); } }
-    if (map.s > 45) { const q = world.towns.find(t => !t.ruined && dist(t.x, t.y, x, y) < TOWN_KINDS[t.kind].r * 1.15); if (q) { const k = [1, .85, .6, .35][TOWN_KINDS[q.kind].rank], late = map.time < 6 || map.time > 21; m.crowd = k * (late ? .2 : .8); if (!late) m.hammer = .22 * k; } } for (const k in m) m[k] *= near;
+    if (map.s > 45) { const q = world.towns.find(t => !t.ruined && dist(t.x, t.y, x, y) < TOWN_KINDS[t.kind].r * 1.15); if (q) { const k = [1, .85, .6, .35][TOWN_KINDS[q.kind].rank], late = map.time < 6 || map.time > 21; m.crowd = k * (late ? .2 : .8); if (!late) m.hammer = .22 * k; } } for (const k in m) m[k] *= near; skySound(m, skyNear() > .3 ? SKYKEY : 'clear');
   }
   if (here && Sound.drums && dun.init && feat('initiative')) { for (const k in m) m[k] *= .55; m.drums = 1; if (m.chatter) m.chatter *= .3; } return m;
 }

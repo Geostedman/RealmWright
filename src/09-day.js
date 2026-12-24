@@ -53,6 +53,7 @@ function showTime(h) {
   b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h);
 }
 function wireDay() {
+  wireSky();
   const i = $('#day input'); if (!i) return; const set = h => { showTime(h); if (h === NOON) delete root.time; else root.time = h; if (!PLAYER) stash(); };
   $('#cal').addEventListener('change', e => { const k = e.target.value; if (k === 'summer') delete root.season; else root.season = k; showSeason(k); if (!PLAYER) stash(); });
   i.addEventListener('input', () => set(+i.value)); i.addEventListener('dblclick', () => set(NOON));

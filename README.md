@@ -14,6 +14,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Marketplaces**: every market hall and port market has its own merchants, each with a stall and goods nobody else there sells. Go in and tap one to see their wares, or ask the warden to search the whole market.
 - **3D**: the 3D button tilts the map. Drag with the middle button, or hold Shift and drag, up and down to tilt and sideways to turn. Two fingers twist it on a touch screen. The compass button faces north again. Every building stands up, from cottages to castles, and so do the towers, ruins, camps and caves in the wild
 - **Time and season**, at the bottom of the map: drag the sun from midnight to midnight to change the light, and pick fall, winter, spring or summer to change the colors, trees and snowline. The players' screen follows along
+- **Weather**, beside the season: rain, storms, snow, wind or sand over the towns. Zoom in on one to see it. **Changing with the place** moves on by itself every few minutes, and as the hours go by. It follows where the party is: the climate, season, time of day, height and how close the sea is. An encounter outdoors can follow it too, under View
 - **Lighthouses** stand on the coasts. Click one to ask its keeper about work nearby
 - **Clocks** under a dungeon's pin show roughly how long it takes to play, from 1 (about an hour) to 5 (three evenings or more). Edit the place to set your own
 - **New layout**, inside an encounter map, redraws it with the number of floors, length and size you choose
@@ -37,6 +38,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Unexplored map**: turn it on in the party panel and players start with blank paper that fills in as the party travels. In each new town they hear of places nearby, which show as question marks. Uncover or cover areas by hand with a brush
 - **Add place**: put new towns, dungeons or landmarks on the map at any time
 - **Spells and areas**, beside an encounter map, puts a circle, cone, line or square on the grid. Everyone inside is selected, ready for damage or a condition. In a fight, picking a spell starts it at once. Cones, Thunderwave and others that come from their caster start at the character you clicked, or whoever's turn it is. Spirit guardians goes along when its caster moves. Areas such as Web can stay for a number of rounds
+- **Spells show when they are cast**: Fireball bursts, Lightning bolt flashes, and Web, Wall of fire or Spirit guardians stay and move while they last. The players' screen shows it too. Turn it off with Spell effects in Settings
 - **Roll initiative** opens a fight with a VS banner: the party on one side, the foes on the other, on your screen and the players' screen. Foes hidden by the fog of war are not named there
 - **Players see HP bars**, under View on an encounter map and in Settings: turn it off and players no longer see how hurt anybody is. You still do, on your own map
 - **Conditions**, such as poisoned or prone, show as badges on markers. Right-click a marker to add them, with rounds that count down as you step through initiative
@@ -48,6 +50,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Handouts** are letters, wanted posters and treasure maps made from your world, shown on the players' screen
 - **Beside an encounter map**, the panel has three tabs: Rooms, Party and Fight. It turns to Fight when you roll initiative. What the map shows is under View, and the rest is under More
 - **Settings**, under More at the top right, has a search box and turns features on or off one by one: 3D, shadows, seasons, factions, guilds, shopping, fog of war, initiative and more. Things are only hidden, never deleted. The settings apply to all your worlds, the players' screen and the files you share. **Drawing detail**, at the top, can be full, lighter for older computers, or automatic, which switches to lighter if the map cannot keep up
+- **Hardware acceleration**: if the browser is drawing without the graphics card, a card says so and shows where to turn it on. Settings shows whether it is on
 - **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser
 - **Share**: writes one `.html` file with the world inside
   - *For players*: view only. Notes, secrets and hidden places are removed from the file
@@ -69,6 +72,9 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `04-names.js` | name, shop and description writers |
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
 | `06-city.js`, `07-dungeon.js`, `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
+| `09-spells.js`, `09-casts.js` | spell areas, conditions, and what each spell looks like |
+| `09-day.js`, `09-sky.js` | time of day, and the weather over towns |
+| `09-boost.js` | the card about hardware acceleration |
 | `07-merchants.js` | the merchants of each marketplace and what they sell |
 | `04-races.js`, `09-factions.js` | peoples, and faction land and relations |
 | `06-harbor.js` | harbor offices, trading ports, shipyards, sea routes and boats for hire or sale |
@@ -78,7 +84,6 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `09-shops.js` | what every kind of shop sells, and talking to the shopkeeper |
 | `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |
-| `09-spells.js` | spell areas and conditions |
 | `09-sounds.js` | background sound |
 | `09-guide.js` | the first visit: making a world, adding the party, the tour and the getting started list |
 | `09-touch.js` | press and hold, and two-finger zoom, for tablets |

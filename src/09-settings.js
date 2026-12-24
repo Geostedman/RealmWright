@@ -52,12 +52,13 @@ const FEATURES = [
     ['versus', 'Fight opening', 'A banner with both sides when initiative starts', 'initiative'],
     ['hpbars', 'Health bars for players', 'Off hides everyone\'s HP on their screens', 'maps'],
     ['spells', 'Spell areas', 'Circles and cones that select everyone inside', 'maps'],
+    ['casts', 'Spell effects', 'Fire, frost and light when a spell is cast', 'spells'],
     ['conditions', 'Conditions', 'Poisoned, prone and so on, with rounds left', 'maps'],
     ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],
     ['stats', 'Stat blocks', 'For monsters and guards', 'maps'],
     ['traps', 'Traps', 'On the map and in the notes', 'maps'],
     ['treasure', 'Treasure', 'Chests, and what they hold', 'maps'],
-    ['weather', 'Weather', 'Rain, snow, wind and sand', 'maps'],
+    ['weather', 'Weather', 'Rain, snow, wind and sand'],
     ['light', 'Lighting', 'Darkness between the torches', 'maps'],
     ['anim', 'Animation', 'Moving water, grass and flames', 'maps'],
     ['grid', 'Grid', 'Squares, and names such as G6', 'maps']
@@ -94,7 +95,7 @@ function wearFeatures() {
 function setFeatures(next) {
   const was = new Set([...FEATURE.keys()].filter(feat)); OFF = next; keepOff();
   const turned = [...FEATURE.keys()].filter(id => feat(id) !== was.has(id)); if (!turned.length) return; const hit = (...l) => l.some(id => turned.includes(id));
-  wearFeatures(); map.dirty = true; if (pres && !pres.closed && pres.realmwright) { pres.realmwright.setFeatures([...OFF]); presView.last = ''; }
+  wearFeatures(); showSky(root.sky); map.dirty = true; if (pres && !pres.closed && pres.realmwright) { pres.realmwright.setFeatures([...OFF]); presView.last = ''; }
   if (hit('hpbars')) $$('#dun [data-d=hpbars]').forEach(i => { i.checked = feat('hpbars'); });
   if (turned.every(id => LAYERS.includes(id) || id === 'hpbars')) { if (dun && !$('#dun').hidden) dunDraw(); return; }
   if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
@@ -113,7 +114,7 @@ const setFeature = (id, on) => { const n = new Set(OFF); on ? n.delete(id) : n.a
 function openSettings() {
   const d = $('#dlg');
   d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><input type="search" name="look" placeholder="Search settings" aria-label="Search settings" autocomplete="off"><p data-intro>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
-  <label class="detail">Drawing detail<select name="speed"><option value="auto">Automatic: lighter if this computer struggles</option><option value="full">Full detail</option><option value="lite">Lighter, for older computers</option></select></label>
+  <label class="detail">Drawing detail<select name="speed"><option value="auto">Automatic: lighter if this computer struggles</option><option value="full">Full detail</option><option value="lite">Lighter, for older computers</option></select></label>${boostPhone() ? '' : `<p class="note boostline">Hardware acceleration is ${boostState()}.${boostState() === 'on' ? '' : ' <button type="button" class="btn small" data-boost>Show me how to turn it on</button>'}</p>`}
   <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div><p class="note" data-none role="status"></p></div>
   <div class="end"><button type="button" class="btn" data-all>Turn everything on</button>${MODE === 'app' ? '<button type="button" class="btn" data-guide>Show me around</button>' : ''}<button class="btn solid">Done</button></div></form>`;
   const sync = () => { $('[name=speed]', d).value = SPEED === 'auto-lite' ? 'auto' : SPEED; $$('.setlist input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
@@ -127,5 +128,6 @@ function openSettings() {
   $('form', d).onchange = e => { if (e.target === look) return; if (e.target.name === 'speed') return setSpeed(e.target.value); setFeature(e.target.value, e.target.checked); sync(); };
   $('[data-all]', d).onclick = () => { setFeatures(new Set()); sync(); $('.end .solid', d).focus(); };
   const g = $('[data-guide]', d); if (g) g.onclick = () => { d.close(); tourStart(() => guideStart(true)); };
+  const b = $('[data-boost]', d); if (b) b.onclick = () => boostAsk(true);
   sync(); d.showModal();
 }

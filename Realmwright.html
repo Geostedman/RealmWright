@@ -209,6 +209,12 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 #cal { flex: none; display: grid; grid-template-columns: 1fr 1fr; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-top-width: 6px; border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; overflow: hidden; }
 #cal label { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 6px; font: 600 13px/1.35 var(--serif); cursor: pointer; } #cal label:hover { background: var(--shade); } #cal label:has(:checked) { background: var(--ink); color: var(--paper); } #cal label:has(:focus-visible) { outline: 2px solid var(--mute); outline-offset: -3px; }
 #cal input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#weather { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 3px 8px 5px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; font: 600 13px/1.35 var(--serif); }
+#weather[hidden] { display: none; } #weather select { font: 600 14px/1.2 var(--serif); padding: 3px 4px; min-height: 28px; max-width: 108px; }
+#boost { position: fixed; z-index: 60; right: 14px; top: 72px; width: min(400px, calc(100vw - 28px)); max-height: calc(100vh - 90px); overflow: auto; padding: 14px 16px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-top-width: 6px; border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; font: 16px/1.4 var(--serif); }
+#boost h2 { margin: 0 0 6px; font-size: 20px; } #boost p { margin: 0 0 8px; } #boost ol { margin: 0 0 8px; padding-left: 22px; } #boost li { margin: 0 0 6px; } #boost .row { display: flex; gap: 8px; align-items: center; margin-top: 4px; } #boost code { user-select: all; overflow-wrap: anywhere; } #boost .end { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; } #boost [hidden] { display: none; }
+#skyfall { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#skyfall[hidden] { display: none; }
 #day { --at: .5; position: relative; flex: 1; min-width: 0; height: 58px; }
 #day .sky { position: absolute; left: 0; right: 0; bottom: 4px; height: 26px; border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; }
 #day .orb { position: absolute; left: calc(18px + var(--at) * (100% - 36px)); bottom: -1px; width: 36px; height: 36px; margin-left: -18px; pointer-events: none; }
@@ -5344,6 +5350,112 @@ function workTiles(v, tag, need, ms, fresh, make, put) {
   return made;
 }
 
+// ---------- hardware acceleration: noticing that the browser draws without the graphics card, and showing where to turn it on ----------
+// A page may not change that itself. The card stays out of the way of whatever else is open, and is not shown on phones, where there is no such switch
+const BOOST_KEY = 'realmwright.boost';
+const BOOST_HOW = {
+  Edge: ['edge://settings/system', 'Use graphics acceleration when available'], Chrome: ['chrome://settings/system', 'Use graphics acceleration when available'], Brave: ['brave://settings/system', 'Use graphics acceleration when available'], Opera: ['opera://settings/system', 'Use graphics acceleration when available'],
+  Firefox: ['about:preferences#general', 'Use hardware acceleration when available', 'Scroll to Performance and untick "Use recommended performance settings".']
+};
+// 'on', or 'off' when WebGL is missing or drawn by the processor
+function boostState() {
+  if (boostState.is) return boostState.is; const open = how => { const c = document.createElement('canvas'); return c.getContext('webgl2', how) || c.getContext('webgl', how); }, shut = gl => { const e = gl && gl.getExtension('WEBGL_lose_context'); if (e) e.loseContext(); };
+  let gl = null, is = 'off'; try { gl = open({ failIfMajorPerformanceCaveat: true }); if (gl) { const e = /firefox/i.test(navigator.userAgent) ? null : gl.getExtension('WEBGL_debug_renderer_info'); is = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) ? 'off' : 'on'; } } catch { is = 'off'; } finally { shut(gl); }
+  return boostState.is = is;
+}
+const boostPhone = () => /android|iphone|ipad|mobile/i.test(navigator.userAgent) || /mac/i.test(navigator.platform) && navigator.maxTouchPoints > 1;
+const boostName = () => { const u = navigator.userAgent; return /edg\//i.test(u) ? 'Edge' : /opr\//i.test(u) ? 'Opera' : navigator.brave ? 'Brave' : /firefox/i.test(u) ? 'Firefox' : /chrome/i.test(u) ? 'Chrome' : ''; };
+function boostAsk(asked) {
+  const popout = () => { try { return !!(window.opener && window.opener.realmwright); } catch { return false; } }; let e = $('#boost');
+  if (!asked) { try { if (localStorage.getItem(BOOST_KEY) || sessionStorage.getItem(BOOST_KEY)) return; } catch { /* storage blocked: ask */ } if (boostPhone() || popout() || boostState() === 'on') return; if ($('#dlg').open) return void setTimeout(boostAsk, 1500); }
+  const how = BOOST_HOW[boostName()]; if (e) e.remove(); e = document.createElement('section'); e.id = 'boost'; e.setAttribute('role', 'region'); e.setAttribute('aria-label', 'Hardware acceleration');
+  e.innerHTML = `<h2>Hardware acceleration is off</h2><p>Your browser is drawing without the graphics card, so the map and anything in 3D will be slow and choppy.</p><div data-how hidden>${how ? `<ol><li>Copy this address and paste it into the address bar of a new tab:<span class="row"><code>${how[0]}</code><button type="button" class="btn small" data-b="copy">Copy</button></span></li>${how[2] ? `<li>${how[2]}</li>` : ''}<li>Turn on <b>${how[1]}</b>.</li><li>Close ${boostName()} completely and open it again.</li></ol>` : '<p>Look for "hardware acceleration" or "graphics acceleration" in the settings of your browser, turn it on, and restart the browser.</p>'}<p class="note">Is it on already? Then update the graphics driver of this computer.</p></div>
+  <div class="end"><button type="button" class="btn" data-b="never">Don't ask again</button><button type="button" class="btn" data-b="later">Not now</button><button type="button" class="btn solid" data-b="how">Show me how</button></div>`;
+  // an open dialog covers everything else on the page, so from the settings the card goes inside it
+  ($('#dlg').open ? $('#dlg') : document.body).append(e); const show = () => { $('[data-how]', e).hidden = false; $('[data-b=how]', e).hidden = true; }; if (asked) show();
+  e.onclick = async v => { const b = v.target.closest('[data-b]'); if (!b) return; const k = b.dataset.b; if (k === 'how') return show(); if (k === 'copy') { try { await navigator.clipboard.writeText(how[0]); b.textContent = 'Copied'; } catch { getSelection().selectAllChildren($('code', e)); b.textContent = 'Press Ctrl+C'; } return; } try { (k === 'never' ? localStorage : sessionStorage).setItem(BOOST_KEY, 'off'); } catch { /* storage blocked: it asks again next time */ } e.remove(); };
+}
+
+// ---------- what a spell looks like: a burst, a spray, a bolt when it is cast, and what keeps moving while it lasts ----------
+// Worked out from the time since the cast and nothing else, so every screen shows the same. Drawn from places on the floor and a height above it,
+// all in squares: at(x, y, height) gives [across, down, size of a square there], for the flat map as for any other view of it
+const CAST_LOOK = {
+  'Fireball': 'burst', 'Burning hands': 'spray', 'Lightning bolt': 'bolt', 'Cone of cold': 'spray', 'Thunderwave': 'wave', 'Shatter': 'shatter', 'Ice storm': 'hail', 'Dragon\'s breath, 30 ft': 'spray', 'Dragon\'s breath, 60 ft': 'spray', 'Sleep': 'stars', 'Bless or cure, 30 ft': 'bless',
+  'Web': 'web', 'Fog cloud': 'cloud', 'Darkness': 'cloud', 'Stinking cloud': 'cloud', 'Cloudkill': 'cloud', 'Moonbeam': 'beam', 'Spirit guardians': 'spirits', 'Wall of fire': 'flames', 'Entangle': 'vines', 'Silence': 'hush'
+};
+const CAST_TIME = { burst: 1.9, spray: 1.35, bolt: .85, wave: 1.1, shatter: 1.2, hail: 1.8, stars: 1.9, bless: 1.9, ray: .9 };        // seconds. The others last as long as the spell
+const CAST_TONES = { fire: L('#fff6c9|#ffbf3f|#ea5a1c|#5c2b22'), cold: L('#ffffff|#cdeeff|#77bce6|#3a78a8'), storm: L('#ffffff|#fff2a0|#ffd130|#a87a00'), poison: L('#eaf7ae|#a9d352|#5f9a3a|#34561f'), arcane: L('#f6edff|#cdaeff|#9168e2|#4b3390'), dark: L('#77708a|#4a4458|#262131|#0f0c14'), light: L('#fffef2|#fff0b4|#f3ce58|#b58a28'), plain: L('#ffffff|#ece6da|#bdb29e|#7f7461') };
+// a spell of the storyteller's own goes by its shape, its color and whether it stays
+const castLook = a => CAST_LOOK[a.name] || (a.left ? a.color === 'fire' ? 'flames' : /cold|poison|dark|plain/.test(a.color) ? 'cloud' : 'hush' : a.shape === 'cone' ? 'spray' : a.shape === 'line' ? a.color === 'storm' ? 'bolt' : 'ray' : 'burst');
+// when each was cast, on this screen's clock. What was already there when the map opened has been cast long ago
+const castAt = new Map(), castStart = (id, fresh = true) => { if (!castAt.has(id)) { if (castAt.size > 300) castAt.clear(); castAt.set(id, fresh ? performance.now() : -1e7); } }, castAge = id => (performance.now() - (castAt.has(id) ? castAt.get(id) : -1e7)) / 1000;
+const castStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// A: { id, look, shape, x, y, a, R, color, has(x, y), src }. top: what is drawn over everybody, or else what lies under them. T: a clock for what keeps moving
+function castDraw(g, A, at, top, T) {
+  const t = castAge(A.id), look = A.look, over = CAST_TIME[look]; if (over ? !top || t > over : (/web|vines|hush|cloud/.test(look)) === top) return;
+  const seed = hashStr(A.id) % 99991, rnd = (i, j = 0) => hash01(seed, i, j), few = LITE ? .65 : 1, even = (i, k) => (i * k + rnd(0, k > .7 ? 8 : 9)) % 1, R = A.R, flat = !INK.ground, tone = flat ? [INK.paper, mixCol(INK.paper, INK.ink, .15), mixCol(INK.paper, INK.ink, .5), INK.ink] : CAST_TONES[A.color] || CAST_TONES.arcane, ink = flat ? INK.ink : '#2a1c18', ease = v => 1 - (1 - clamp(v, 0, 1)) ** 3, grow = ease(t / 1.1), pi = Math.PI, ca = Math.cos(A.a || 0), sa = Math.sin(A.a || 0);
+  const round = [], puff = (x, y, h, r, c, free) => { if (r <= .01 || !free && !A.has(x, y)) return; const p = at(x, y, h); if (p) round.push([p[0], p[1], r * p[2], c]); };
+  const puffs = (line = true) => { if (line) { g.fillStyle = ink; g.beginPath(); for (const [x, y, r] of round) { const e = r + Math.min(3, .8 + r * .09); g.moveTo(x + e, y); g.arc(x, y, e, 0, 7); } g.fill(); } for (const [x, y, r, c] of round) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } round.length = 0; };
+  // a line through places [x, y, height], broken where the spell does not reach
+  const line = (P, w, c, edge = true, free) => { for (const [k, col] of edge ? [[w + .07, ink], [w, c]] : [[w, c]]) { let on = false, u = 0; g.beginPath(); for (const [x, y, h] of P) { const p = (free || A.has(x, y)) && at(x, y, h || 0); if (!p) { on = false; continue; } on ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); on = true; u = Math.max(u, p[2]); } g.strokeStyle = col; g.lineWidth = Math.max(.6, k * u); g.stroke(); } };
+  const spike = (x, y, h, r, turn, slim, c) => { if (r < .01 || !A.has(x, y)) return; const p = at(x, y, h); if (!p) return; const k = r * p[2], C = Math.cos(turn) * k, D = Math.sin(turn) * k; g.beginPath(); g.moveTo(p[0] + C, p[1] + D); g.lineTo(p[0] - D * slim, p[1] + C * slim); g.lineTo(p[0] - C, p[1] - D); g.lineTo(p[0] + D * slim, p[1] - C * slim); g.closePath(); g.fillStyle = c; g.strokeStyle = ink; g.lineWidth = Math.max(.8, k * .14); g.stroke(); g.fill(); };
+  const star = (x, y, h, r, c) => { if (r < .01 || !A.has(x, y)) return; const p = at(x, y, h); if (!p) return; const k = r * p[2]; g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * pi / 4 - pi / 2, e = i % 2 ? k * .34 : k; g.lineTo(p[0] + Math.cos(a) * e, p[1] + Math.sin(a) * e); } g.closePath(); g.fillStyle = c; g.strokeStyle = ink; g.lineWidth = Math.max(.8, k * .16); g.stroke(); g.fill(); };
+  const ring = (x, y, r, w, c, h = .05) => line(Array.from({ length: 49 }, (_, i) => [x + Math.cos(i * pi / 24) * r, y + Math.sin(i * pi / 24) * r, h]), w, c), stage = s => tone[s < .22 ? 0 : s < .48 ? 1 : s < .76 ? 2 : 3], inside = i => { const v1 = even(i, .7548777), v2 = even(i, .5698403), a = v1 * 2 * pi, r = Math.sqrt(v2) * R; return A.shape === 'square' ? [A.x + (v1 - .5) * R, A.y + (v2 - .5) * R] : A.shape === 'line' || A.shape === 'cone' ? (() => { const u = Math.max(.5, (A.shape === 'cone' ? Math.sqrt(v1) : v1) * R), v = (v2 - .5) * (A.shape === 'cone' ? u : 1); return [A.x + ca * u - sa * v, A.y + sa * u + ca * v]; })() : [A.x + Math.cos(a) * r, A.y + Math.sin(a) * r]; };
+  const reach = () => { let l = .5; while (l < R && A.has(A.x + ca * (l + .25), A.y + sa * (l + .25))) l += .25; return Math.min(l + .2, R); };
+  g.save(); g.lineCap = g.lineJoin = 'round';
+  if (look === 'burst') {
+    const lead = A.src ? .38 : 0, v = t - lead, big = Math.max(1, (R / 4) ** .5), half = A.shape === 'square' ? R / 2 : R;
+    if (v < 0) { for (let i = 7; i >= 0; i--) { const u = t / lead - i * .055; if (u > 0) puff(lerp(A.src[0], A.x, u), lerp(A.src[1], A.y, u), .8 + .9 * Math.sin(u * pi) * .6, .27 * (1 - i * .1), tone[Math.min(3, i >> 1)], true); } puffs(); }
+    else {
+      if (v < .24) { g.globalAlpha = .85 * (1 - v / .24); const p = at(A.x, A.y, .1); if (p) { g.fillStyle = tone[0]; g.beginPath(); for (let i = 0; i <= 40; i++) { const a = i * pi / 20; let r = half * ease(v / .2); while (r > .2 && !A.has(A.x + Math.cos(a) * r, A.y + Math.sin(a) * r)) r -= .25; const q = at(A.x + Math.cos(a) * r, A.y + Math.sin(a) * r, .1); if (q) g.lineTo(q[0], q[1]); } g.fill(); } g.globalAlpha = 1; }
+      const n = Math.round(clamp(R * R * 9, 34, 170) * few), l = []; for (let i = 0; i < n; i++) { const [px, py] = inside(i), far = Math.hypot(px - A.x, py - A.y) / half, s = (v - .16 * far) / (.62 + .5 * rnd(i, 3)); if (s <= 0 || s >= 1) continue; const e = ease(s * 2.6 + .25); l.push([s, lerp(A.x, px, e), lerp(A.y, py, e), .15 + s * (.5 + 1.1 * rnd(i, 4)), (.38 + .34 * rnd(i, 5)) * Math.sin(pi * s ** .55) * big]); }
+      l.sort((a, b) => b[0] - a[0]); for (const [s, x, y, h, r] of l) puff(x, y, h, r, stage(s)); puffs(); for (let i = 0; i < 22 * few; i++) { const [x, y] = inside(i + 500), s = (v - .2 - .4 * rnd(i, 6)) / .8; if (s > 0 && s < 1) puff(x, y, .3 + s * 2.4, .06 * (1 - s), tone[1]); } puffs();
+    }
+  } else if (look === 'spray') {
+    const cold = A.color === 'cold', n = Math.round(clamp(R * 24, 60, 200) * few), l = []; for (let i = 0; i < n; i++) { const s = (t - .62 * i / n) / (.42 + .28 * rnd(i, 2)); if (s <= 0 || s >= 1) continue; const u = .55 + (R - .55) * s ** .8 * (.55 + .45 * rnd(i, 4) ** .4), v = (even(i, .618034) - .5) * u * .95; l.push([s, A.x + ca * u - sa * v, A.y + sa * u + ca * v, .5 + .35 * s * (rnd(i, 5) - .2), i, u]); } l.sort((a, b) => b[0] - a[0]);
+    for (const [s, x, y, h, i, u] of l) if (!cold || i % 3 === 0) puff(x, y, h, (.16 + .07 * Math.min(u, 6)) * Math.sin(pi * s ** .5) * (.8 + .6 * rnd(i, 6)), cold ? tone[s < .5 ? 0 : 1] : stage(s)); puffs(); if (cold) for (const [s, x, y, h, i] of l) if (i % 3) { const p = at(x, y, h), q = at(x + ca * .3, y + sa * .3, h); if (p && q) spike(x, y, h, (.2 + .16 * rnd(i, 6)) * Math.sin(pi * s ** .6), Math.atan2(q[1] - p[1], q[0] - p[0]), .3, tone[i % 2]); }
+  } else if (look === 'bolt' || look === 'ray') {
+    const l = reach(), out = Math.min(1, t / .09), fade = clamp((over - t) / .3, 0, 1), beat = Math.floor(t * 17), wild = look === 'bolt' ? 1 : 0, path = (k, wide, from = .45, to = l * out) => { const m = Math.max(2, Math.ceil((to - from) / .55)); return Array.from({ length: m + 1 }, (_, i) => { const u = lerp(from, to, i / m), v = i && i < m ? (hash01(seed + beat, i, k) - .5) * wide : 0; return [A.x + ca * u - sa * v, A.y + sa * u + ca * v, .75]; }); };
+    g.globalAlpha = fade; const main = path(1, .75 * wild); line(main, .3 * fade, tone[2]); line(main, .15 * fade, tone[0], false); if (wild) { line(path(2, .95), .07, tone[1], false); for (let i = 0; i < 6; i++) { const u = l * out * (.12 + .8 * hash01(seed + beat, i, 5)), v = (i % 2 ? 1 : -1), e = .5; line([[A.x + ca * u, A.y + sa * u, .75], [A.x + ca * (u + .3) - sa * v * .22, A.y + sa * (u + .3) + ca * v * .22, .95], [A.x + ca * (u + e) - sa * v * .44, A.y + sa * (u + e) + ca * v * .44, .5]], .05, tone[1]); } } if (out === 1) for (let i = 0; i < 12; i++) { const a = rnd(i, 1) * 2 * pi, r = ease((t - .09) / .4) * .7; star(A.x + ca * (l - .3) + Math.cos(a) * r, A.y + sa * (l - .3) + Math.sin(a) * r, .7 + rnd(i, 2) * .4, .17 * fade, tone[i % 2]); }
+  } else if (look === 'wave') {
+    const [x, y] = A.from || [A.x, A.y], far = A.shape === 'square' && A.from ? R + .5 : R; for (let i = 0; i < 3; i++) { const s = (t - i * .13) / .62; if (s > 0 && s < 1) { g.globalAlpha = 1 - s * s; ring(x, y, ease(s) * far * 1.25, .2 * (1 - s) + .05, tone[i], .25); } } g.globalAlpha = 1;
+    for (let i = 0; i < 46 * few; i++) { const [px, py] = inside(i), s = (t - .25 * Math.hypot(px - x, py - y) / far) / .75; if (s <= 0 || s >= 1) continue; const e = ease(s) * .9, a = Math.atan2(py - y, px - x); puff(px + Math.cos(a) * e, py + Math.sin(a) * e, .15 + .5 * s, .2 * Math.sin(pi * s), flat ? tone[0] : i % 3 ? '#d8cbb0' : tone[1]); } puffs();
+  } else if (look === 'shatter') {
+    const s = t / over, l = ease(t / .22); if (s < .6) { g.globalAlpha = 1 - s / .6; ring(A.x, A.y, R * ease(t / .45), .12, tone[1], .1); g.globalAlpha = 1; } g.globalAlpha = clamp((1 - s) * 2.5, 0, 1); for (let i = 0; i < 10; i++) { const a = (i + rnd(i, 1) * .7) / 10 * 2 * pi; line(Array.from({ length: 6 }, (_, k) => { const r = k / 5 * R * l * (.7 + .3 * rnd(i, 2)), b = a + (rnd(i, k + 3) - .5) * .5 * (k ? 1 : 0); return [A.x + Math.cos(b) * r, A.y + Math.sin(b) * r, .02]; }), .07, tone[0]); } g.globalAlpha = 1;
+    for (let i = 0; i < 44 * few; i++) { const a = rnd(i, 1) * 2 * pi, e = (t - .05) / (.55 + .5 * rnd(i, 2)); if (e > 0 && e < 1) spike(A.x + Math.cos(a) * R * e * rnd(i, 3) ** .5, A.y + Math.sin(a) * R * e * rnd(i, 3) ** .5, 5 * e * (1 - e) * (.4 + rnd(i, 4)), (.12 + .14 * rnd(i, 5)) * (1 - e * .5), i + t * 9 * (rnd(i, 6) - .5), .4, tone[i % 3]); }
+  } else if (look === 'hail') {
+    for (let i = 0; i < clamp(R * R * 7, 40, 150) * few; i++) { const [x, y] = inside(i), v = t - 1.25 * rnd(i, 3), s = v / .3; if (s > 0 && s < 1) { const h = 5.5 * (1 - s); line([[x, y, h + .9], [x, y, h + .2]], .04, tone[1], false); spike(x, y, h, .17 + .13 * rnd(i, 4), pi / 2, .5, tone[i % 2]); } else if (s >= 1 && s < 2) for (let k = 0; k < 4; k++) puff(x + Math.cos(k * 1.6 + i) * .3 * (s - 1), y + Math.sin(k * 1.6 + i) * .3 * (s - 1), .12 + .4 * (s - 1) * (2 - s), .09 * (2 - s), tone[0]); } puffs();
+  } else if (look === 'stars' || look === 'bless') {
+    const up = look === 'bless'; if (t < .9) { g.globalAlpha = 1 - t / .9; ring(A.x, A.y, R * ease(t / .8), .11, tone[1]); g.globalAlpha = 1; } for (let i = 0; i < clamp(R * R * 2.2, 20, 80) * few; i++) { const [x, y] = inside(i), s = (t - .8 * rnd(i, 3)) / 1.05; if (s <= 0 || s >= 1) continue; const sway = .16 * Math.sin(t * 4 + i); star(x + sway, y, up ? .1 + 2.1 * s : 2.2 * (1 - s) + .1, (.15 + .15 * rnd(i, 4)) * Math.sin(pi * s), tone[i % 3]); }
+  } else if (look === 'cloud') {
+    const n = Math.round(clamp(R * R * 2.6, 14, 70) * few); for (let i = 0; i < n; i++) { const [x, y] = inside(i), px = lerp(A.x, x, grow) + .4 * Math.sin(T * .42 + i * 2.4), py = lerp(A.y, y, grow) + .32 * Math.cos(T * .35 + i * 1.7); if (!A.has(px, py)) continue; const p = at(px, py, .25 + .25 * rnd(i, 5)); if (!p) continue; const r = (.65 + .55 * rnd(i, 4)) * grow * p[2]; const G = g.createRadialGradient(p[0], p[1], r * .2, p[0], p[1], r), c = tone[A.color === 'dark' ? 2 + i % 2 : i % 3]; G.addColorStop(0, c + (A.color === 'dark' ? 'b0' : '80')); G.addColorStop(.7, c + '48'); G.addColorStop(1, c + '00'); g.fillStyle = G; g.beginPath(); g.arc(p[0], p[1], r, 0, 7); g.fill(); }
+  } else if (look === 'beam') {
+    const r = Math.max(.4, R - .15) * grow, tall = 5, a = at(A.x - r, A.y, 0), b = at(A.x + r, A.y, 0), c = at(A.x, A.y, tall), o = at(A.x, A.y, 0), f = at(A.x, A.y + r, 0); if (a && b && c && o && f && A.has(A.x - .01, A.y - .01)) { const w = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, k = Math.max(w * .3, Math.abs(f[1] - o[1])), G = g.createLinearGradient(0, o[1] + k, 0, c[1]); G.addColorStop(0, tone[1] + 'a0'); G.addColorStop(1, tone[0] + '00'); g.globalAlpha = .75 + .15 * Math.sin(T * 2); g.fillStyle = G; g.beginPath(); g.moveTo(c[0] - w * .8, c[1]); g.lineTo(o[0] - w, o[1]); g.ellipse(o[0], o[1], w, Math.min(w, k), 0, pi, 0, true); g.lineTo(c[0] + w * .8, c[1]); g.closePath(); g.fill(); g.globalAlpha = 1; }
+    for (let i = 0; i < 9; i++) { const s = (T * .3 + rnd(i, 1)) % 1, e = rnd(i, 2) * 2 * pi; star(A.x + Math.cos(e) * r * .7 * rnd(i, 3), A.y + Math.sin(e) * r * .7 * rnd(i, 3), 2.6 * (1 - s), .1 * Math.sin(pi * s) * grow, tone[0]); }
+  } else if (look === 'spirits') {
+    const n = Math.round(clamp(R * 2.2, 4, 9)), all = []; for (let i = 0; i < n; i++) { const a0 = i / n * 2 * pi + T * .85, r = R * (.62 + .2 * (i % 2)) * grow, h = .75 + .18 * Math.sin(T * 2.1 + i * 1.9), spot = k => [A.x + Math.cos(a0 - k * .13) * r, A.y + Math.sin(a0 - k * .13) * r, h - k * .05]; for (let k = 6; k >= 0; k--) { const [x, y, z] = spot(k); puff(x, y, z, (k ? .19 * (1 - k * .13) : .22) * grow, k < 3 ? tone[0] : tone[1]); } all.push(spot(0)); } g.globalAlpha = .9; puffs(); g.fillStyle = ink; for (const [x, y, z] of all) { const p = A.has(x, y) && at(x, y, z + .02); if (p) for (const s of [-1, 1]) { g.beginPath(); g.arc(p[0] + s * p[2] * .075, p[1], p[2] * .035 * grow, 0, 7); g.fill(); } }
+  } else if (look === 'flames') {
+    const l = [], put = (x, y, i) => { if (!A.has(x, y)) return; const p = at(x, y, 0); if (p) l.push([p[1], x, y, i, p]); }; if (A.shape === 'line') for (let u = .6, i = 0; u < R; u += .3, i++) put(A.x + ca * u - sa * (rnd(i, 1) - .5) * .5, A.y + sa * u + ca * (rnd(i, 1) - .5) * .5, i); else for (let i = 0; i < clamp(R * R * 1.6, 8, 60) * few; i++) put(...inside(i), i);
+    l.sort((a, b) => a[0] - b[0]); for (const [, x, y, i, p] of l) { const come = ease(t * 1.6 - (A.shape === 'line' ? i * .04 : rnd(i, 7) * .5)), tall = (1.15 + .35 * Math.sin(T * 7.3 + i * 2.1) + .2 * Math.sin(T * 12.7 + i)) * come, q = at(x + .1 * Math.sin(T * 5 + i * 1.3), y, tall); if (!q || come <= 0) continue; for (const [k, c, e] of [[1.1, ink, 1.06], [1, tone[2], 1], [.66, tone[1], .68], [.36, tone[0], .4]]) { const w = p[2] * .27 * k * come, X = lerp(p[0], q[0], e), Y = lerp(p[1], q[1], e); g.fillStyle = c; g.beginPath(); g.moveTo(X, Y); g.bezierCurveTo(X + w * .2, lerp(p[1], Y, .55), p[0] + w * 1.5, p[1] - w * .4, p[0], p[1] + w * .75); g.bezierCurveTo(p[0] - w * 1.5, p[1] - w * .4, X - w * .5, lerp(p[1], Y, .45), X, Y); g.fill(); } }
+  } else if (look === 'web') {
+    const half = (A.shape === 'square' ? R / 2 * 1.35 : R) * grow, n = 13, dir = i => (i + rnd(i, 1) * .5) / n * 2 * pi, len = i => half * (.72 + .28 * rnd(i, 2)); g.globalAlpha = .9; for (let i = 0; i < n; i++) line(Array.from({ length: 9 }, (_, k) => [A.x + Math.cos(dir(i)) * len(i) * k / 8, A.y + Math.sin(dir(i)) * len(i) * k / 8, .06]), .035, tone[0]); for (let r = 1; r < 6; r++) for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = [A.x + Math.cos(dir(i)) * len(i) * r / 6, A.y + Math.sin(dir(i)) * len(i) * r / 6, .06], b = [A.x + Math.cos(dir(j)) * len(j) * r / 6, A.y + Math.sin(dir(j)) * len(j) * r / 6, .06], m = [lerp((a[0] + b[0]) / 2, A.x, .1), lerp((a[1] + b[1]) / 2, A.y, .1), .06]; line([a, m, b], .025, tone[0]); }
+  } else if (look === 'vines') {
+    for (let i = 0; i < clamp(R * R * 1.5, 8, 40) * few; i++) { const [x, y] = inside(i), l = clamp(grow * 1.4 - rnd(i, 3) * .4, 0, 1), a = rnd(i, 4) * 2 * pi, turn = (rnd(i, 5) - .5) * 5, P = [[x, y, .03]]; let px = x, py = y; for (let k = 1; k <= 8 * l; k++) { const b = a + turn * k / 8 + .12 * Math.sin(T * 1.3 + i + k * .5); px += Math.cos(b) * .13; py += Math.sin(b) * .13; P.push([px, py, .03 + .3 * Math.sin(k / 8 * pi) * rnd(i, 6)]); } if (P.length < 2) continue; line(P, .085, tone[2]); for (let k = 2; k < P.length; k += 2) spike(P[k][0] + .07 * (k % 4 ? 1 : -1), P[k][1], P[k][2] + .04, .1, i + k, .5, tone[1]); }
+  } else if (look === 'hush') { for (let i = 0; i < 2; i++) { const s = (T * .28 + i / 2) % 1; g.globalAlpha = .75 * Math.sin(pi * s) * grow; ring(A.x, A.y, (A.shape === 'square' ? R / 2 : R) * (1 - s * .85), .06, tone[1]); } }
+  g.restore();
+}
+
+// ----- on the flat map -----
+// an area as castDraw wants it. f: what players have seen, or nothing for the storyteller
+function castOf(a, f) { const W = dun.D.w, s = areaCells(a), lit = (x, y) => !f || !!f[Math.floor(y) * W + Math.floor(x)]; return { id: a.id, look: castLook(a), shape: a.shape, x: a.x, y: a.y, a: a.a, R: areaReach(a), color: a.color, has: (x, y) => s.has(Math.floor(y) * W + Math.floor(x)) && lit(x, y), from: a.at, src: a.src && (!f || a.open && lit(...a.src)) ? a.src : null }; }
+const castMoves = l => l.some(a => castAge(a.id) < (CAST_TIME[castLook(a)] || 1.3));
+function drawCasts(g, img, players, top) {
+  if (drawCasts.off || !feat('spells') || !feat('casts') || !dun.areas || !dun.areas.length || castStill()) return; const P = img.P, f = players && dun.fog, T = dunAnimTimer ? performance.now() / 1000 % 1e4 : 0, at = (x, y, h) => [x * P, (y - h * .55) * P, P * (1 + h * .05)];
+  g.save(); g.translate(img.pad, img.pad); for (const a of dun.areas) if (!f || f[a.from[1] * dun.D.w + a.from[0]]) castDraw(g, castOf(a, f), at, top, T); g.restore(); if (top && !players) castRun();
+}
+// keeps drawing while a spell goes off, where the map itself stands still
+function castRun() { if (dunAnimTimer || castRun.on || !castMoves(dun.areas)) return; castRun.on = requestAnimationFrame(() => { castRun.on = 0; if (dun && dun.areas && !$('#dun').hidden) dunDraw(); }); }
+
 // ---------- time of day: the light over the world, and the lamps people put against the dark ----------
 const NOON = 12;
 // the colour of daylight by the hour, and how the same hour looks on the slider
@@ -5399,6 +5511,7 @@ function showTime(h) {
   b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h);
 }
 function wireDay() {
+  wireSky();
   const i = $('#day input'); if (!i) return; const set = h => { showTime(h); if (h === NOON) delete root.time; else root.time = h; if (!PLAYER) stash(); };
   $('#cal').addEventListener('change', e => { const k = e.target.value; if (k === 'summer') delete root.season; else root.season = k; showSeason(k); if (!PLAYER) stash(); });
   i.addEventListener('input', () => set(+i.value)); i.addEventListener('dblclick', () => set(NOON));
@@ -7892,12 +8005,13 @@ const FEATURES = [
     ['versus', 'Fight opening', 'A banner with both sides when initiative starts', 'initiative'],
     ['hpbars', 'Health bars for players', 'Off hides everyone\'s HP on their screens', 'maps'],
     ['spells', 'Spell areas', 'Circles and cones that select everyone inside', 'maps'],
+    ['casts', 'Spell effects', 'Fire, frost and light when a spell is cast', 'spells'],
     ['conditions', 'Conditions', 'Poisoned, prone and so on, with rounds left', 'maps'],
     ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],
     ['stats', 'Stat blocks', 'For monsters and guards', 'maps'],
     ['traps', 'Traps', 'On the map and in the notes', 'maps'],
     ['treasure', 'Treasure', 'Chests, and what they hold', 'maps'],
-    ['weather', 'Weather', 'Rain, snow, wind and sand', 'maps'],
+    ['weather', 'Weather', 'Rain, snow, wind and sand'],
     ['light', 'Lighting', 'Darkness between the torches', 'maps'],
     ['anim', 'Animation', 'Moving water, grass and flames', 'maps'],
     ['grid', 'Grid', 'Squares, and names such as G6', 'maps']
@@ -7934,7 +8048,7 @@ function wearFeatures() {
 function setFeatures(next) {
   const was = new Set([...FEATURE.keys()].filter(feat)); OFF = next; keepOff();
   const turned = [...FEATURE.keys()].filter(id => feat(id) !== was.has(id)); if (!turned.length) return; const hit = (...l) => l.some(id => turned.includes(id));
-  wearFeatures(); map.dirty = true; if (pres && !pres.closed && pres.realmwright) { pres.realmwright.setFeatures([...OFF]); presView.last = ''; }
+  wearFeatures(); showSky(root.sky); map.dirty = true; if (pres && !pres.closed && pres.realmwright) { pres.realmwright.setFeatures([...OFF]); presView.last = ''; }
   if (hit('hpbars')) $$('#dun [data-d=hpbars]').forEach(i => { i.checked = feat('hpbars'); });
   if (turned.every(id => LAYERS.includes(id) || id === 'hpbars')) { if (dun && !$('#dun').hidden) dunDraw(); return; }
   if (!feat('view3d') && map.tilt) map.setTilt(0, true); if (!feat('present') && pres && !pres.closed) pres.close();
@@ -7953,7 +8067,7 @@ const setFeature = (id, on) => { const n = new Set(OFF); on ? n.delete(id) : n.a
 function openSettings() {
   const d = $('#dlg');
   d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><input type="search" name="look" placeholder="Search settings" aria-label="Search settings" autocomplete="off"><p data-intro>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
-  <label class="detail">Drawing detail<select name="speed"><option value="auto">Automatic: lighter if this computer struggles</option><option value="full">Full detail</option><option value="lite">Lighter, for older computers</option></select></label>
+  <label class="detail">Drawing detail<select name="speed"><option value="auto">Automatic: lighter if this computer struggles</option><option value="full">Full detail</option><option value="lite">Lighter, for older computers</option></select></label>${boostPhone() ? '' : `<p class="note boostline">Hardware acceleration is ${boostState()}.${boostState() === 'on' ? '' : ' <button type="button" class="btn small" data-boost>Show me how to turn it on</button>'}</p>`}
   <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div><p class="note" data-none role="status"></p></div>
   <div class="end"><button type="button" class="btn" data-all>Turn everything on</button>${MODE === 'app' ? '<button type="button" class="btn" data-guide>Show me around</button>' : ''}<button class="btn solid">Done</button></div></form>`;
   const sync = () => { $('[name=speed]', d).value = SPEED === 'auto-lite' ? 'auto' : SPEED; $$('.setlist input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
@@ -7967,6 +8081,7 @@ function openSettings() {
   $('form', d).onchange = e => { if (e.target === look) return; if (e.target.name === 'speed') return setSpeed(e.target.value); setFeature(e.target.value, e.target.checked); sync(); };
   $('[data-all]', d).onclick = () => { setFeatures(new Set()); sync(); $('.end .solid', d).focus(); };
   const g = $('[data-guide]', d); if (g) g.onclick = () => { d.close(); tourStart(() => guideStart(true)); };
+  const b = $('[data-boost]', d); if (b) b.onclick = () => boostAsk(true);
   sync(); d.showModal();
 }
 
@@ -8126,6 +8241,58 @@ function keeperMark(g, img, t) {
   g.save(); g.fillStyle = '#f2b632'; g.strokeStyle = '#1d1a16'; g.lineWidth = P * .055; g.lineJoin = 'round'; g.beginPath(); g.arc(X, Y, r, Math.PI * .86, Math.PI * 2.62); g.lineTo(X - r * 1.05, Y + r * 1.15); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#1d1a16'; for (const k of [-1, 0, 1]) { g.beginPath(); g.arc(X + k * r * .48, Y, r * .15, 0, 7); g.fill(); } g.restore();
 }
 
+// ---------- the weather over towns: chosen beside the season and the hour, and falling over the map once a town is close enough to walk in ----------
+// Encounters outdoors keep their own weather, under View beside the encounter map
+// "Changing with the place" moves on by itself every few minutes, one step at a time, by the climate, season, hour, height and sea where the party is
+let SKYKEY = 'clear', skyShown = 'clear', skyLevel = 1;           // what the weather is, what is drawn right now, and how strongly while one gives way to the next
+const SKY_AUTO = 'auto', SKY_FADE = 9000, skyHtml = () => `<label id="weather" data-feat="weather"><b>Weather</b><select aria-label="Weather in towns" title="The weather over towns. Come close to one to see it">${Object.entries(WEATHERS).map(([k, w]) => `<option value="${k}">${w.name}</option>`).join('')}${PLAYER ? '' : `<option value="${SKY_AUTO}">Changing with the place</option>`}</select></label>`;
+const skyIsAuto = () => !!root && root.sky === SKY_AUTO && feat('weather');
+function showSky(k, now = true) {
+  const s = $('#weather select'), auto = k === SKY_AUTO; if (auto) k = root.skyIs; const was = SKYKEY; SKYKEY = WEATHERS[k] && feat('weather') ? k : 'clear';
+  if (s) { const o = $(`option[value=${SKY_AUTO}]`, s); if (o) o.textContent = auto ? `Changing: ${WEATHERS[SKYKEY].name}` : 'Changing with the place'; s.value = auto && o ? SKY_AUTO : SKYKEY; if (auto && !PLAYER) s.title = skyWhy(); else s.title = 'The weather over towns. Come close to one to see it'; }
+  if (now || matchMedia('(prefers-reduced-motion: reduce)').matches) { skyShown = SKYKEY; skyLevel = 1; } else if (was !== SKYKEY) skyFade(); if (SKYKEY !== 'clear') skyRun(); if (!PLAYER) skyTick();
+}
+// the old weather thins out before the new one comes
+function skyFade() { clearInterval(skyFade.t); let t0 = performance.now(); skyFade.t = setInterval(() => { const d = performance.now() - t0; t0 += d; if (skyShown !== SKYKEY) { skyLevel -= d / SKY_FADE; if (skyLevel <= 0 || skyShown === 'clear') { skyLevel = 0; skyShown = SKYKEY; } } else { skyLevel = Math.min(1, skyLevel + d / SKY_FADE); if (skyLevel === 1) clearInterval(skyFade.t); } }, 120); }
+function wireSky() { const s = $('#weather select'); if (s) s.addEventListener('change', () => { skyTo(s.value, true); if (!PLAYER) stash(); }); }
+function skyTo(k, own) { if (k === 'clear') delete root.sky; else root.sky = k; if (k === SKY_AUTO) { skyTick.next = 0; root.skyIs = SKYKEY; } else delete root.skyIs; showSky(root.sky, !own || k !== SKY_AUTO); }
+
+// ----- weather that changes by itself. Only the storyteller's copy decides; the others are told -----
+// where it is worked out for: the encounter outdoors on the screen, or else the party, or else what the map shows
+function skyPlace() { if (dun && dun.D && dun.D.field && !$('#dun').hidden) return [dun.poi.x, dun.poi.y]; const p = root.party; if (p && p.x != null) return [p.x, p.y]; return map.toWorld(map.w / 2, map.h / 2); }
+function skyClimate() {
+  const T = world.T, [x0, y0] = skyPlace(), x = clamp(x0, 0, WW - 1), y = clamp(y0, 0, WH - 1), i = cellAt(x, y), b = T.biome[i], hour = map.time == null ? NOON : map.time, S = SEASON, sand = b === B.DESERT || b === B.SAVANNA && world.doc.params.theme === 'desert', sea = nearWater(T, x, y, 2.5) ? 1 : 0, high = T.relief[i] === 2 ? 1 : T.relief[i] ? .45 : 0;
+  const temp = T.temp[i] + { winter: -.16, spring: -.02, summer: .05, fall: -.05 }[S] - nightAt(hour) * (sand ? .14 : .06), wet = clamp(T.moist[i] + (b === B.SWAMP || b === B.JUNGLE ? .3 : b === B.DESERT ? -.4 : 0) + sea * .1 + { winter: 0, spring: .12, summer: -.06, fall: .1 }[S], .02, 1.2); return { temp, wet, sand, sea, high, hour, cold: snowAt(T, i) > .5 || temp < .27 };
+}
+// how likely each kind is there and then
+function skyOdds(c) {
+  const rain = c.wet * 3.4, noon = smooth(12, 16, c.hour) * (1 - smooth(19, 22, c.hour)), o = { clear: 3.4 - c.wet * 1.6, wind: .8 + c.sea * .9 + c.high * .9 + (SEASON === 'fall' ? .4 : 0) };
+  if (c.cold) { o.snow = rain; o.blizzard = c.wet * (.35 + c.high * .9 + (SEASON === 'winter' ? .4 : 0)); } else { o.rain = rain * (c.sand ? .3 : 1); o.storm = rain * (c.sand ? .1 : .22 + (c.temp > .6 ? noon * .5 : 0) + c.sea * .12); } if (c.sand) o.sand = .8 + noon * .9; return o;
+}
+const skyWhy = () => { const c = skyClimate(); return `${[c.cold ? 'Cold' : c.temp > .72 ? 'Hot' : 'Mild', c.wet > .6 ? 'wet' : c.wet < .28 ? 'dry' : 'fairly dry', c.sea && 'by the sea', c.high && (c.high > .9 ? 'in the mountains' : 'in the hills')].filter(Boolean).join(', ')} here. It changes by itself every few minutes, and as the hours go by`; };
+// it builds up and dies down in steps: a storm comes out of rain, and a blizzard out of snow or wind
+const SKY_STEPS = { clear: L('wind|rain|snow|sand'), wind: L('clear|rain|storm|snow|blizzard|sand'), rain: L('clear|wind|storm|snow'), storm: L('rain|wind'), snow: L('clear|wind|blizzard|rain'), blizzard: L('snow|wind'), sand: L('wind|clear') };
+function skyNext(rnd = Math.random) { const o = skyOdds(skyClimate()), fits = o[SKYKEY] > 0, l = (fits ? [...SKY_STEPS[SKYKEY], SKYKEY] : Object.keys(o)).filter(k => o[k] > 0); let n = rnd() * l.reduce((s, k) => s + o[k], 0); for (const k of l) if ((n -= o[k]) <= 0) return k; return l[0] || 'clear'; }
+// a look every few seconds: every 4 to 9 minutes, or once two hours have gone by in the world, or as soon as it does not belong where they are now
+function skyTick() {
+  clearTimeout(skyTick.t); if (PLAYER || !skyIsAuto()) return; skyTick.t = setTimeout(skyTick, 5000); if (!world || !map || !map.world || building) return; const now = performance.now(), h = map.time == null ? NOON : map.time, gone = Math.abs(h - (skyTick.hour == null ? h : skyTick.hour)), odds = skyOdds(skyClimate());
+  if (skyTick.hour == null) skyTick.hour = h; if (skyTick.next && now < skyTick.next && Math.min(gone, 24 - gone) < 2 && odds[SKYKEY] > 0) return; skyTick.next = now + (4 + Math.random() * 5) * 60000; skyTick.hour = h; const k = skyNext(); if (k === SKYKEY && root.skyIs === k) return; root.skyIs = k; showSky(SKY_AUTO, false); stash(); if (dun && !$('#dun').hidden) dunDraw();
+}
+// how much of it shows from this high up: none over the open world, all of it over the streets
+const skyNear = () => map && map.s ? smooth(26, 60, map.s) : 0, skyBits = Array.from({ length: 620 }, (_, i) => [0, 1, 2, 3].map(k => hash01(907, i, k)));
+function skyRun() { if (skyRun.on) return; skyRun.on = true; requestAnimationFrame(skyFrame); }
+function skyFrame(t) {
+  let c = $('#skyfall'); const K = WEATHERS[skyShown], near = skyNear() * skyLevel, hid = !$('#dun').hidden || near < .01 || document.hidden; if (SKYKEY === 'clear' && skyShown === 'clear') { skyRun.on = false; if (c) c.remove(); return; } requestAnimationFrame(skyFrame); if (hid || skyShown === 'clear') { if (c) c.hidden = true; return; }
+  if (!c) { c = document.createElement('canvas'); c.id = 'skyfall'; c.setAttribute('aria-hidden', 'true'); $('#map').after(c); } const still = matchMedia('(prefers-reduced-motion: reduce)').matches, W = innerWidth, H = innerHeight, sig = [skyShown, W, H, INK.ink, near].join(); if (!c.hidden && (still && c.sig === sig || t - (c.at || 0) < (LITE ? 60 : 30))) return; c.sig = sig; c.at = t; c.hidden = false; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const g = c.getContext('2d'), dark = INK.dark, flat = !INK.ground, s = still ? 3 : t / 1000, wind = K.wind || 1, few = (LITE ? .5 : 1) * clamp(W * H / 9e5, .45, 1.4) * near, some = n => skyBits.slice(0, Math.round(skyBits.length * Math.min(1, n * few))), wrap = (v, m) => ((v % m) + m) % m; g.clearRect(0, 0, W, H); g.lineCap = g.lineJoin = 'round';
+  const wash = (col, a) => { g.globalAlpha = a * near; g.fillStyle = col; g.fillRect(0, 0, W, H); }; if (K.dim) wash(dark ? '#000' : '#26303c', K.dim * 1.2); if (K.white) wash(dark ? INK.ink : '#ffffff', K.white * .8); if (K.sand) wash(flat ? INK.ink : dark ? '#6b5a3a' : '#d6b273', (.26 + Math.sin(s * 1.1) * .05) * (flat ? .22 : 1));
+  if (K.rain) { const lean = .1 + (wind - 1) * .22; g.strokeStyle = flat || dark ? INK.ink : '#3f5f82'; g.lineWidth = 1.5; g.globalAlpha = (flat ? .4 : .55) * near; g.beginPath(); for (const [a, b, q, p] of some(.42 * K.rain)) { const y = wrap(b * H + s * (620 + 260 * q), H + 60) - 30, x = wrap(a * W + p * 90 + y * lean * -1, W + 40) - 20, l = 15 + 15 * q; g.moveTo(x, y); g.lineTo(x + l * lean, y - l); } g.stroke(); g.lineWidth = 1.2; for (const [a, b, q, p] of some(.12 * K.rain)) { const f = (s * 1.4 + p) % 1, n = Math.floor(s * 1.4 + p) * .618; g.globalAlpha = Math.sin(f * Math.PI) * .45 * near; g.beginPath(); g.ellipse((a + n) % 1 * W, (b + n * q) % 1 * H, 2 + f * 8, 1 + f * 4.5, 0, 0, 7); g.stroke(); } }
+  if (K.snow) { const blow = wind > 1.5 ? 210 : 9; g.fillStyle = dark ? INK.ink : '#ffffff'; g.strokeStyle = flat ? INK.ink : 'rgb(80 100 130)'; g.lineWidth = .8; for (const [a, b, q, p] of some(.42 * K.snow)) { g.globalAlpha = (.65 + .35 * q) * near; g.beginPath(); g.arc(wrap(a * W + s * blow * (.7 + .6 * q) + Math.sin(s * 1.2 + p * 6.3) * 12, W + 20) - 10, wrap(b * H + s * (38 + 45 * q) * (wind > 1.5 ? 2 : 1), H + 20) - 10, 1.6 + q * 2.2, 0, 7); g.fill(); g.stroke(); } }
+  if (K.sand) { g.strokeStyle = flat || dark ? INK.ink : '#8d672a'; g.lineWidth = 1.4; g.globalAlpha = .4 * near; g.beginPath(); for (const [a, b, q, p] of some(.5)) { const x = wrap(a * W + s * (460 + 330 * q), W + 80) - 40, y = b * H + Math.sin(s * 2 + p * 6.3) * 9; g.moveTo(x - 10 - q * 24, y); g.lineTo(x, y); } g.stroke(); }
+  if (K.wind) { g.strokeStyle = flat || dark ? INK.ink : '#ffffff'; g.lineWidth = 1.8; for (const [a, b, q, p] of some(.022 * wind)) { const f = (s * .4 + p) % 1, n = Math.floor(s * .4 + p) * .618, x = ((a + n) % 1 * 1.2 - .2) * W + f * 190, y = (b + n * q) % 1 * H, l = 60 + 70 * q; g.globalAlpha = Math.sin(f * Math.PI) * (flat ? .45 : .8) * near; g.beginPath(); g.moveTo(x - l, y + 5); g.bezierCurveTo(x - l * .6, y - 5, x - l * .3, y + 4, x, y); g.arc(x, y - 9, 9, Math.PI / 2, -Math.PI * .8, true); g.stroke(); } }
+  g.globalAlpha = 1;
+}
+
 // ---------- soundscapes: every sound is made here, so there are no files to load ----------
 // Each voice is given a place to play into and returns a function that is called often with a stretch of time to fill, or nothing
 const SOUND_KEY = 'realmwright.sound';
@@ -8192,6 +8359,8 @@ function landSound(x, y) {
   if (b === B.SWAMP && !cold) m.frogs = .8; if (b === B.SPECIAL) m.hum = .6; if (dark && !cold && b !== B.DESERT) m.crickets = .8; else if (!dark && !cold) { if (b === B.JUNGLE) m.jungle = 1; else if (b === B.FOREST || b === B.TAIGA) m.birds = 1; else if (b === B.GRASS || b === B.SAVANNA) m.birds = .5; } return m;
 }
 // what should be heard now
+// what the weather adds, and what it hushes
+const skySound = (m, w) => { const add = (m, o) => { for (const q in o) m[q] = Math.max(m[q] || 0, o[q]); }; if (w !== 'clear') { delete m.birds; delete m.jungle; delete m.gulls; if (w !== 'wind') delete m.crickets; add(m, { wind: { wind: .9 }, rain: { rain: 1 }, storm: SOUNDSCAPES.storm[1], snow: { wind: .5 }, blizzard: { gale: 1 }, sand: { gale: .9 } }[w] || {}); } };
 function soundMix() {
   const add = (m, o, k = 1) => { for (const q in o) m[q] = Math.max(m[q] || 0, o[q] * k); return m; }, here = dun && !$('#dun').hidden; let m = {};
   if (Sound.scene !== 'auto') m = { ...SOUNDSCAPES[Sound.scene][1] };
@@ -8200,10 +8369,10 @@ function soundMix() {
     if (D.house) { add(m, SOUNDSCAPES[D.cellar || D.ruined ? 'dungeon' : PLAN_SCENE[p.about && p.about.plan] || 'quiet'][1]); if (D.level && !D.cellar) for (const k in m) m[k] *= .45; }   // upstairs, the room below is muffled
     else if (D.field) { add(m, landSound(p.x, p.y)); if (p.kind === 'camp') m.fire = .8; if (p.kind === 'portal' || p.kind === 'stones') m.hum = .6; if (p.kind === 'wreck') add(m, { sea: 1, gulls: .5 }); else if (wet) m.stream = .7; }
     else { add(m, SOUNDSCAPES[p.kind === 'cave' || p.kind === 'mine' || p.kind === 'lair' ? 'cave' : 'dungeon'][1]); if (p.kind === 'temple') m.hymn = .5; if (p.kind === 'mine') m.hammer = .25; if (dun.img && dun.img.anim && dun.img.anim.fires.length) m.fire = .3; if (!wet) delete m.stream; }
-    const w = skyNow(); if (w !== 'clear') { delete m.birds; delete m.jungle; delete m.gulls; if (w !== 'wind') delete m.crickets; add(m, { wind: { wind: .9 }, rain: { rain: 1 }, storm: SOUNDSCAPES.storm[1], snow: { wind: .5 }, blizzard: { gale: 1 }, sand: { gale: .9 } }[w] || {}); }
+    skySound(m, skyNow());
   } else {
     const [l, r] = map.inset, [x, y] = map.toWorld(l + (map.w - l - r) / 2, map.h / 2), T = world.T, sh = x > 0 && y > 0 && x < WW && y < WH ? shoreAt(T, x, y, .05) : -1, near = Math.min(1, .35 + map.s / 40); if (!veiled({ x, y })) { if (sh < 0) add(m, T.water[cellAt(clamp(x, 0, WW - 1), clamp(y, 0, WH - 1))] === 2 ? { stream: .3, wind: .3 } : { sea: 1, gulls: .2 }); else { add(m, landSound(x, y)); if (map.s > 12 && T.riverGap(x, y) < .4) m.stream = .6; if (map.s > 5 && nearWater(T, x, y, 1.2)) add(m, { sea: .5, gulls: .5 }); } }
-    if (map.s > 45) { const q = world.towns.find(t => !t.ruined && dist(t.x, t.y, x, y) < TOWN_KINDS[t.kind].r * 1.15); if (q) { const k = [1, .85, .6, .35][TOWN_KINDS[q.kind].rank], late = map.time < 6 || map.time > 21; m.crowd = k * (late ? .2 : .8); if (!late) m.hammer = .22 * k; } } for (const k in m) m[k] *= near;
+    if (map.s > 45) { const q = world.towns.find(t => !t.ruined && dist(t.x, t.y, x, y) < TOWN_KINDS[t.kind].r * 1.15); if (q) { const k = [1, .85, .6, .35][TOWN_KINDS[q.kind].rank], late = map.time < 6 || map.time > 21; m.crowd = k * (late ? .2 : .8); if (!late) m.hammer = .22 * k; } } for (const k in m) m[k] *= near; skySound(m, skyNear() > .3 ? SKYKEY : 'clear');
   }
   if (here && Sound.drums && dun.init && feat('initiative')) { for (const k in m) m[k] *= .55; m.drums = 1; if (m.chatter) m.chatter *= .3; } return m;
 }
@@ -8299,7 +8468,7 @@ function drawAreas(g, img, players) {
     g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = c; g.fill();
     if (a.left && a !== dun.aim) { g.font = `700 ${Math.round(P * .34)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeStyle = INK.paper; g.lineWidth = 4; const t = `${areaName(a)}${dun.init ? `, ${a.left} round${a.left === 1 ? '' : 's'}` : ''}`, ty = y - (a.shape === 'circle' ? R : a.shape === 'square' ? R / 2 : P * .5) + P * .05; g.strokeText(t, x, ty); g.fillStyle = INK.ink; g.fillText(t, x, ty); }
   }
-  g.restore();
+  g.restore(); drawCasts(g, img, players, false);
 }
 // ----- aiming: circles and squares land where you click; cones and lines start there and then turn to the pointer -----
 function aimStart() {
@@ -8331,7 +8500,7 @@ function aimTo(gx, gy) {
 function aimDown(gx, gy) { const a = dun.aim; if (areaTurns(a)) { if (!a.set) { aimTo(gx, gy); a.set = true; a.a = 0; a.cells = new Set(); a.pressed = true; } else { a.pressed = false; aimTo(gx, gy); } } else aimTo(gx, gy); }
 function aimUp(gx, gy, sx, sy) {
   const a = dun.aim; if (areaTurns(a) && !a.aimed) return dunDraw(); if (a.pressed && Math.hypot(gx - a.x, gy - a.y) < .8) return; aimTo(gx, gy);
-  const n = turnNow(), area = { id: 'a' + Date.now().toString(36), shape: a.shape, ft: a.ft, color: a.color, left: a.left, name: a.name, walls: a.walls, x: a.x, y: a.y, a: a.a, from: a.from, at: a.at, spare: a.spare, by: n }, on = areaGoes(a) && visTokens().find(t => !t.dead && Math.floor(t.x) === a.from[0] && Math.floor(t.y) === a.from[1]); if (on) { area.on = area.spare = on.id; area.at = [a.from[0] + .5, a.from[1] + .5]; [area.x, area.y] = area.at; } dun.aim = null; $('#dun canvas').style.cursor = ''; (dun.areas || (dun.areas = [])).push(area); areaChoose(area); areaMenu(area, sx, sy);
+  const n = turnNow(), c = areaCaster(), src = c && !a.at && !a.id && (Math.abs(c.t.x - a.x) > 1 || Math.abs(c.t.y - a.y) > 1) ? [c.t.x, c.t.y] : null, area = { id: a.id || 'a' + Date.now().toString(36), src, open: src && (c.t.role === 'hero' || c.t.role === 'npc' || dun.showEnemies) ? 1 : 0, shape: a.shape, ft: a.ft, color: a.color, left: a.left, name: a.name, walls: a.walls, x: a.x, y: a.y, a: a.a, from: a.from, at: a.at, spare: a.spare, by: n }, on = areaGoes(a) && visTokens().find(t => !t.dead && Math.floor(t.x) === a.from[0] && Math.floor(t.y) === a.from[1]); if (on) { area.on = area.spare = on.id; area.at = [a.from[0] + .5, a.from[1] + .5]; [area.x, area.y] = area.at; } dun.aim = null; $('#dun canvas').style.cursor = ''; castStart(area.id); (dun.areas || (dun.areas = [])).push(area); areaChoose(area); areaMenu(area, sx, sy);
 }
 function areaChoose(a) { dun.sel.clear(); const l = areaTokens(a); for (const t of l) dun.sel.add(t.id); dun.hit = l.length === 1 ? l[0].id : null; areaPanel(); dunDraw(); return l; }
 function areaDrop(a) { dun.areas = dun.areas.filter(q => q !== a); dun.sel.clear(); areaPanel(); dunDraw(); }
@@ -9734,7 +9903,7 @@ function build() {
   <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" data-feat="view3d" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag or Shift-drag: up and down to tilt, sideways to turn"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-north" hidden aria-label="Face north again" title="Face north again"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l4 10H8z" fill="currentColor"/><path d="M8 12l4 10 4-10"/></svg></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button>${PLAYER ? `<button class="btn icon sound-btn" id="b-sound" data-feat="sound" aria-label="Sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}</button>` : ''}<button class="btn icon" id="b-full" hidden></button>${PLAYER ? `<button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>` : ''}
     <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label ${FEATURE.get(l[0])[3] ? `data-feat="${FEATURE.get(l[0])[3]}"` : ''}><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}${PLAYER ? '' : `<div id="colors">${colorsHtml()}</div>`}</div>
     ${PLAYER ? `<button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button><div id="colors" class="pop" hidden>${colorsHtml()}</div>` : ''}</div>
-  <div id="almanac">${calHtml()}${dayHtml()}</div><div id="realms" role="group" aria-label="Realm" hidden></div>
+  <div id="almanac">${calHtml()}${skyHtml()}${dayHtml()}</div><div id="realms" role="group" aria-label="Realm" hidden></div>
   <div id="hint" role="status" hidden></div><div id="toast" role="status" aria-live="polite"></div>
   <div id="busy" hidden><div><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.globe}"/></svg><p>Raising mountains</p></div></div>
   <div id="menu" class="pop" role="menu" aria-label="Add encounter" hidden></div><dialog id="dlg"></dialog><section id="dun" hidden aria-label="Encounter map"></section><input type="file" id="file" accept=".realm,.json,.html" hidden>`;
@@ -9761,7 +9930,7 @@ function start() {
   busy(() => { world = fresh ? newDoc({ ...DEFAULT_PARAMS }) : openDoc(doc); root = world.doc; show(); if (fresh && MODE !== 'app') toggleForge(innerWidth > 900); map.home(); if (MODE === 'app') fresh ? welcome() : guideRead().done && guideStart(); });
 }
 function show(keepView) {
-  showTime(root.time); showSeason(root.season);
+  showTime(root.time); showSeason(root.season); showSky(root.sky);
   useIcons(world.doc.params.theme); map.setWorld(world, keepView); syncTitle(); drawRealms(); if (!PLAYER) drawForge(); closeInfo();
 }
 function syncTitle() { const t = $('.title'); if (PLAYER) t.textContent = world.doc.title; else t.value = world.doc.title; document.title = world.doc.title + (PLAYER ? '' : ' · Realmwright'); }
@@ -9830,7 +9999,7 @@ function rebuild() {
     pend = null; const prev = world.doc, keep = prev.pois.filter(p => p.user).map(p => ({ ...p })), was = keep.map(p => p.id); snap();
     const sameSpot = params.seed === prev.params.seed && params.landmass === prev.params.landmass; world = newDoc(params, keep, sameSpot ? prev.land : undefined); root = world.doc; world.doc.ink = prev.ink; world.doc.party = prev.party; if (prev.heroes) world.doc.heroes = prev.heroes; if (prev.pack) world.doc.pack = prev.pack; if (prev.memos) { world.doc.memos = prev.memos; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.guilds) { world.doc.guilds = prev.guilds; world.doc.nextId = Math.max(world.doc.nextId, prev.nextId); } if (prev.titled) { world.doc.title = prev.title; world.doc.titled = true; }
     // the party stays where it was if the land did; on new land they start over
-    if (prev.mist) root.mist = true; if (!moved) { if (prev.trek) { root.trek = { ...prev.trek, way: null, been: {} }; if (prev.season) root.season = prev.season; if (prev.time != null) root.time = prev.time; } if (prev.seen) root.seen = prev.seen; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id]))); if (moved) for (const d of realmsOf(root)) { delete d.seen; delete d.rumors; }
+    if (prev.mist) root.mist = true; if (!moved) { if (prev.trek) { root.trek = { ...prev.trek, way: null, been: {} }; if (prev.season) root.season = prev.season; if (prev.sky) root.sky = prev.sky; if (prev.skyIs) root.skyIs = prev.skyIs; if (prev.time != null) root.time = prev.time; } if (prev.seen) root.seen = prev.seen; } carryRealms(prev, root, new Map(was.map((id, i) => [id, keep[i].id]))); if (moved) for (const d of realmsOf(root)) { delete d.seen; delete d.rumors; }
     show(!moved); if (moved) map.home(); stash(); $('#forge .scroll').scrollTop = top; const f = focus && document.getElementById(focus); if (f && $('#forge').contains(f)) f.focus();
   }, moved ? 'Raising mountains' : 'Founding towns');
 }
@@ -9990,7 +10159,7 @@ function seeRoom(i, smooth) { const li = $(`#dun li[data-r="${i}"]`); if (!li) r
 function openDungeon(poi, level = 0, from = null) {
   if (!feat('maps')) return; stopDunAnim(); const stood = dun && dun.tokens && from === level ? new Map(dun.tokens.filter(t => t.role === 'hero').map(t => [t.hero, t])) : null;
   const el = $('#dun'), D = genDungeon(world.doc, poi, level), gm = !PLAYER && !(dun && dun.gm === false), grid = feat('grid') && !(dun && dun.grid === false);
-  const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = feat('anim') && !(dun && dun.anim === false), light = feat('light') && !(dun && dun.light === false), weather = D.field && WEATHERS[poi.weather] ? poi.weather : 'clear', skies = D.field ? weatherFor(poi) : [];
+  const showEnemies = !PLAYER && !(dun && dun.showEnemies === false), anim = feat('anim') && !(dun && dun.anim === false), light = feat('light') && !(dun && dun.light === false), weather = D.field && (WEATHERS[poi.weather] || poi.weather === SKY_AUTO) ? poi.weather : 'clear', skies = D.field ? [...weatherFor(poi), SKY_AUTO] : [];
   const party = world.doc.party || { level: 3, size: 4 }; level = D.level; if (!dun || dun.poi.id !== poi.id) dunTab = 'rooms';
   // everyone is placed first and only then left out, so the rest stand where they always do
   const all = spawnEnemyTokens(D, party); all.push(...spawnPeople(D, all)); const tokens = all.filter(t => t.role === 'npc' ? feat('folk') && (!t.stall || feat('markets')) : feat('foes')); foeLoad(poi, level, tokens); tokens.push(...heroTokens(D, tokens, from).map(t => { const o = stood && stood.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; }));
@@ -10001,7 +10170,7 @@ function openDungeon(poi, level = 0, from = null) {
   el.innerHTML = `<header class="${D.depth > 2 ? 'tight' : ''}"><button class="btn" data-d="close">${svg('close')}<span>Back to map</span></button><div><h2>${esc(poi.name)}</h2><p>${esc(poi.inside ? `${poi.about.label} in ${poi.of.name}` : kindLabel(world.doc.params.theme, poi.kind))}. One square is 5 feet.</p></div>${clocksHtml(poi)}
   ${D.depth > 1 ? `<div class="seg" role="group" aria-label="Level">${Array.from({ length: D.depth }, (_, i) => `<button class="btn" data-l="${i}" aria-pressed="${i === level}">${names(i)}</button>`).join('')}</div>` : ''}<span class="gap"></span>
   ${PLAYER ? '' : `<button class="btn" data-d="present" data-feat="present" aria-pressed="${!!(pres && !pres.closed)}" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button>`}
-  ${dropMenu('View', 'layers', `<label class="check" data-feat="grid"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check" data-feat="anim"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${darknessOf(D) ? `<label class="check" data-feat="light" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check" data-feat="weather">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${skies.concat(skies.includes(weather) ? [] : [weather]).map(k => `<option value="${k}" ${k === weather ? 'selected' : ''}>${WEATHERS[k].name}</option>`).join('')}</select></label>` : ''}${PLAYER ? '' : `<label class="check" ${feat('foes') || feat('folk') && D.house ? '' : 'hidden'} title="${D.house ? 'Show markers for everyone in the building' : 'Automatically place draggable tokens where enemies spawn'}"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> ${D.house ? 'People' : 'Enemy markers'}</label><hr><label class="check" data-feat="maps" title="Off hides how hurt everyone is on the players' screens. You still see it"><input type="checkbox" data-d="hpbars" ${feat('hpbars') ? 'checked' : ''}> Players see HP bars</label><label class="check" title="Off shows you the map as players see it"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label>`}`)}
+  ${dropMenu('View', 'layers', `<label class="check" data-feat="grid"><input type="checkbox" data-d="grid" ${grid ? 'checked' : ''}> Grid</label><label class="check" data-feat="anim"><input type="checkbox" data-d="anim" ${anim ? 'checked' : ''}> Animate</label>${darknessOf(D) ? `<label class="check" data-feat="light" title="Darken the map between torches and glowing things"><input type="checkbox" data-d="light" ${light ? 'checked' : ''}> Lighting</label>` : ''}${D.field && (!PLAYER || weather !== 'clear') ? `<label class="check" data-feat="weather">Weather <select data-d="weather" ${PLAYER ? 'disabled' : ''}>${skies.concat(skies.includes(weather) ? [] : [weather]).map(k => `<option value="${k}" ${k === weather ? 'selected' : ''}>${k === SKY_AUTO ? 'Same as in towns' : WEATHERS[k].name}</option>`).join('')}</select></label>` : ''}${PLAYER ? '' : `<label class="check" ${feat('foes') || feat('folk') && D.house ? '' : 'hidden'} title="${D.house ? 'Show markers for everyone in the building' : 'Automatically place draggable tokens where enemies spawn'}"><input type="checkbox" data-d="enemies" ${showEnemies ? 'checked' : ''}> ${D.house ? 'People' : 'Enemy markers'}</label><hr><label class="check" data-feat="maps" title="Off hides how hurt everyone is on the players' screens. You still see it"><input type="checkbox" data-d="hpbars" ${feat('hpbars') ? 'checked' : ''}> Players see HP bars</label><label class="check" title="Off shows you the map as players see it"><input type="checkbox" data-d="gm" ${gm ? 'checked' : ''}> Storyteller view</label>`}`)}
   ${dropMenu('More', 'more', `${PLAYER ? '' : `${gm && tokens.some(t => t.role !== 'hero') ? `<button class="btn" data-d="respawn" ${showEnemies ? '' : 'hidden'}>${svg('undo')}<span>Put everyone back</span></button>` : ''}<button class="btn" data-d="reroll" aria-haspopup="dialog">${svg('dice')}<span>New layout</span></button>`}<button class="btn" data-d="png">${svg('image')}<span>Save picture</span></button><button class="btn sound-btn" data-d="sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button>${PLAYER ? '' : `<button class="btn" data-d="set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button>`}`)}</header>
   <div class="body"><div class="stage"><canvas aria-label="Encounter map"></canvas><div class="dun-tip" hidden></div></div>${gm ? `<aside data-tab="${dunTab}">${dunTabs(D)}${dun.shop ? `<div class="shopbar"><button class="btn small solid" data-d="shop">${svg('person', 16)}${dun.shop.s.merchants ? 'Everything in this market' : `What ${esc(dun.shop.s.owner.split(' ')[0])} sells`}</button></div>` : ''}${booksBar()}${fogBar()}${heroesHtml()}<div class="initiative" data-feat="initiative">${initHtml()}</div><div class="areas" data-feat="spells">${areaHtml()}</div><div class="party" ${D.house && !D.trouble && !D.rooms.some(o => o.foes.length) ? 'hidden' : ''}><label>Party level <input type="number" min="1" max="20" value="${party.level}" data-d="plevel"></label><label>Players <input type="number" min="1" max="10" value="${party.size}" data-d="psize"></label></div>${D.house ? `<div class="plot"><p><b>What is going on:</b> ${D.trouble ? `${esc(D.trouble)}.${D.troubleOn !== level ? ` Look ${D.names[D.troubleOn] === 'Cellar' ? 'in the cellar' : D.troubleOn ? 'upstairs' : 'on the ground floor'}.` : ''}` : `${esc(D.scene)}.</p><p><button class="btn small" data-d="trouble" aria-haspopup="dialog">Add trouble</button>`}</p></div>` : ''}${dun.board ? `<div class="quests">${jobsBox(`hall|${dun.board.guild}|${dun.board.town}`)}</div>` : ''}<ol>${D.rooms.map((o, i) => `<li data-r="${i}"><h3><span>${o.n}</span>${esc(o.name)}${o.threat ? `<em>${o.threat}</em>` : ''}</h3>${o.eventTags && o.eventTags.length ? `<div class="etags">${o.eventTags.filter(t => t !== 'Trapped' || feat('traps')).map(t => `<span class="etag">${esc(t)}</span>`).join('')}</div>` : ''}<p>${esc(o.sight)}</p>${o.foes.length ? `<p><b>Encounter:</b> ${o.foes.map(f => f.c === 1 ? (f.lead ? cap1(f.n) : '1 ' + esc(f.n)) : f.c + ' ' + esc(plural(f.n, f.c))).join(', with ')}.</p>` : ''}${o.npc ? `<p><b>Who is here:</b> ${esc(o.npc)}.</p>` : ''}${(o.folks || []).map((q, i) => `<p><b>${i ? 'Also' : 'Who is'} here:</b> ${esc(q.text)}.</p>`).join('')}${o.secret ? `<p><b>Secret:</b> ${esc(o.secret)}</p>` : ''}${[...(o.npc ? roadPeople(poi.kind, o.npc, party) : []), ...(o.folks || []).filter(q => q.b), ...o.foes.map(f => ({ c: f.c, b: statBlock(f, party), id: f.id }))].map(q => statHtml(q.b, q.c, q.id)).join('')}${(feat('traps') ? [...(o.trap ? [o.trap] : []), ...(o.moreTraps || [])] : []).map(t => `<p><b>Trap:</b> ${esc(t.name)}.</p><div class="trap"><p><b>To spot it:</b> DC ${t.spot} Perception check</p><p><b>To avoid it:</b> DC ${t.dc} ${t.save} saving throw</p><p><b>On a fail:</b> ${esc(t.fail)}</p>${t.id ? `<button class="btn small" data-rm="${t.id}">Remove</button>` : ''}</div>`).join('')}${o.loot && feat('treasure') ? `<p><b>${D.house && !D.ruined ? 'Kept here' : 'Treasure'}:</b> ${esc(o.loot)}.</p>` : ''}${(feat('treasure') && o.moreLoot || []).map(q => `<p><b>Treasure:</b> ${esc(q.text)}. <button class="btn small" data-rm="${q.id}">Remove</button></p>`).join('')}${lootBtn(i)}</li>`).join('')}</ol></aside>` : ''}</div>`;
   el.hidden = false; paintDungeon(); if (gm) { for (const c of dun.img.anim.chests || []) if (c.room != null && isLooted(c.room)) c.opened = true; tellVisit(poi); } fitDungeon(); startDunAnim(); soundButtons();
@@ -10028,7 +10197,7 @@ function foeSave() {
 const groundOf = p => clamp(world.T.biome[cellAt(p.x, p.y)] - B.SNOW, 0, 9);   // which palette ground an outdoor map stands on
 function paintDungeon() { dun.pimg = null; dun.img = drawDungeon(dun.D, { gm: dun.gm, grid: dun.grid, ground: groundOf(dun.poi), liveAnim: true, hideMarks: dun.showEnemies || !feat('foes'), keys: dun.gm }); }   // room numbers are for the storyteller's notes
 function fitDungeon() { const st = $('#dun .stage'), c = $('canvas', st), d = sharp(), r = st.getBoundingClientRect(); c.width = r.width * d; c.height = r.height * d; dun.d = d; dun.s = Math.min(r.width / dun.img.c.width, r.height / dun.img.c.height) * .97; dun.x = (r.width - dun.img.c.width * dun.s) / 2; dun.y = (r.height - dun.img.c.height * dun.s) / 2; dunDraw(); }
-const skyNow = () => dun.D.field && feat('weather') && dun.poi.weather || 'clear';
+const skyNow = () => dun.D.field && feat('weather') && (dun.poi.weather === SKY_AUTO ? SKYKEY : dun.poi.weather) || 'clear';
 function dunDraw() {
   const c = $('#dun canvas'); if (!c || !dun || !dun.img) return;
   const g = c.getContext('2d'), k = dun.d;
@@ -10045,7 +10214,7 @@ function dunDraw() {
   drawBoardMark(g, dun.img); drawFog(g); drawAreas(g, dun.img);
   if (dun.focus != null && dun.D.rooms[dun.focus]) { const b = roomBox(dun.D.rooms[dun.focus]), P = dun.img.P, p = dun.img.pad; g.save(); g.strokeStyle = INK.ink; g.lineWidth = 3 / Math.max(.4, dun.s); g.setLineDash([12, 8]); g.strokeRect(p + (b[0] - .6) * P, p + (b[1] - .6) * P, (b[2] - b[0] + 1.2) * P, (b[3] - b[1] + 1.2) * P); g.restore(); }
   drawPresenter();
-  const vt = visTokens(); if (vt.length) drawDungeonTokens(g, dun.D, dun.img, vt, { hoverId: dun.hoverTok && dun.hoverTok.id, dragId: dun.dragTok && dun.dragTok.id, held: dun.held, names: dun.gm, bars: dun.gm || feat('hpbars'), sel: dun.sel, turn: turnIds() }); drawKeeperMark(g, dun.img, vt);
+  const vt = visTokens(); if (vt.length) drawDungeonTokens(g, dun.D, dun.img, vt, { hoverId: dun.hoverTok && dun.hoverTok.id, dragId: dun.dragTok && dun.dragTok.id, held: dun.held, names: dun.gm, bars: dun.gm || feat('hpbars'), sel: dun.sel, turn: turnIds() }); drawKeeperMark(g, dun.img, vt); drawCasts(g, dun.img, false, true);
   if (dun.held && dun.hoverCell && G(dun.D, ...dun.hoverCell)) { const P = dun.img.P, p = dun.img.pad, [x, y] = dun.hoverCell; g.save(); g.fillStyle = 'rgba(244,201,93,.35)'; g.strokeStyle = INK.ink; g.lineWidth = 2; g.fillRect(p + x * P, p + y * P, P, P); g.strokeRect(p + x * P, p + y * P, P, P); g.restore(); }
   if (dun.grid) drawRulers(g, dun.D, dun.img, k, dun.s, dun.x, dun.y, dun.hoverCell);
   initPanel();
@@ -10310,12 +10479,12 @@ function presView() {
   const here = hereId(), there = R.world.doc.realm || '';
   if (here !== there && (!here || (R.root.realms || []).some(d => d.realm === here))) { R.goRealm(here); presView.last = ''; return; }
   const m = map, [l, r] = m.inset, vw = Math.max(50, m.w - l - r), c = m.toWorld(l + vw / 2, m.h / 2), pm = R.map, s = m.s * pm.w / vw;
-  const key = [c[0].toFixed(2), c[1].toFixed(2), s.toFixed(4), INK.ink, map.time, SEASON].join();
-  if (key !== presView.last) { presView.last = key; pm.anim = null; pm.zoomTo = null; pm.autoHome = false; pm.x = c[0]; pm.y = c[1]; pm.s = s; pm.limit(); pm.dirty = true; R.setTime(map.time); R.setSeason(SEASON); const day = pres.document.getElementById('almanac'); if (day) day.hidden = true; }
+  const key = [c[0].toFixed(2), c[1].toFixed(2), s.toFixed(4), INK.ink, map.time, SEASON, SKYKEY].join();
+  if (key !== presView.last) { presView.last = key; pm.anim = null; pm.zoomTo = null; pm.autoHome = false; pm.x = c[0]; pm.y = c[1]; pm.s = s; pm.limit(); pm.dirty = true; R.setTime(map.time); R.setSeason(SEASON); R.setSky(SKYKEY); const day = pres.document.getElementById('almanac'); if (day) day.hidden = true; }
   presParty(); if (!dunAnimTimer) drawPresenter();
 }
 // what is worth loading the world again for. The clock and the party's travels are sent on their own
-const presKey = d => JSON.stringify(d, (k, v) => ['time', 'season', 'trek', 'mist', 'seen', 'whispers', 'cond', 'fame'].includes(k) ? undefined : v);
+const presKey = d => JSON.stringify(d, (k, v) => ['time', 'season', 'sky', 'skyIs', 'trek', 'mist', 'seen', 'whispers', 'cond', 'fame'].includes(k) ? undefined : v);
 // after an edit, send the players' copy of the world again (only when what players see has changed)
 function presSend() {
   if (!pres || pres.closed || !pres.realmwright) return;
@@ -10352,7 +10521,7 @@ function drawPresenter() {
   drawAreas(g, img, true); drawFog(g, false, true);
   // enemy markers only where the players can see
   // the party is always shown; enemy markers only where the players can see
-  if (dun.tokens) { const seen = dun.tokens.filter(t => t.role === 'hero' || t.role === 'npc' && npcSeen(t) || t.role !== 'npc' && f && dun.showEnemies && fogClear(t)); if (seen.length) drawDungeonTokens(g, D, img, seen, { turn: turnIds(), bars: feat('hpbars') }); drawKeeperMark(g, img, seen); }
+  if (dun.tokens) { const seen = dun.tokens.filter(t => t.role === 'hero' || t.role === 'npc' && npcSeen(t) || t.role !== 'npc' && f && dun.showEnemies && fogClear(t)); if (seen.length) drawDungeonTokens(g, D, img, seen, { turn: turnIds(), bars: feat('hpbars') }); drawKeeperMark(g, img, seen); } drawCasts(g, img, true, true);
   if (feat('grid')) drawRulers(g, D, img, k, v.s, v.x, v.y);
   drawInitStrip(g, k);
 }
@@ -10635,8 +10804,8 @@ function wire() {
 function loadShared(doc, realm) {
   busy(() => { const v = map && { x: map.x, y: map.y, s: map.s }; setInk(doc.ink || 'white'); world = openDoc(doc); root = world.doc; const there = realm && docOf(root, realm); if (there && there !== root) { world = finishWorld({ doc: there, T: world.T }); setInk(there.ink || 'white'); } show(true); if (v) Object.assign(map, v); map.dirty = true; }, 'Updating the map');
 }
-window.realmwright = { load: loadShared, setParty: takeParty, partyFor, placeParty, sendParty, setOff, travel, openParty, setMist: on => change(() => { on ? root.mist = true : delete root.mist; }, { light: true, soft: true }), roadBridges, setTime: h => showTime(h), setSeason: k => showSeason(k), setFeatures: l => setFeatures(knownOff(l)), feat, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, lootParse, recapText, soulOf, whoIs, talkDialog, handFill, handHtml, handDialog, handShow, handHide, journalDialog, stashDialog, openShop, findShop, fameAdd, fameAt, whoHunts, boardOf, trouble, tell, Sound, VOICES, SOUNDSCAPES, soundMix, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
-start();
+window.realmwright = { load: loadShared, setParty: takeParty, partyFor, placeParty, sendParty, setOff, travel, openParty, setMist: on => change(() => { on ? root.mist = true : delete root.mist; }, { light: true, soft: true }), roadBridges, setTime: h => showTime(h), setSeason: k => showSeason(k), setSky: k => showSky(k, false), skyNext, skyOdds, skyClimate, setFeatures: l => setFeatures(knownOff(l)), feat, get world() { return world; }, get map() { return map; }, get root() { return root; }, get dun() { return dun; }, goRealm, finishTerrain, genDungeon, siteOf, shoreAt, lootParse, recapText, soulOf, whoIs, talkDialog, handFill, handHtml, handDialog, handShow, handHide, journalDialog, stashDialog, openShop, findShop, fameAdd, fameAt, whoHunts, boardOf, trouble, tell, Sound, VOICES, SOUNDSCAPES, soundMix, elevHere, routeNet, INSIDE_PLANS, planOf, getCity, openDungeon, playerDoc, shareHtml };   // for tinkering in the browser console
+start(); setTimeout(boostAsk, 2500);
 
 })();
 </script>

@@ -203,6 +203,12 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 #cal { flex: none; display: grid; grid-template-columns: 1fr 1fr; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-top-width: 6px; border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; overflow: hidden; }
 #cal label { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 6px; font: 600 13px/1.35 var(--serif); cursor: pointer; } #cal label:hover { background: var(--shade); } #cal label:has(:checked) { background: var(--ink); color: var(--paper); } #cal label:has(:focus-visible) { outline: 2px solid var(--mute); outline-offset: -3px; }
 #cal input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#weather { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 3px 8px 5px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; font: 600 13px/1.35 var(--serif); }
+#weather[hidden] { display: none; } #weather select { font: 600 14px/1.2 var(--serif); padding: 3px 4px; min-height: 28px; max-width: 108px; }
+#boost { position: fixed; z-index: 60; right: 14px; top: 72px; width: min(400px, calc(100vw - 28px)); max-height: calc(100vh - 90px); overflow: auto; padding: 14px 16px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-top-width: 6px; border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; font: 16px/1.4 var(--serif); }
+#boost h2 { margin: 0 0 6px; font-size: 20px; } #boost p { margin: 0 0 8px; } #boost ol { margin: 0 0 8px; padding-left: 22px; } #boost li { margin: 0 0 6px; } #boost .row { display: flex; gap: 8px; align-items: center; margin-top: 4px; } #boost code { user-select: all; overflow-wrap: anywhere; } #boost .end { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; } #boost [hidden] { display: none; }
+#skyfall { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#skyfall[hidden] { display: none; }
 #day { --at: .5; position: relative; flex: 1; min-width: 0; height: 58px; }
 #day .sky { position: absolute; left: 0; right: 0; bottom: 4px; height: 26px; border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; }
 #day .orb { position: absolute; left: calc(18px + var(--at) * (100% - 36px)); bottom: -1px; width: 36px; height: 36px; margin-left: -18px; pointer-events: none; }
