@@ -7943,22 +7943,27 @@ class Tilt3D {
     if (this.anisoExt && this.maxAniso > 1) {
       gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
     }
-    // High-resolution heightfield grid for crisp sculpted ridges even on small coastal ranges
-    this.NX = LITE ? 120 : 168; this.NY = LITE ? 80 : 112;
-    const idx = new Uint16Array((this.NX - 1) * (this.NY - 1) * 6);
-    let o = 0;
-    for (let j = 0; j < this.NY - 1; j++) {
-      for (let i = 0; i < this.NX - 1; i++) {
-        const a = j * this.NX + i, b = a + 1, c = a + this.NX, d = c + 1;
-        idx[o++] = a; idx[o++] = c; idx[o++] = b;
-        idx[o++] = b; idx[o++] = c; idx[o++] = d;
-      }
-    }
-    this.idxCount = idx.length;
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    this.verts = new Float32Array(this.NX * this.NY * 10); // x,y,elev,ridge, u,v, nx,ny,nz, climate temp
-    this.elevBuf = new Float32Array(this.NX * this.NY);
+    this.NX = this.NY = this.idxCount = 0; this.verts = new Float32Array(0); this.elevBuf = this.verts; this.land = new Map();
+  }
+  // the triangles between so many corners
+  gridOf(NX, NY) {
+    if (NX === this.NX && NY === this.NY) return; const gl = this.gl, idx = new Uint16Array((NX - 1) * (NY - 1) * 6); this.NX = NX; this.NY = NY; let o = 0;
+    for (let j = 0; j < NY - 1; j++) for (let i = 0; i < NX - 1; i++) { const a = j * NX + i, c = a + NX; idx[o++] = a; idx[o++] = c; idx[o++] = a + 1; idx[o++] = a + 1; idx[o++] = c; idx[o++] = c + 1; }
+    this.idxCount = o; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    if (this.verts.length < NX * NY * 10) { this.verts = new Float32Array(NX * NY * 10); this.elevBuf = new Float32Array(NX * NY); this.rawBuf = new Float32Array(NX * NY); }   // x,y,elev,ridge, u,v, climate temp, nx,ny,nz
+  }
+  // The corners of the ground lie at fixed places in the land, a power of two miles apart. Were they tied to the window, every height between
+  // them would come out a little different after each turn or drag, and the contour lines would jump about
+  snapGround(v, b) {
+    const s = v.s, least = this.least = Math.max(8, Math.sqrt(v.w * v.h) / 115) * (LITE ? 1.6 : 1); let step = this.step || 0; if (!(step * s >= least * .9 && step * s <= least * 2.2)) step = 2 ** Math.ceil(Math.log2(least / s));
+    for (;; step *= 2) { const i0 = Math.floor((v.x + b.uMin / s) / step), j0 = Math.floor((v.y + b.vMin / s) / step), nx = Math.ceil((Math.ceil((v.x + b.uMax / s) / step) - i0 + 1) / 16) * 16, ny = Math.ceil((Math.ceil((v.y + b.vMax / s) / step) - j0 + 1) / 16) * 16; if (nx * ny > 65000) continue;
+      this.step = step; this.i0 = i0; this.j0 = j0; this.gridOf(nx, ny); b.uMin = (i0 * step - v.x) * s; b.vMin = (j0 * step - v.y) * s; b.uMax = b.uMin + (nx - 1) * step * s; b.vMax = b.vMin + (ny - 1) * step * s; return; }
+  }
+  // heights and warmth at 32 by 32 corners, kept for the next time they are in sight
+  landAt(v, ci, cj) {
+    const T = v.world.T, step = this.step, L = this.land; if (L.T !== T || L.ver !== v.ver) { L.clear(); L.T = T; L.ver = v.ver; } const key = step + '|' + ci + '|' + cj; let q = L.get(key); if (q) return q; if (L.size > 700) L.clear(); q = new Float32Array(2048);
+    for (let j = 0; j < 32; j++) for (let i = 0; i < 32; i++) { const x = (ci * 32 + i) * step, y = (cj * 32 + j) * step, k = j * 32 + i; q[k] = x >= 0 && x <= WW && y >= 0 && y <= WH ? elevAt(T, x, y) : 0; q[k + 1024] = T.temp ? sampleGrid(T.temp, clamp(x, 0, WW), clamp(y, 0, WH)) : 1 - clamp(y / WH, 0, 1); }
+    L.set(key, q); return q;
   }
   // let go of the graphics card's memory, before starting again with other settings
   free() { const x = this.gl && this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
@@ -8032,18 +8037,16 @@ class Tilt3D {
     drawMist({ world: v.world, s, w: uSpan, h: vSpan, toScreen: toTex }, g);
   }
   buildMesh(v, b) {
-    const NX = this.NX, NY = this.NY, T = v.world.T, s = v.s, hScale = v.elevScale(), low = v.lowLift() / .32;
+    this.snapGround(v, b); const NX = this.NX, NY = this.NY, s = v.s, hScale = v.elevScale(), low = v.lowLift() / .32;
     const uSpan = b.uMax - b.uMin, vSpan = b.vMax - b.vMin;
     const du = uSpan / (NX - 1), dv = vSpan / (NY - 1);
-    const E = this.elevBuf, V = this.verts, known = PLAYER && misty() ? knownLand(v.world.doc) : null;
-    for (let j = 0; j < NY; j++) {
-      const py = b.vMin + j * dv, wy = v.y + py / s;
-      const inY = wy >= 0 && wy <= WH;
-      for (let i = 0; i < NX; i++) {
-        const px = b.uMin + i * du, wx = v.x + px / s;
-        E[j * NX + i] = (inY && wx >= 0 && wx <= WW) ? elevAt(T, wx, wy) * (known ? known(wx, wy) : 1) : 0;
-      }
+    const E = this.elevBuf, V = this.verts, i0 = this.i0, j0 = this.j0, known = PLAYER && misty() ? knownLand(v.world.doc) : null;
+    for (let cj = j0 >> 5; cj <= (j0 + NY - 1) >> 5; cj++) for (let ci = i0 >> 5; ci <= (i0 + NX - 1) >> 5; ci++) {
+      const q = this.landAt(v, ci, cj), jx = Math.min(NY, cj * 32 + 32 - j0), ix = Math.min(NX, ci * 32 + 32 - i0);
+      for (let j = Math.max(0, cj * 32 - j0); j < jx; j++) for (let i = Math.max(0, ci * 32 - i0); i < ix; i++) { const k = ((j + j0) & 31) * 32 + ((i + i0) & 31), n = j * NX + i; E[n] = q[k] * (known && q[k] ? known((i + i0) * this.step, (j + j0) * this.step) : 1); V[n * 10 + 6] = q[k + 1024]; }
     }
+    // Right after the corners came closer together, the new ones still lie on the lines between the old ones, and take their own height as the view comes nearer
+    const own = smooth(1.1, 1.75, this.step * s / this.least); if (own < 1) { const F = this.rawBuf; F.set(E.subarray(0, NX * NY)); for (let j = 1; j < NY - 1; j++) for (let i = 1; i < NX - 1; i++) { const a = (i + i0) & 1, c = (j + j0) & 1, n = j * NX + i; if (a || c) E[n] = lerp(a && c ? (F[n + 1 - NX] + F[n - 1 + NX]) / 2 : a ? (F[n - 1] + F[n + 1]) / 2 : (F[n - NX] + F[n + NX]) / 2, F[n], own); } }
     // Compute smooth vertex normals + 4-axis directional ridgeline curvature
     let o = 0;
     const inv2du = 1 / (2 * du), inv2dv = 1 / (2 * dv);
@@ -8073,14 +8076,13 @@ class Tilt3D {
         }
         V[o++] = px; V[o++] = py; V[o++] = e; V[o++] = ridge;
         V[o++] = tu; V[o++] = tv;
-        const wyv = v.y + py / s, wxv = v.x + px / s;
-        V[o++] = T.temp ? sampleGrid(T.temp, clamp(wxv, 0, WW), clamp(wyv, 0, WH)) : 1 - clamp(wyv / WH, 0, 1);
+        o++;                                     // how warm it is there: already in
         V[o++] = nx / nl; V[o++] = ny / nl; V[o++] = nz / nl;
       }
     }
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, V, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, V.subarray(0, o), gl.DYNAMIC_DRAW);
   }
   // nothing on screen has changed and tiles are still on the way: draw some, without repainting the view
   waiting(v) {
