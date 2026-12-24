@@ -77,6 +77,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `06-narrow.js` | how wide the streets are: houses grow toward the street, and none is moved |
 | `08-town.js` | sidewalks, carts, wells, awnings and what else stands in the streets, and how the flat map draws them |
 | `08-trim.js` | windows, shutters, timber, doors and chimneys on every house, for each people and mood |
+| `08-lamps.js` | lit windows at night on the flat and the tilted map: most in the evening, few after midnight, taverns all night |
 | `09-spells.js`, `09-casts.js` | spell areas, conditions, and what each spell looks like |
 | `09-day.js`, `09-sky.js` | time of day, and the weather over towns |
 | `09-boost.js` | the card about hardware acceleration |

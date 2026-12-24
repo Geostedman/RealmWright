@@ -20,12 +20,12 @@ function drawDaylight(v, g) {
   const d = c.getContext('2d'); d.setTransform(1, 0, 0, 1, 0, 0); d.globalCompositeOperation = 'source-over'; d.fillStyle = `rgb(${INK.dark ? sky.map(k => Math.round(lerp(k, 255, .35))) : sky})`; d.fillRect(0, 0, W, H); d.setTransform(q, 0, 0, q, 0, 0);
   const lamps = []; let beams = [];
   if (n > .02) {
-    const lamp = (x, y, r, rgb, a) => { const p = v.toScreen(x, y); if (p[0] > -r && p[1] > -r && p[0] < v.w + r && p[1] < v.h + r) lamps.push([p[0], p[1], r, rgb, a * n]); };
+    const lamp = (x, y, r, rgb, a) => { if (s > 60 && v.tilt > .01) { if (behindView(v, x, y)) return; r = Math.max(Math.min(r, 9), r * farOff(v, x, y)); } const p = v.toScreen(x, y); if (p[0] > -r && p[1] > -r && p[0] < v.w + r && p[1] < v.h + r) lamps.push([p[0], p[1], r, rgb, a * n]); };
     for (const t of v.world.doc.pois) {
       if (t.ruined || gone(t) || t.secret && v.viewer || veiled(t)) continue; const T = TOWN_KINDS[t.kind];
       if (T) {
-        const R = T.r * s; lamp(t.x, t.y, Math.max([26, 20, 14, 9][T.rank], R * 1.5), '255,190,104', R > 120 ? .5 : .8);
-        if (s > 300 && dist(t.x, t.y, v.x, v.y) * s < Math.max(v.w, v.h) + R * 1.5) { const C = cityIf(v, v.world, t) || NO_CITY; for (const k of C.shops) lamp(t.x + k.at[0], t.y + k.at[1], .055 * s, '255,196,110', .75); for (const k of C.marks) lamp(t.x + k.m[0], t.y + k.m[1], .1 * s, '255,196,110', .6); }
+        const R = T.r * s; lamp(t.x, t.y, Math.max([26, 20, 14, 9][T.rank], R * 1.5), '255,190,104', R > 120 ? lerp(.5, .16, clamp((s - 500) / 900, 0, 1)) : .8);   // close by, the windows and street lamps do it
+        if (s > 300 && dist(t.x, t.y, v.x, v.y) * s < Math.max(v.w, v.h) + R * 1.5) { const C = cityIf(v, v.world, t) || NO_CITY; for (const k of C.shops) lamp(t.x + k.at[0], t.y + k.at[1], .055 * s, '255,196,110', lerp(.75, .42, clamp((s - 900) / 2500, 0, 1))); for (const k of C.marks) lamp(t.x + k.m[0], t.y + k.m[1], .1 * s, '255,196,110', .6); }
       } else if (LAMPS[t.kind] && s > .9) {
         const big = t.kind === 'lighthouse'; lamp(t.x, t.y, Math.max(big ? 16 : 9, (big ? .3 : .17) * s), LAMPS[t.kind], .95);
         if (big) { const up = s * (v.tilt > .01 ? Math.sin(v.tilt * Math.PI / 180) : SOLID_LEAN) * .14, p = v.toScreen(t.x, t.y), L = Math.max(46, Math.min(1.1 * s, 900)); if (p[0] > -L && p[1] > -L && p[0] < v.w + L && p[1] < v.h + L) beams.push([p[0], p[1] - (s > SOLID_SITE ? up : 0), L, h * 1.7 + t.seed % 63 / 10]); }
@@ -36,7 +36,7 @@ function drawDaylight(v, g) {
     for (const l of lamps) spot(...l, d); beams.forEach(b => beam(d, b, .8 * n));
   }
   g.save(); g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(c, 0, 0, v.w, v.h);
-  g.globalCompositeOperation = 'screen'; beams.forEach(b => beam(g, b, .3 * n)); g.restore();
+  g.globalCompositeOperation = 'screen'; beams.forEach(b => beam(g, b, .3 * n)); g.restore(); drawLamps(v, g, n, h);
   function beam(to, [x, y, L, a], k) {
     to.save(); to.translate(x, y); to.scale(1, low); const f = to.createRadialGradient(0, 0, 0, 0, 0, L); f.addColorStop(0, `rgba(255,234,170,${k})`); f.addColorStop(1, 'rgba(255,234,170,0)'); to.fillStyle = f;
     for (const t of [a, a + Math.PI]) { to.beginPath(); to.moveTo(0, 0); to.arc(0, 0, L, t - .13, t + .13); to.closePath(); to.fill(); } to.restore();
