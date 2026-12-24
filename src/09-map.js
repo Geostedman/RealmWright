@@ -491,7 +491,8 @@ function* drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   // approach roads
   const ways = C.walled ? C.approach : C.approach.concat(C.mains.map(m => ({ pts: m, k: 'trail' })));
   for (const pass of [0, 1]) for (const a of ways) { g.lineCap = pass ? 'round' : 'butt'; const w = Math.max(a.k === 'road' ? 4.6 : 3.2, (a.k === 'road' ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; g.beginPath(); a.pts.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); }
-  if (C.avenue && s > 40) { g.lineCap = 'round'; for (const pass of [0, 1]) { const w = (C.wide - .012) * 2 * s; g.strokeStyle = pass ? INK.paper : INK.ink; g.globalAlpha = pass ? 1 : .8; g.lineWidth = pass ? w : w + clamp(s / 110, 1, 5); for (const l of C.avenue) { g.beginPath(); l.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); } } g.globalAlpha = 1; }
+  yield* townGround(g, C, poi, cx, cy, s);
+  if (C.avenue && s > 40 && s < 400) { g.lineCap = 'round'; for (const pass of [0, 1]) { const w = (C.wide - .012) * 2 * s; g.strokeStyle = pass ? INK.paper : INK.ink; g.globalAlpha = pass ? 1 : .8; g.lineWidth = pass ? w : w + clamp(s / 110, 1, 5); for (const l of C.avenue) { g.beginPath(); l.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); } } g.globalAlpha = 1; }
   g.strokeStyle = INK.ink;
   if (s <= SOLID_TOWN) for (const b of C.bridges) { const w = Math.max(3, (b[4] || .024) * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
   g.strokeStyle = INK.ink; g.lineCap = 'round';
@@ -534,7 +535,7 @@ function* drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
     for (const q of C.gates) { const a = Math.atan2(q[1], q[0]), k = Math.max(5, (q === C.front ? .056 : .034) * s); g.save(); g.translate(cx + q[0] * s, cy + q[1] * s); g.rotate(a); g.fillStyle = INK.paper; g.fillRect(-k * .42, -k * .34, k * .84, k * .68); g.lineWidth = clamp(s / 200, 1.2, 4); for (const y of [-.5, .5]) { g.beginPath(); g.arc(0, y * k, k * .3, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore(); }
   }
   g.restore();
-  if (model && !mode3d) yield* drawSolidsFlat(g, citySolids(C, poi, theme, world.T), cx, cy, s, poi);
+  if (model && !mode3d) { const extra = yield* townClutter(C, poi, cx, cy, s), all = citySolids(C, poi, theme, world.T); yield* drawSolidsFlat(g, extra.length ? all.concat(extra) : all, cx, cy, s, poi); }
   function tower(q, r) { const k = Math.max(2.2, r * s); g.beginPath(); g.arc(cx + q[0] * s, cy + q[1] * s, k, 0, 7); g.fillStyle = INK.paper; g.fill(); g.lineWidth = clamp(s / 200, 1.2, 4); g.stroke(); }
   function roof(b) {
     const p = b.p, pt = (q) => [cx + q[0] * s, cy + q[1] * s]; g.lineWidth = clamp(s / 800, .6, 1.4); g.beginPath();

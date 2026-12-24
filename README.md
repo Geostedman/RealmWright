@@ -21,7 +21,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **On a tablet**, press and hold wherever this says right-click, and use two fingers to zoom an encounter map
 - **Right-click the map** to add a road encounter there: an ambush, toll blockade, monster attack, broken-down wagon, caravan, washed-out bridge or strange traveler. New ones start hidden from players
 - The same menu adds a **storyteller note**, or **measures a journey** along the roads with travel time on foot and riding. Right-click a place to reveal or hide it
-- **Towns** have different street plans (winding, grid, rings, mixed or one long street) and named big buildings. Edit a town to choose its street plan
+- **Towns** have different street plans (winding, grid, rings, mixed or one long street) and named big buildings. Edit a town to choose its street plan. Close up, the map shows cobbles, sidewalks, market carts, wells and awnings, to fit the mood
 - **Go inside any building**: shops, big buildings and houses open as small encounter maps, furnished for their trade, the world's mood and the people who live there, with a small everyday scene and markers for the owner, staff, guests and regulars. Add trouble when you want a fight
 - **Go shopping**: enter a shop and tap the shopkeeper to see everything they sell, with prices. Search for an item, and if they do not have it they say who in town does. The list shows on the players' screen too
 - **Move markers** on an encounter map by dragging them, or tap an adventurer and then tap a square. Shift-click selects several, and right-click deals damage or marks someone down. Players never see the room numbers
@@ -72,6 +72,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `04-names.js` | name, shop and description writers |
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
 | `06-city.js`, `07-dungeon.js`, `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
+| `06-narrow.js` | how wide the streets are: houses grow toward the street, and none is moved |
+| `08-town.js` | sidewalks, carts, wells, awnings and what else stands in the streets, and how the flat map draws them |
 | `09-spells.js`, `09-casts.js` | spell areas, conditions, and what each spell looks like |
 | `09-day.js`, `09-sky.js` | time of day, and the weather over towns |
 | `09-boost.js` | the card about hardware acceleration |
