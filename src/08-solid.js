@@ -71,7 +71,7 @@ let solidInk = null, solidCols = new Map();
 const unlit = c => c === 'dark' || c === 'glow' || c === 'rift';
 function solidColor(c, k, poi) {              // without k: the color before light and shade
   if (solidInk !== INK) { solidInk = INK; solidCols.clear(); }
-  if (k != null) k = Math.round(k * 50) / 50; const key = c + '|' + k + '|' + (c[0] === 'R' && poi && poi.folk || ''); let v = solidCols.get(key); if (v) return v;
+  if (k != null) k = Math.round(k * 50) / 50; const key = c + '|' + k + '|' + (c[0] === 'R' && poi ? (poi.folk || '') + roofHue(poi) : ''); let v = solidCols.get(key); if (v) return v;
   const col = !!INK.ground; let b;
   if (c === 'dark') b = mixCol(INK.ink, INK.paper, INK.dark ? .15 : .08);
   else if (c === 'gone') b = mixCol(INK.ink, INK.paper, INK.dark ? .25 : .62);
@@ -80,7 +80,7 @@ function solidColor(c, k, poi) {              // without k: the color before lig
   else if (!col) b = c === 'water' ? INK.sea : c === 'red' || c[0] === 'R' ? mixCol(INK.paper, INK.ink, .22) : INK.paper;
   else if (c[0] === 'R') b = raceRoof(poi || {}, INK.roofs[+c.slice(1) % INK.roofs.length]);
   else if (/^[LT]\d$/.test(c)) b = ((c[0] === 'T' ? INK.turn : INK.leaf) || INK.leaf)[+c[1]] || INK.leaf[0];
-  else b = { water: INK.sea, wall: mixCol(INK.paper, INK.street || INK.paper, .55), stone: mixCol(INK.rock[1], INK.paper, .35), rock: mixCol(INK.rock[1], INK.ink, .12), wood: INK.dark ? '#7a5a40' : '#b08358', cloth: mixCol(INK.farm[0], INK.paper, .3), red: INK.mark || INK.roofs[0], white: INK.dark ? '#d8d4c8' : INK.paper, shop: INK.shop || INK.roofs[0] }[c] || INK.paper;
+  else b = { water: INK.sea, wall: mixCol(INK.paper, INK.street || INK.paper, .55), stone: mixCol(INK.rock[1], INK.paper, .35), rock: mixCol(INK.rock[1], INK.ink, .12), wood: INK.dark ? '#7a5a40' : '#b08358', cloth: mixCol(INK.farm[0], INK.paper, .3), red: INK.mark || INK.roofs[0], white: INK.dark ? '#d8d4c8' : INK.paper, shop: INK.shop || INK.roofs[0] }[c] || (/^o(wn|[ab]\d)/.test(c) && BITS[c] ? INK.dark ? mixCol(BITS[c][0], INK.paper, .5) : BITS[c][0] : INK.paper);
   v = k == null || unlit(c) ? b : INK.dark && !col ? mixCol(b, INK.ink, (k - .3) * .3) : mixCol(b, INK.dark ? '#000000' : INK.ink, (1 - k) * (col ? .62 : .42));
   solidCols.set(key, v); return v;
 }
@@ -124,29 +124,29 @@ function* solidSteps(g, list, at, eye, s, poi, flat) {
 // ----- towns -----
 const MARK_H = { castle: .05, civic: .03, market: .02, barracks: .026, prison: .034, guild: .028, academy: .03, arena: .034, chapel: .022, temple: .034 };
 function citySolids(C, poi, theme, T) {
-  if (C.solids && C.season === SEASON) return C.solids; C.season = SEASON; const out = C.solids = [], add = (x, y, r) => { const S = solidOf(x, y); S.r = r || .05; out.push(S); return S; }, hue = (m, k = 22) => hash01(k, Math.round(m[0] * 9999), Math.round(m[1] * 9999)), ruined = poi.ruined, st = ruined ? null : folkStyle(poi.folk);
+  const fest = festNow(C.own); if (C.solids && C.season === SEASON && !C.fest === !fest) return C.solids; C.season = SEASON; if (!C.fest !== !fest) C.floor = null; C.fest = fest; const out = C.solids = [], add = (x, y, r) => { const S = solidOf(x, y); S.r = r || .05; out.push(S); return S; }, hue = (m, k = 22) => hash01(k, Math.round(m[0] * 9999), Math.round(m[1] * 9999)), ruined = poi.ruined, st = ruined ? null : folkStyle(poi.folk), wall1 = ruined ? 'wall' : wallName(C), lift = liftOf(C, poi);
   const tower = (q, r, h, cone) => { const S = add(q[0], q[1], r + h), p = ngon(q[0], q[1], r); if (st) return cone ? folkTower(S, q[0], q[1], r, 0, h, 'R0', st) : void (solidBlock(S, p, 0, h, FOLK_WALL[st]), folkTop(S, q[0], q[1], r * .8, h, 'R0', st)); solidBlock(S, p, 0, ruined ? h * (.4 + hue(q) * .5) : h, 'stone'); if (!ruined) { if (cone) solidSpire(S, ngon(q[0], q[1], r * 1.2), h, h + r * 2.1, 'R0'); else solidBlock(S, ngon(q[0], q[1], r * 1.2), h, h + r * .5, 'stone'); } };
   const wall = (a, b, th, h) => { const l = dist(a[0], a[1], b[0], b[1]); if (l < 1e-5) return; const n = Math.max(1, Math.round(l / .035)), ang = Math.atan2(b[1] - a[1], b[0] - a[0]); for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), k = hue([x, y]); if (ruined && k < .35) continue; if (st === 'orc' || st === 'goblin') { const f = d => [lerp(a[0], b[0], d), lerp(a[1], b[1], d)]; folkStakes(add(x, y, .05), f(i / n), f((i + 1) / n), h * 1.15, st === 'goblin'); continue; } solidBlock(add(x, y, .05), slab(x, y, l / n + .001, th, ang), 0, ruined ? h * k : h, st === 'elf' ? 'white' : 'stone'); } };
   // two towers with a room over the way between them. u: along the wall
   const gatehouse = (x, y, u, half, r, h) => { for (const d of [-half, half]) tower([x + u[0] * d, y + u[1] * d], r, h, true); if (!ruined) solidBlock(add(x, y, .05), slab(x, y, half * 2, r * 1.3, Math.atan2(u[1], u[0])), h * .55, h * .82, 'stone'); };
   for (const b of C.buildings) {
     if (ruined && b.t < .4) continue; const S = add(b.m[0], b.m[1], .04), k = hue(b.m), size = Math.sqrt(Math.abs(polyArea(b.p))), h = houseTall(b, st), roof = b.shop ? 'shop' : 'R' + Math.floor(k * 64);
-    if (!st) solidBlock(S, b.p, 0, ruined ? h * .7 : h, 'wall', ruined ? 'gone' : null, !ruined); if (ruined) continue; S.house = b; S.eave = S.faces.length;
-    if (st) folkHouse(S, b, h, size, k, roof, st); else solidRoof(S, b.p, h, h + clamp(size * .3, .004, .01), roof, 'wall', b.t > .5 ? .22 : 0);
+    if (!st) solidBlock(S, b.p, 0, ruined ? h * .7 : h, wall1, ruined ? 'gone' : null, !ruined); if (ruined) continue; S.house = b; S.eave = S.faces.length;
+    if (st) folkHouse(S, b, h, size, k, roof, st, C.own && k * 7 % 1 < .4 ? wall1 : ''); else solidRoof(S, b.p, h, h + clamp(size * .3, .004, .01), roof, wall1, b.t > .5 ? .22 : 0); raised(S, lift);
     if (b.deco && theme === 'steam') { const x = b.m[0] + size * .15, y = b.m[1]; solidBlock(S, slab(x, y, .004, .004), h, h + .022, 'stone', 'dark'); }
-    const top = chimneySolid(C, b, poi, theme); if (top) out.push(top);
+    const top = raised(chimneySolid(C, b, poi, theme), lift); if (top) out.push(top);
     if (b.deco && theme === 'magi') solidSpire(S, ngon(b.m[0], b.m[1], .004, 5), h + .004, h + .026, 'rift');
   }
   const H = k => (MARK_H[k] || .026) * (ruined ? .55 : 1);
   for (const k of C.marks) if (!k.own) {
-    const S = add(k.m[0], k.m[1], .16), h = H(k.kind), i = Math.floor(hue(k.m) * 64); solidBlock(S, k.p, 0, h, k.kind === 'barracks' || k.kind === 'prison' || k.kind === 'arena' ? 'stone' : st ? FOLK_WALL[st] : 'wall', 'stone', !ruined); if (ruined) continue; S.house = k; S.eave = S.faces.length;
+    const S = add(k.m[0], k.m[1], .16), h = H(k.kind), i = Math.floor(hue(k.m) * 64); solidBlock(S, k.p, 0, h, k.kind === 'barracks' || k.kind === 'prison' || k.kind === 'arena' ? 'stone' : st ? FOLK_WALL[st] : wall1, 'stone', !ruined); if (ruined) continue; S.house = k; S.eave = S.faces.length;
     if (k.court) { solidFace(S, k.court.map(q => [q[0], q[1], h + .0008]), 'cloth', [0, 0, 1]); continue; }
     if (st && k.kind !== 'prison') { folkRoofs(S, k.p, h, .014, 'R' + i, st, hue(k.m), true); if (k.kind === 'academy' || k.kind === 'chapel' || k.kind === 'civic') { const r = k.kind === 'chapel' ? .006 : .009; folkTower(S, k.m[0], k.m[1], r, h, h + (k.kind === 'chapel' ? .026 : .036), 'R' + i, st); } continue; }
     if (k.kind === 'academy') { let r = Math.sqrt(Math.abs(polyArea(k.p))) * .36; solidBlock(S, ngon(k.m[0], k.m[1], r, 12), h, h + .008, 'wall'); for (let j = 0; j < 4; j++) { const a = j / 4 * 1.571, b = (j + 1) / 4 * 1.571; solidRise(S, ngon(k.m[0], k.m[1], r * Math.cos(a), 12), h + .008 + r * .8 * Math.sin(a), ngon(k.m[0], k.m[1], Math.max(.0005, r * Math.cos(b)), 12), h + .008 + r * .8 * Math.sin(b), 'R' + i, null); } }
     else if (k.kind === 'chapel') { solidRoof(S, k.p, h, h + .012, 'R' + i, 'wall'); const p = slab(k.m[0], k.m[1], .008, .008); solidBlock(S, p, h, h + .022, 'wall'); solidSpire(S, p, h + .022, h + .042, 'R' + i); }
     else if (k.kind !== 'prison') { k.p.length === 4 ? solidRoof(S, k.p, h, h + .014, 'R' + i, 'wall', .25) : solidRise(S, k.p, h, shrink(k.p, .55, k.m), h + .012, 'R' + i, 'R' + i); if (k.kind === 'civic') { const p = slab(k.m[0], k.m[1], .013, .013); solidBlock(S, p, h, h + .034, 'wall'); solidSpire(S, p, h + .034, h + .052, 'R' + i); } }
   }
-  if (C.temple) { const S = add(C.temple.m[0], C.temple.m[1], .2), h = H('temple'), m = polyMid(C.temple.p); solidBlock(S, C.temple.p, 0, h, st ? FOLK_WALL[st] : 'wall', ruined ? 'gone' : 'R1', !ruined); if (!ruined) { S.house = C.temple; S.eave = S.faces.length; } if (st) { folkRoofs(S, C.temple.p, h, .016, 'R1', st, .6, true); folkTower(S, m[0], m[1], .014, h, h + .044, 'R1', st); } else if (!ruined) { solidRise(S, C.temple.p, h, shrink(C.temple.p, .5, m), h + .012, 'R1', 'R1'); const p = ngon(m[0], m[1], .014); solidBlock(S, p, h, h + .036, 'wall'); solidSpire(S, ngon(m[0], m[1], .016), h + .036, h + .08, 'R1'); } }
+  if (C.temple) { const S = add(C.temple.m[0], C.temple.m[1], .2), h = H('temple'), m = polyMid(C.temple.p); solidBlock(S, C.temple.p, 0, h, st ? FOLK_WALL[st] : wall1, ruined ? 'gone' : 'R1', !ruined); if (!ruined) { S.house = C.temple; S.eave = S.faces.length; } if (st) { folkRoofs(S, C.temple.p, h, .016, 'R1', st, .6, true); folkTower(S, m[0], m[1], .014, h, h + .044, 'R1', st); } else if (!ruined) { solidRise(S, C.temple.p, h, shrink(C.temple.p, .5, m), h + .012, 'R1', 'R1'); const p = ngon(m[0], m[1], .014); solidBlock(S, p, h, h + .036, 'wall'); solidSpire(S, ngon(m[0], m[1], .016), h + .036, h + .08, 'R1'); } }
   if (C.castle) {
     const K = { wall: C.castle.wall, keep: shrink(C.castle.keep, .7) }; const G = C.castle.gate; K.wall.forEach((q, i) => { const to = K.wall[(i + 1) % K.wall.length]; if (!G || G.k !== i) return wall(q, to, .008, .032); wall(q, [G.x - G.u[0] * .02, G.y - G.u[1] * .02], .008, .032); wall([G.x + G.u[0] * .02, G.y + G.u[1] * .02], to, .008, .032); gatehouse(G.x, G.y, G.u, .023, .009, .04); }); for (const q of K.wall) tower(q, .012, .046, true);
     const m = polyMid(K.keep), S = add(m[0], m[1], .2); solidBlock(S, K.keep, 0, ruined ? .03 : .062, 'stone', ruined ? 'gone' : 'stone', !ruined); if (!ruined) { const p = shrink(K.keep, .55); solidBlock(S, p, .062, .078, 'wall', null); solidRise(S, p, .078, shrink(p, .3), .1, 'R0', 'R0'); }
@@ -158,7 +158,7 @@ function citySolids(C, poi, theme, T) {
   }
   for (const S of out) if (S.house) { const b = S.house; S.dress = () => trimSolid(C, b, poi, theme, 2, true); }
   for (const b of C.bridges) bridgeSolids(add, b, poi);
-  townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add); portSolids(C, poi, theme, add);
+  townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add); portSolids(C, poi, theme, add); ownSolids(C, poi, out);
   return out;
 }
 // a bridge: in towns a humped stone one on arches, with pointed piers to part the water, low walls and lamps. Villages make do with timber

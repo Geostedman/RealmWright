@@ -47,13 +47,13 @@ function folkRoofs(S, p, z, up, c, st, k, big) {
   }
 }
 const FOLK_TALL = { elf: 1.4, dwarf: .92, halfling: .62, gnome: 1.05, orc: .85, goblin: .8, dragonkin: .95 };
-function folkHouse(S, b, h, size, k, roof, st) {
-  const p = wound(b.p), m = polyMid(p), up = clamp(size * .3, .004, .01), wall = FOLK_WALL[st], folkRoof = (...a) => { S.eave = S.faces.length; folkRoofs(...a); };
-  if (st === 'dwarf') { const t = shrink(p, .93, m); solidRise(S, p, 0, t, h, 'stone', null, true); return folkRoof(S, t, h, up, roof, st, k); }
+function folkHouse(S, b, h, size, k, roof, st, own) {
+  const p = wound(b.p), m = polyMid(p), up = clamp(size * .3, .004, .01), wall = own || FOLK_WALL[st], folkRoof = (...a) => { S.eave = S.faces.length; folkRoofs(...a); };
+  if (st === 'dwarf') { const t = shrink(p, .93, m); solidRise(S, p, 0, t, h, own || 'stone', null, true); return folkRoof(S, t, h, up, roof, st, k); }
   if (st === 'orc') { solidRise(S, p, 0, shrink(p, .92, m), h, 'wood', null, true); return folkRoof(S, shrink(p, .92, m), h, up, roof, st, k); }
-  if (st === 'gnome') { const t = moved(shrink(p, 1.04, m), (k - .5) * size * .12, 0); solidRise(S, shrink(p, .9, m), 0, t, h, 'wall', null, true); return folkRoof(S, t, h, up, roof, st, k); }
+  if (st === 'gnome') { const t = moved(shrink(p, 1.04, m), (k - .5) * size * .12, 0); solidRise(S, shrink(p, .9, m), 0, t, h, wall, null, true); return folkRoof(S, t, h, up, roof, st, k); }
   if (st === 'halfling') {
-    const e = p.length === 4 ? rounded(p, .24) : p, W = frontWall(e, e !== p), r = Math.min(h * .4, W.l * .2); solidBlock(S, e, 0, h, 'wall', null); tiny(() => { roundOn(S, W, 0, r * 1.02, r, ['red', 'wood', 'shop'][Math.floor(k * 3)]); if (W.l > r * 6) for (const d of [-1, 1]) roundOn(S, W, d * W.l * .33, h * .55, r * .5, 'dark', 6); });
+    const e = p.length === 4 ? rounded(p, .24) : p, W = frontWall(e, e !== p), r = Math.min(h * .4, W.l * .2); solidBlock(S, e, 0, h, wall, null); tiny(() => { roundOn(S, W, 0, r * 1.02, r, ['red', 'wood', 'shop'][Math.floor(k * 3)]); if (W.l > r * 6) for (const d of [-1, 1]) roundOn(S, W, d * W.l * .33, h * .55, r * .5, 'dark', 6); });
     return folkRoof(S, p, h, up, roof, st, k);
   }
   if (st === 'dragonkin') { solidRise(S, shrink(p, 1.02, m), 0, shrink(p, .9, m), h, wall, null, true); return folkRoof(S, shrink(p, .9, m), h, up, roof, st, k); }

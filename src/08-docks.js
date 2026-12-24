@@ -68,7 +68,7 @@ function portSolids(C, poi, theme, add) {
   for (let i = 0; i < Y.w * 210; i++) { const a = -.024 + h(i, 10) * .03, c = (h(i, 11) - .5) * Y.w * 1.85; if (Y.docks.some(d => Math.abs(d - c) < .017)) continue; const Q = S(a, c, .012), q = P(a, c); if (h(i, 12) < .4) { solidBlock(Q, ngon(q[0], q[1], .0021, 7), z, z + .0046, 'red', 'wood'); if (h(i, 13) < .5) { const v = P(a + .0045, c + .001); solidBlock(Q, ngon(v[0], v[1], .0021, 7), z, z + .0046, 'wood', 'cloth'); } } else { box(Q, a, c, .0052, .0052, z, z + .0046, h(i, 14) < .5 ? 'cloth' : 'wood'); if (h(i, 13) < .5) box(Q, a, c, .0036, .0036, z + .0046, z + .008, 'wood'); } }
   // two warehouses, with the market stalls between them
   for (const s of [-1, 1]) { const c = s * (Y.w - .018), Q = S(-.071, c, .06), q = P(-.071, c), p = slab(q[0], q[1], .054, .027, ang); solidBlock(Q, p, 0, .0135, 'wall', null, true); solidRoof(Q, p, .0135, .0245, s < 0 ? 'R11' : 'R29', 'wall'); }
-  const wide = Y.w - .043, cols = Math.max(2, Math.round(wide * 2 / .019) + 1); for (let i = 0; i < cols; i++) for (const [j, a] of [-.052, -.072, -.093].entries()) { if (h(i, 20 + j) < .1) continue; const q = P(a, lerp(-wide, wide, i / (cols - 1))); stallSolid(add, q[0], q[1], ang + (j % 2 ? 0 : Math.PI), i + j); }
+  const wide = Y.w - .043, cols = Math.max(2, Math.round(wide * 2 / .019) + 1); for (let i = 0; i < cols; i++) for (const [j, a] of [-.052, -.072, -.093].entries()) { if (h(i, 20 + j) < .1) continue; const q = P(a, lerp(-wide, wide, i / (cols - 1))); stallSolid(add, q[0], q[1], ang + (j % 2 ? 0 : Math.PI), i + j, C.own); }
 }
 // a seagoing trader: high stern, three masts of square sails. Steamships carry a funnel in place of the middle mast
 function tradeShip(add, x, y, a, h, theme) {

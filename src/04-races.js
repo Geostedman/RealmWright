@@ -50,6 +50,6 @@ const townKind = poi => poi.folk ? `${raceOf(poi.folk).adj} ${TOWN_KINDS[poi.kin
 function raceTownName(theme, id, r, used) { const q = RACES[id]; if (!q || !q.town) return townName(theme, r, used); for (let k = 0; ; k++) { const n = r.pick(q.town[0]) + r.pick(q.town[1]), m = n.replace(/ (.)/, (_, c) => ' ' + c.toUpperCase()); if (!used.has(m) || k > 40) return m; } }
 const roofMix = new Map();
 function raceRoof(poi, color) {
-  const q = RACES[poi.folk]; if (!q) return color; const k = color + poi.folk; let v = roofMix.get(k); if (v) return v;
-  const a = rgbOf(color), b = rgbOf(q.roof); v = '#' + a.map((c, i) => Math.round(lerp(c, b[i], INK.dark ? .4 : .65)).toString(16).padStart(2, '0')).join(''); roofMix.set(k, v); return v;
+  const q = RACES[poi.folk], own = roofHue(poi); if (!q && own < 0) return color; const k = color + poi.folk + own; let v = roofMix.get(k); if (v) return v;
+  const a = rgbOf(color), b = rgbOf(q ? q.roof : color), o = own < 0 ? null : rgbOf(OWN_COLORS[own][2]); v = '#' + a.map((c, i) => { c = lerp(c, b[i], INK.dark ? .4 : .65); return Math.round(o ? lerp(c, o[i], INK.dark ? .3 : .55) : c).toString(16).padStart(2, '0'); }).join(''); roofMix.set(k, v); return v;
 }

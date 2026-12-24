@@ -15,19 +15,19 @@ function treeSolid(S, x, y, k, kind, h, few) {    // k: height in miles. h: a nu
   for (let i = 0; i <= last; i++) solidRise(S, tiers[i][0], tiers[i][1], tiers[i + 1][0], tiers[i + 1][1], leaf, i === last ? leaf : null); soften();
 }
 // a market stall under striped cloth, turned by a
-function stallSolid(add, px, py, a, k) {
+function stallSolid(add, px, py, a, k, own, first) {   // own: the town's colors. first: the stall that sells what the town lives from
   const Q = add(px, py, .012), at = (u, v) => [px + u * Math.cos(a) - v * Math.sin(a), py + u * Math.sin(a) + v * Math.cos(a)]; solidBlock(Q, slab(px, py, .0065, .0095, a), 0, .0032, 'wood'); for (const u of [-.004, .004]) for (const v of [-.0055, .0055]) { const c = at(u, v); solidBlock(Q, slab(c[0], c[1], .0007, .0007, a), 0, .0073, 'wood', null); }
-  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const v0 = -.0065 + i * .00325, e = (u, v, z) => [...at(u, v), z]; solidFace(Q, [e(0, v0, .0102), e(0, v0 + .00325, .0102), e(s * .0052, v0 + .00325, .007), e(s * .0052, v0, .007)], (i + k) % 2 ? 'white' : k % 3 ? 'red' : 'cloth'); }
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const v0 = -.0065 + i * .00325, e = (u, v, z) => [...at(u, v), z]; solidFace(Q, [e(0, v0, .0102), e(0, v0 + .00325, .0102), e(s * .0052, v0 + .00325, .007), e(s * .0052, v0, .007)], own && (first || k % 3) ? (i + k) % 2 ? 'ob' + own.color : 'oa' + own.color : (i + k) % 2 ? 'white' : k % 3 ? 'red' : 'cloth'); }
   Q.mid = [px, py, .003]; Q.rim = .00022;
   // what is for sale: a shelf along the front that sticks out from under the cloth, and a basket at each corner
-  const goods = [['red', 'T0', 'L0'], ['white', 'cloth', 'stone'], ['T0', 'wood', 'red'], ['L0', 'white', 'T1'], ['cloth', 'red', 'white']][k % 5], heap = (u, v, r, z, c) => { const q = at(u, v), n = Q.faces.length; solidRise(Q, ngon(q[0], q[1], r, 7), z, ngon(q[0], q[1], r * .55, 7), z + r * .8, c, c); for (let i = n; i < Q.faces.length; i++) Q.faces[i].soft = true; };
+  const goods = [['red', 'T0', 'L0'], ['white', 'cloth', 'stone'], ['T0', 'wood', 'red'], ['L0', 'white', 'T1'], ['cloth', 'red', 'white']][first && own ? /wine|farm|spice/.test(own.trade) ? 0 : /lumber|horses|peat/.test(own.trade) ? 2 : 1 : k % 5], heap = (u, v, r, z, c) => { const q = at(u, v), n = Q.faces.length; solidRise(Q, ngon(q[0], q[1], r, 7), z, ngon(q[0], q[1], r * .55, 7), z + r * .8, c, c); for (let i = n; i < Q.faces.length; i++) Q.faces[i].soft = true; };
   { const q = at(-.0058, 0); solidBlock(Q, slab(q[0], q[1], .0021, .0098, a), 0, .0022, 'wood'); for (let i = 0; i < 5; i++) heap(-.0059, (i - 2) * .0019, .00085, .0022, goods[i % 3]); }
   for (const [u, v, i] of [[-.0026, -.0083, 0], [.0016, -.0083, 1], [-.0026, .0083, 2], [.0016, .0083, 0]]) { const q = at(u, v); solidBlock(Q, slab(q[0], q[1], .0031, .0027, a), 0, .0015, 'wood'); heap(u, v, .0012, .0015, goods[(i + (k >> 1)) % 3]); }
 }
 // where the stalls of a market square stand: x, y, which way they face, and their number
 function squareStalls(C, poi) {
   const out = []; if (!C.fountain || !C.plaza || poi.ruined || poi.kind === 'village') return out; const [x, y] = C.fountain;
-  for (let k = 0; k < 9; k++) { const a = k * .7 + 1, d = .036 + hash01(poi.seed, k, 1) * .012, px = x + Math.cos(a) * d, py = y + Math.sin(a) * d; if (!inPoly(C.plaza, px, py) || !C.dry(px, py) || C.bridges.some(b => segDist(px, py, b[0], b[1], b[2], b[3]) < .024) || C.buildings.some(b => dist(b.m[0], b.m[1], px, py) < .05 && (inPoly(b.p, px, py) || b.p.some((v, i) => { const w = b.p[(i + 1) % b.p.length]; return segDist(px, py, v[0], v[1], w[0], w[1]) < .008; })))) continue; out.push([px, py, a, k]); }
+  for (let k = 0; k < 9; k++) { const a = k * .7 + 1, d = (C.snug ? .034 : .036) + hash01(poi.seed, k, 1) * (C.snug ? .009 : .012), px = x + Math.cos(a) * d, py = y + Math.sin(a) * d; if (!inPoly(C.plaza, px, py) || !C.dry(px, py) || C.bridges.some(b => segDist(px, py, b[0], b[1], b[2], b[3]) < .024) || C.buildings.some(b => dist(b.m[0], b.m[1], px, py) < .05 && (inPoly(b.p, px, py) || b.p.some((v, i) => { const w = b.p[(i + 1) % b.p.length]; return segDist(px, py, v[0], v[1], w[0], w[1]) < .008; })))) continue; out.push([px, py, a, k]); }
   return out;
 }
 const townTree = theme => theme === 'dark' ? 'dead' : theme === 'norse' ? 'conifer' : theme === 'pirate' || theme === 'desert' ? 'palm' : 'leafy';
@@ -36,16 +36,17 @@ function townGreens(C, poi, theme, T, add) {
   for (const p of C.parks) {
     const m = polyMid(p), R = Math.sqrt(Math.abs(polyArea(p)));
     for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
-      const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) >= .6 || !C.dry(x, y) || ![[.009, 0], [-.009, 0], [0, .009], [0, -.009]].every(o => inPoly(p, x + o[0], y + o[1]))) continue;
+      const x = m[0] + (i + hash01(8, i, j) * .7) * R * .13, y = m[1] + (j + hash01(9, i, j) * .7) * R * .13; if (hash01(poi.seed, i, j) >= .6 || !C.dry(x, y) || ownKeep(C, x, y, .012) || ![[.009, 0], [-.009, 0], [0, .009], [0, -.009]].every(o => inPoly(p, x + o[0], y + o[1]))) continue;
       const kind = seasonTree(townTree(theme), Math.floor(hash01(10, i, j) * 40), T, cell); if (kind) treeSolid(add(x, y, .02), x, y, .02 * (.8 + hash01(11, i, j) * .45), kind, hash01(12, i, j));
     }
   }
   // a row of trees down either side of the grand avenue
   if (C.avenue && !poi.ruined) { const gate = C.castle && C.castle.gate, off = C.wide - .008, set = []; for (const l of C.avenue) for (let k = 1, left = .03; k < l.length; k++) {
     const a = l[k - 1], b = l[k], n = dist(a[0], a[1], b[0], b[1]); if (n < 1e-6) continue; const u = [(b[0] - a[0]) / n, (b[1] - a[1]) / n];
-    for (; left < n; left += .042) for (const d of [-off, off]) { const x = a[0] + u[0] * left - u[1] * d, y = a[1] + u[1] * left + u[0] * d; if (!C.dry(x, y) || C.front && dist(x, y, C.front[0], C.front[1]) < .05 || gate && dist(x, y, gate.x, gate.y) < .034 || C.plaza && inPoly(C.plaza, x, y) || set.some(q => dist(q[0], q[1], x, y) < .026) || C.avenue.some(m => m.some((v, i) => i && segDist(x, y, m[i - 1][0], m[i - 1][1], v[0], v[1]) < off - .002)) || C.bridges.some(q => segDist(x, y, q[0], q[1], q[2], q[3]) < q[4] / 2 + .009)) continue; set.push([x, y]); const h = hash01(31, Math.round(x * 9999), Math.round(y * 9999)), kind = seasonTree(townTree(theme), Math.floor(h * 40), T, cell); if (kind) treeSolid(add(x, y, .015), x, y, .015 * (.9 + h * .25), kind, h, true); }
+    for (; left < n; left += .042) for (const d of [-off, off]) { const x = a[0] + u[0] * left - u[1] * d, y = a[1] + u[1] * left + u[0] * d; if (!C.dry(x, y) || ownKeep(C, x, y, .004) || C.front && dist(x, y, C.front[0], C.front[1]) < .05 || gate && dist(x, y, gate.x, gate.y) < .034 || C.plaza && inPoly(C.plaza, x, y) || set.some(q => dist(q[0], q[1], x, y) < .026) || C.avenue.some(m => m.some((v, i) => i && segDist(x, y, m[i - 1][0], m[i - 1][1], v[0], v[1]) < off - .002)) || C.bridges.some(q => segDist(x, y, q[0], q[1], q[2], q[3]) < q[4] / 2 + .009)) continue; set.push([x, y]); const h = hash01(31, Math.round(x * 9999), Math.round(y * 9999)), kind = seasonTree(townTree(theme), Math.floor(h * 40), T, cell); if (kind) treeSolid(add(x, y, .015), x, y, .015 * (.9 + h * .25), kind, h, true); }
     left -= n;
   } }
+  for (const [x, y, k] of plazaTrees(C, poi)) { const h = hash01(33, Math.round(x * 9999), Math.round(y * 9999)), kind = seasonTree(townTree(theme), Math.floor(h * 40), T, cell); if (kind) treeSolid(add(x, y, .015), x, y, k, kind, h); }
   if (!C.fountain) return; let [x, y] = C.fountain;
   if (poi.kind === 'village') {                  // village greens are small: find the well a spot clear of houses and roads
     const lines = C.mains.concat(C.approach.map(a => a.pts)), clear = (px, py) => C.dry(px, py) && C.buildings.every(b => dist(b.m[0], b.m[1], px, py) > .09 || !inPoly(b.p, px, py) && b.p.every((v, i) => { const w = b.p[(i + 1) % b.p.length]; return segDist(px, py, v[0], v[1], w[0], w[1]) > .014; })) && lines.every(l => l.every((v, i) => !i || segDist(px, py, l[i - 1][0], l[i - 1][1], v[0], v[1]) > .022)) && C.bridges.every(b => segDist(px, py, b[0], b[1], b[2], b[3]) > .03);
@@ -64,7 +65,7 @@ function townGreens(C, poi, theme, T, add) {
       solidBlock(S, ngon(x, y, .0014 * big, 6), .0166 * big, .021 * big, 'stone', null); solidRise(S, ngon(x, y, .0014 * big, 6), .021 * big, ngon(x, y, .0034 * big, 6), .0228 * big, 'stone', water); solidSpire(S, ngon(x, y, .0013 * big, 5), .0228 * big, .0285 * big, 'water');
     }
     // market stalls under striped cloth
-    tiny(() => { for (const [px, py, a, k] of squareStalls(C, poi)) stallSolid(add, px, py, a, k); });
+    tiny(() => { squareStalls(C, poi).forEach(([px, py, a, k], i) => stallSolid(add, px, py, a, k, C.own, !i)); });
   }
 }
 

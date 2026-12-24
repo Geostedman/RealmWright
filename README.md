@@ -57,6 +57,10 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
   - *For players*: view only. Notes, secrets and hidden places are removed from the file
   - *For another storyteller*: everything, with the editing tools
 
+## Support Realmwright
+
+Realmwright is free. If it has made your game night better and you would like to support me, you can [send me a tip on Venmo](https://venmo.com/code?user_id=2829290034954240568&created=1798140719). It is never expected and always appreciated. Thank you!
+
 ## Changing the code
 
 Source is in `src/` and has no dependencies. After editing, join it back into one file:
@@ -74,9 +78,11 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `04-names.js` | name, shop and description writers |
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
 | `06-city.js`, `07-dungeon.js`, `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
+| `06-own.js`, `06-square.js` | what each town is known for (trade, colors, landmark, customs), and the houses drawn closer around the square |
 | `07-grand.js` | the great buildings of a town from the inside: arena, temple, castle, market, guild and the like, each with a layout of its own over several floors |
 | `06-narrow.js` | how wide the streets are: houses grow toward the street, and none is moved |
 | `08-town.js` | sidewalks, carts, wells, awnings and what else stands in the streets, and how the flat map draws them |
+| `08-market.js`, `08-yards.js` | the poles, flags, carts, benches and trees of the main square, and what stands around the big buildings |
 | `08-trim.js` | windows, shutters, timber, doors and chimneys on every house, for each people and mood |
 | `08-lamps.js` | lit windows at night on the flat and the tilted map: most in the evening, few after midnight, taverns all night |
 | `09-spells.js`, `09-casts.js` | spell areas, conditions, and what each spell looks like |
@@ -104,6 +110,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `08-speed.js` | long work in small slices, and lighter drawing on slow computers |
 | `08-folk.js` | how each race builds |
 | `08-green.js` | fountains, wells, market stalls and trees |
+| `08-plaza.js`, `08-unique.js` | the paving, paths and grass of the square, and landmarks, flags and banners in the town's colors |
 | `08-hill.js` | The hills that towns stand on, shaped from the land around them. Only drawn: streets and houses are laid out as if it were level |
 | `08-docks.js` | docks, trading ports, shipyards and the ships tied up at them |
 | `08-faces.js` | portraits of townsfolk, by race |

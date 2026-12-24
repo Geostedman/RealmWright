@@ -42,6 +42,11 @@ const UNDER_TRADES = [
   ['Dealer in secrets', 'Whispers', 'odd things and other people\'s secrets', 'odd', '#55406b', 'Where the guards drink=2|Who owes whom=10|Password, good until dawn=6', 'Questions cost extra. That was one.']
 ];
 const MARKET_TALK = L('Every stall here pays me for its spot. Tell me what you need, and I will point.|Welcome. Watch your purse. If you lose it, tell me, and we will both be sad.|No shoving, no spells, no haggling before noon. What are you after?|I know every stall, every price and every lie. Who are you looking for?');
+// a town that lives from something sells it: that stall comes first and takes the place of one like it
+function ownStall(theme, poi, ref, out) {
+  const o = world && !poi.ruined ? ownOf(world, poi) : null; if (!o) return out; const [type, sign, sells, shelves, , goods, say] = OWN_TRADES[o.trade][4], r = makeRng(poi.seed + hashStr(ref + '|own stall')), who = person(theme, r, poi), like = out.findIndex(m => m.shelves.split(' ').some(k => shelves.split(' ').includes(k))); out.splice(like < 0 ? out.length - 1 : like, 1);
+  out.unshift({ id: ref + '~own', stall: 1, name: `${who.given}'s ${sign}`, type, sells, shelves, cloth: OWN_COLORS[o.color][0], goods, say, owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), wares: [], heap: OWN_TRADES[o.trade][5] }); return out;
+}
 const isMarket = s => !!s && (s.id === 'm-market' || s.id === 'x-market');
 function merchantsOf(theme, poi, ref, quay, under) {
   const r = makeRng(poi.seed + hashStr(ref + (under ? '|under' : '|stalls'))), out = [], shelves = new Set(), names = new Set(), want = under ? { capital: 3, city: 2 }[poi.kind] || 1 : { capital: 14, city: 11, town: 8 }[poi.kind] || 6;
@@ -49,5 +54,5 @@ function merchantsOf(theme, poi, ref, quay, under) {
   if (under) { r.shuffle(UNDER_TRADES.slice()).forEach(take); return out; }
   const by = n => STALL_TRADES.find(q => q[0] === n), own = STALL_TRADES.filter(q => q[7] && q[7].split(' ').includes(theme));
   if (quay) ['Fish seller', 'Ship\'s dealer', 'Spice seller'].forEach(n => take(by(n))); else { take(by('Greengrocer')); take(by(r.pick(['Fish seller', 'Meat seller', 'Baker']))); }
-  if (own.length) take(r.pick(own)); r.shuffle(STALL_TRADES.filter(q => !q[7])).forEach(take); return r.shuffle(out);
+  if (own.length) take(r.pick(own)); r.shuffle(STALL_TRADES.filter(q => !q[7])).forEach(take); return ownStall(theme, poi, ref, r.shuffle(out));
 }

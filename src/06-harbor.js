@@ -28,7 +28,7 @@ function seaLanes(world) {
 const lanesOf = (world, p) => (world.lanes && world.lanes.get(p.id)) || [];
 function onSea(world, p) { const R = TOWN_KINDS[p.kind].r + CELL; for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8; if (world.T.water[cellAt(p.x + Cos(a) * R, p.y + Sin(a) * R)] === 1) return true; } return false; }
 const hasHarbor = (world, p) => !p.ruined && (lanesOf(world, p).length > 0 || p.port && p.kind !== 'village' && onSea(world, p));
-const harborStamp = (world, p) => '|' + (hasHarbor(world, p) ? 'harbor' + lanesOf(world, p).map(l => l.to + ':' + Math.round(l.way[0]) + ',' + Math.round(l.way[1])) : '');
+const harborStamp = (world, p) => (o => o ? '|own' + o.key : '')(ownOf(world, p)) + '|' + (hasHarbor(world, p) ? 'harbor' + lanesOf(world, p).map(l => l.to + ':' + Math.round(l.way[0]) + ',' + Math.round(l.way[1])) : '');
 
 function addHarbor(world, poi, C) {
   const lanes = lanesOf(world, poi); if (!hasHarbor(world, poi) || !lanes.length && !C.piers.length) return; const theme = world.doc.params.theme, r = makeRng(poi.seed + hashStr('harbor')), who = person(theme, r, poi), size = harborSize(world, poi);
