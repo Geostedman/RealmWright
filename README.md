@@ -1,10 +1,25 @@
 # Realmwright
 
-A world map maker for tabletop games.
+**A fantasy world you can zoom into, made for tabletop games.**
 
-**[Open Realmwright in your browser](https://geostedman.github.io/RealmWright/)**
+[![Open Realmwright](docs/button-open.svg)](https://geostedman.github.io/RealmWright/) &nbsp; [![Support me on Venmo](docs/button-support.svg)](https://venmo.com/code?user_id=2829290034954240568&created=1798140719)
 
-Or download `Realmwright.html` and open it in any modern browser. There is nothing to install and it works offline.
+Realmwright is free. If it has made your game night better, a tip helps me keep building it. It is never expected and always appreciated. Thank you!
+
+## What is this?
+
+Realmwright draws a whole world for your campaign in a moment: coasts, mountains, rivers, roads, kingdoms and towns. Then you can keep zooming in, from the map of the world to a single city, down to its streets and the shops on them. Open any building or dungeon and you get an encounter map that is ready to play on.
+
+It is made for the storyteller. Every town has people with names, rumors and secrets. Every shop has goods and prices. Send the party down a road and something may be waiting for them. Keep what you like, change what you don't, and show your players only what they have found.
+
+## Getting started
+
+1. [Open it in your browser](https://geostedman.github.io/RealmWright/), or download `Realmwright.html` and open that. There is nothing to install, and the download works offline.
+2. Under **Shape world**, pick a mood, such as dark fantasy, high fantasy or pirate, and make a world you like.
+3. Scroll to zoom in on a town and click anything you want to know more about.
+4. Save your world as a `.realm` file, or use **Share** to make a copy for your players with your secrets taken out.
+
+## Features
 
 - **Shape world**: mood, shape of the land, sliders, your own town names, and a seed
 - **Moods**: dark fantasy, high fantasy, steampunk, magitech, pirate, Nordic and desert. Each has its own names, shops, monsters and map icons. Some also set the sliders to suit, unless you have moved them
@@ -56,10 +71,6 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Share**: writes one `.html` file with the world inside
   - *For players*: view only. Notes, secrets and hidden places are removed from the file
   - *For another storyteller*: everything, with the editing tools
-
-## Support Realmwright
-
-Realmwright is free. If it has made your game night better and you would like to support me, you can [send me a tip on Venmo](https://venmo.com/code?user_id=2829290034954240568&created=1798140719). It is never expected and always appreciated. Thank you!
 
 ## Changing the code
 
