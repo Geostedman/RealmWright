@@ -50,7 +50,12 @@ function rays() { return Array.from({ length: 8 }, (_, i) => { const a = i * .78
 function showTime(h) {
   h = Number.isFinite(h) && feat('time') ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.timeT = performance.now(); map.dirty = true; }
   const b = $('#day'); if (!b) return; const i = $('input', b), t = `${clockText(h)}, ${partOfDay(h)}`; i.value = h; i.setAttribute('aria-valuetext', t);
-  b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h);
+  b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h); almanacSay();
+}
+// the small button they are behind says how things stand
+function almanacSay() {
+  const e = $('#almanac .now'); if (!e) return; const S = SEASONS[SEASON], h = map ? map.time : NOON, l = [feat('seasons') && S && S.name, feat('weather') && (WEATHERS[SKYKEY] || {}).name, feat('time') && clockText(h)].filter(Boolean), night = h < 5.5 || h > 20; $('#almanac').hidden = !l.length;
+  const t = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${night ? '<path d="M15 4a8.500 8.500 0 1 0 5 12A8 8 0 0 1 15 4z"/>' : S ? S.icon : ''}</svg>${l.map((q, i) => i ? q.toLowerCase() : q).join(', ')}`; if (e.dataset.t !== t) { e.dataset.t = t; e.innerHTML = t; }
 }
 function wireDay() {
   wireSky();

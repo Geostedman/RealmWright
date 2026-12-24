@@ -86,7 +86,7 @@ function ownBlocks(C) {
 }
 // ground that is taken: no carts, trees or washing there
 function ownKeep(C, x, y, m = .003) {
-  const M = C.landmark, E = C.rise; if (M && dist(x, y, M.x, M.y) < M.foot + m) return true; if (!E) return false; return E.stairs.some(q => segDist(x, y, q[0], q[1], q[2], q[3]) < STAIR_W + m) || E.looks.some(q => dist(x, y, q[0], q[1]) < LOOK_R + m) || E.walls.some(q => dist(x, y, q[0], q[1]) < q[3] / 2 + m) || !!E.lift && [E.lift.a, E.lift.b].some(q => dist(x, y, q[0], q[1]) < .0065 + m);
+  if (C.stairs2 && C.stairs2.some(q => segDist(x, y, ...q.s) < q.w / 2 + m + .003)) return true; const M = C.landmark, E = C.rise; if (M && dist(x, y, M.x, M.y) < M.foot + m) return true; if (!E) return false; return E.stairs.some(q => segDist(x, y, q[0], q[1], q[2], q[3]) < STAIR_W + m) || E.looks.some(q => dist(x, y, q[0], q[1]) < LOOK_R + m) || E.walls.some(q => dist(x, y, q[0], q[1]) < q[3] / 2 + m) || !!E.lift && [E.lift.a, E.lift.b].some(q => dist(x, y, q[0], q[1]) < .0065 + m);
 }
 
 // ----- the town's colors: flags on the gates and towers -----

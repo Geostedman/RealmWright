@@ -207,13 +207,14 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 .initiative .row { display: flex; flex-wrap: wrap; gap: 6px; }
 .iname small { font-weight: 400; opacity: .7; }
 .keeper { border-left: 3px solid var(--ink); padding: 2px 0 2px 12px; margin: 8px 0 10px; } .keeper p { margin: 4px 0; } .keeper .job + .job { margin-top: 12px; }
-#almanac { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); width: min(540px, calc(100vw - 400px)); display: flex; gap: 10px; align-items: flex-end; z-index: 3; }
+#almanac { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 3; } #almanac[hidden] { display: none; } #almanac .now { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+#almanac .drop-in { right: auto; left: 50%; transform: translateX(-50%); top: auto; bottom: calc(100% + 8px); width: min(340px, calc(100vw - 24px)); overflow: visible; } #almanac .drop.to-right .drop-in { left: 50%; } #almanac #cal { grid-template-columns: 1fr 1fr 1fr 1fr; } #almanac #cal label { justify-content: center; padding: 8px 4px; } #almanac #weather { flex-direction: row; align-items: center; gap: 10px; } #almanac #weather select { flex: 1; max-width: none; min-height: 34px; } #almanac #day { margin: 0 4px; }
 #cal { flex: none; display: grid; grid-template-columns: 1fr 1fr; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-top-width: 6px; border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; overflow: hidden; }
 #cal label { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 6px; font: 600 13px/1.35 var(--serif); cursor: pointer; } #cal label:hover { background: var(--shade); } #cal label:has(:checked) { background: var(--ink); color: var(--paper); } #cal label:has(:focus-visible) { outline: 2px solid var(--mute); outline-offset: -3px; }
 #cal input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 #weather { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 3px 8px 5px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; font: 600 13px/1.35 var(--serif); }
 #weather[hidden] { display: none; } #weather select { font: 600 14px/1.2 var(--serif); padding: 3px 4px; min-height: 28px; max-width: 108px; }
-#boost { position: fixed; z-index: 60; right: 14px; top: 72px; width: min(400px, calc(100vw - 28px)); max-height: calc(100vh - 90px); overflow: auto; padding: 14px 16px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-top-width: 6px; border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; font: 16px/1.4 var(--serif); }
+#boost { position: fixed; z-index: 60; left: 14px; bottom: 44px; width: min(400px, calc(100vw - 28px)); max-height: calc(100vh - 90px); overflow: auto; padding: 14px 16px; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-top-width: 6px; border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; font: 16px/1.4 var(--serif); }
 #boost h2 { margin: 0 0 6px; font-size: 20px; } #boost p { margin: 0 0 8px; } #boost ol { margin: 0 0 8px; padding-left: 22px; } #boost li { margin: 0 0 6px; } #boost .row { display: flex; gap: 8px; align-items: center; margin-top: 4px; } #boost code { user-select: all; overflow-wrap: anywhere; } #boost .end { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; } #boost [hidden] { display: none; }
 #skyfall { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #skyfall[hidden] { display: none; }
@@ -226,10 +227,10 @@ label.check { display: flex; align-items: center; gap: 9px; font-weight: 400; cu
 #day input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: grab; } #day input:active { cursor: grabbing; } #day input::-webkit-slider-thumb { width: 36px; height: 58px; } #day input::-moz-range-thumb { width: 36px; height: 58px; }
 #day:has(input:focus-visible) .sky { outline: 3px solid var(--ink); outline-offset: 2px; }
 .has-realms #almanac { bottom: 64px; } #toast { bottom: 88px; } .has-realms #toast { bottom: 138px; }
-@media (min-width: 1100px) { .forge-open #almanac { left: calc(50% + 165px); } .info-open #almanac { left: calc(50% - 185px); } .forge-open.info-open #almanac { left: calc(50% - 20px); width: min(540px, calc(100vw - 960px)); } }
+@media (min-width: 1100px) { .forge-open #almanac { left: calc(50% + 165px); } .info-open #almanac { left: calc(50% - 185px); } .forge-open.info-open #almanac { left: calc(50% - 20px); } }
 @media (max-width: 1299px) { .forge-open.info-open #almanac { display: none; } }
 @media (max-width: 1099px) { .info-open #almanac, .forge-open #almanac { display: none; } }
-@media (max-width: 760px) { #almanac { left: 136px; right: 68px; width: auto; transform: none; flex-direction: column; align-items: stretch; gap: 6px; } #day { flex: none; } #cal label { padding-right: 2px; } }
+@media (max-width: 760px) { #almanac { left: calc(50% + 30px); } #almanac .drop-in { left: calc(50% - 30px); } #almanac .drop.to-right .drop-in { left: calc(50% - 30px); } }
 .halls { border: 0; margin: 0; padding: 0; min-width: 0; } .halls legend { font-weight: 600; padding: 0; } .hall-list { max-height: 210px; overflow-y: auto; border: 2px solid var(--ink); border-radius: 9px; padding: 8px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px 12px; margin-top: 8px; } .hall-list b { grid-column: 1 / -1; }
 .jobs h4 { margin: 14px 0 6px; } .jobs .job { border-left: 3px solid var(--ink); padding: 2px 0 2px 12px; margin: 10px 0 14px; } .jobs .job p { margin: 4px 0; }
 .h3row { flex-wrap: wrap; justify-content: flex-start; gap: 6px 8px; } .h3row h3 { flex: 1 1 100%; }
@@ -326,9 +327,10 @@ dialog:has(.welcome) { width: 660px; } .welcome .moods { grid-template-columns: 
 .planrow { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line, #0003); } .planrow .check { flex: 1; min-width: 0; margin: 0; padding: 9px 0; overflow-wrap: anywhere; } .planrow.done span, .planrumor.done { text-decoration: line-through; color: var(--mute); } .planrow .btn { font-size: 22px; } .planrows { max-height: 44vh; overflow-y: auto; } #dlg .planadd { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 14px 0; } #dlg .planadd input { width: 100%; min-width: 0; margin: 0; box-sizing: border-box; } .planrumor { margin: 6px 0; } .planrumor small { color: var(--mute); }
 /* looking at an update before taking it */
 #updask, #update { position: fixed; z-index: 25; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-top-width: 6px; border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; padding: 12px 14px; }
-#updask { right: 14px; top: 72px; width: min(360px, calc(100vw - 28px)); } #updask p, #update p { margin: 0 0 10px; }
+#updask { left: 14px; bottom: 44px; width: min(360px, calc(100vw - 28px)); } #updask p, #update p { margin: 0 0 10px; }
 #update { left: 50%; bottom: 14px; transform: translateX(-50%); width: min(880px, calc(100vw - 28px)); } #update .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; } #update .gap { flex: 1; }
 .updating #top, .updating #forge, .updating #info, .updating #guide, .updating #realms, .updating #almanac, .updating #boost, .updating #live { display: none !important; }
+#top #b-undo:disabled { display: none; } #top:has(.drop[open]) { z-index: 13; }
 </style>
 </head>
 <body>
@@ -2085,7 +2087,7 @@ function* genCity(world, poi) {
     const l = dist(b[0], b[1], b[2], b[3]); if (l < .004) continue; const u = [(b[2] - b[0]) / l, (b[3] - b[1]) / l], m = b[4] ? 0 : .014, q = [b[0] - u[0] * m, b[1] - u[1] * m, b[2] + u[0] * m, b[3] + u[1] * m, b[5] || .027];
     if (!spans.some(o => Math.min(dist(o[0], o[1], q[0], q[1]) + dist(o[2], o[3], q[2], q[3]), dist(o[0], o[1], q[2], q[3]) + dist(o[2], o[3], q[0], q[1])) < .05)) spans.push(q);
   }
-  C.bridges = spans; yield; squareBridges(C, wet, river, poi.insides || {}); yield; addPort(world, poi, C, wet, river); yield; addShipyard(world, poi, C, wet, river); yield; portRoad(poi, C, wet, river); yield; yield* narrowStreets(C, poi); yield; C.hill = eraOf(T) > 1 ? townHill(world, C, poi, river) : null; yield; yield* placeOwn(world, poi, C, river); return C;
+  C.bridges = spans; yield; squareBridges(C, wet, river, poi.insides || {}); yield; addPort(world, poi, C, wet, river); yield; addShipyard(world, poi, C, wet, river); yield; portRoad(poi, C, wet, river); yield; yield* narrowStreets(C, poi); yield; C.hill = eraOf(T) > 1 ? townHill(world, C, poi, river) : null; yield; yield* placeOwn(world, poi, C, river); if (eraOf(T) > 3) wallWork(C, poi); return C;
 }
 // turns each dock to face straight out from the shore where it stands, and drops those in a river mouth, across a wall,
 // in water too narrow for a boat, or too close to the next one. Tight: a cramped port makes do with a short dock
@@ -5540,7 +5542,7 @@ function snowSheet(T) {
 // ----- the calendar -----
 const calHtml = () => `<div id="cal" data-feat="seasons" role="radiogroup" aria-label="Season">${Object.entries(SEASONS).map(([k, S]) => `<label title="${S.name}. ${S.text}"><input type="radio" name="season" value="${k}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${S.icon}</svg>${S.name}</label>`).join('')}</div>`;
 function showSeason(k) {
-  if (!SEASONS[k] || !feat('seasons')) k = 'summer'; if (SEASON !== k) { SEASON = k; setInk(inkKey); } $$('#cal input').forEach(i => i.checked = i.value === k);
+  if (!SEASONS[k] || !feat('seasons')) k = 'summer'; if (SEASON !== k) { SEASON = k; setInk(inkKey); } $$('#cal input').forEach(i => i.checked = i.value === k); almanacSay();
 }
 
 // ---------- solid buildings: every house, wall, tower and landmark as a small shaded model ----------
@@ -5671,7 +5673,7 @@ const MARK_H = { castle: .05, civic: .03, market: .02, barracks: .026, prison: .
 function citySolids(C, poi, theme, T) {
   const fest = festNow(C.own); if (C.solids && C.season === SEASON && !C.fest === !fest) return C.solids; C.season = SEASON; if (!C.fest !== !fest) C.floor = null; C.fest = fest; const out = C.solids = [], add = (x, y, r) => { const S = solidOf(x, y); S.r = r || .05; out.push(S); return S; }, hue = (m, k = 22) => hash01(k, Math.round(m[0] * 9999), Math.round(m[1] * 9999)), ruined = poi.ruined, st = ruined ? null : folkStyle(poi.folk), wall1 = ruined ? 'wall' : wallName(C), lift = liftOf(C, poi);
   const tower = (q, r, h, cone) => { const S = add(q[0], q[1], r + h), p = ngon(q[0], q[1], r); if (st) return cone ? folkTower(S, q[0], q[1], r, 0, h, 'R0', st) : void (solidBlock(S, p, 0, h, FOLK_WALL[st]), folkTop(S, q[0], q[1], r * .8, h, 'R0', st)); solidBlock(S, p, 0, ruined ? h * (.4 + hue(q) * .5) : h, 'stone'); if (!ruined) { if (cone) solidSpire(S, ngon(q[0], q[1], r * 1.2), h, h + r * 2.1, 'R0'); else solidBlock(S, ngon(q[0], q[1], r * 1.2), h, h + r * .5, 'stone'); } };
-  const wall = (a, b, th, h) => { const l = dist(a[0], a[1], b[0], b[1]); if (l < 1e-5) return; const n = Math.max(1, Math.round(l / .035)), ang = Math.atan2(b[1] - a[1], b[0] - a[0]); for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), k = hue([x, y]); if (ruined && k < .35) continue; if (st === 'orc' || st === 'goblin') { const f = d => [lerp(a[0], b[0], d), lerp(a[1], b[1], d)]; folkStakes(add(x, y, .05), f(i / n), f((i + 1) / n), h * 1.15, st === 'goblin'); continue; } solidBlock(add(x, y, .05), slab(x, y, l / n + .001, th, ang), 0, ruined ? h * k : h, st === 'elf' ? 'white' : 'stone'); } };
+  const wall = (a, b, th, h, mid) => { const l = dist(a[0], a[1], b[0], b[1]); if (l < 1e-5) return; const n = Math.max(1, Math.round(l / .035)), ang = Math.atan2(b[1] - a[1], b[0] - a[0]); for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), k = hue([x, y]); if (ruined && k < .35) continue; if (st === 'orc' || st === 'goblin') { const f = d => [lerp(a[0], b[0], d), lerp(a[1], b[1], d)]; folkStakes(add(x, y, .05), f(i / n), f((i + 1) / n), h * 1.15, st === 'goblin'); if (C.ramp) rampTop(C, null, x, y, l / n + .001, th, ang, th > .0085 ? C.ramp.city : C.ramp.castle, mid, add); continue; } const S = add(x, y, .05); solidBlock(S, slab(x, y, l / n + .001, th, ang), 0, ruined ? h * k : h, st === 'elf' ? 'white' : 'stone'); if (C.ramp) rampTop(C, S, x, y, l / n + .001, th, ang, h, mid, add); } };
   // two towers with a room over the way between them. u: along the wall
   const gatehouse = (x, y, u, half, r, h) => { for (const d of [-half, half]) tower([x + u[0] * d, y + u[1] * d], r, h, true); if (!ruined) solidBlock(add(x, y, .05), slab(x, y, half * 2, r * 1.3, Math.atan2(u[1], u[0])), h * .55, h * .82, 'stone'); };
   for (const b of C.buildings) {
@@ -5693,16 +5695,16 @@ function citySolids(C, poi, theme, T) {
   }
   if (C.temple) { const S = add(C.temple.m[0], C.temple.m[1], .2), h = H('temple'), m = polyMid(C.temple.p); solidBlock(S, C.temple.p, 0, h, st ? FOLK_WALL[st] : wall1, ruined ? 'gone' : 'R1', !ruined); if (!ruined) { S.house = C.temple; S.eave = S.faces.length; } if (st) { folkRoofs(S, C.temple.p, h, .016, 'R1', st, .6, true); folkTower(S, m[0], m[1], .014, h, h + .044, 'R1', st); } else if (!ruined) { solidRise(S, C.temple.p, h, shrink(C.temple.p, .5, m), h + .012, 'R1', 'R1'); const p = ngon(m[0], m[1], .014); solidBlock(S, p, h, h + .036, 'wall'); solidSpire(S, ngon(m[0], m[1], .016), h + .036, h + .08, 'R1'); } }
   if (C.castle) {
-    const K = { wall: C.castle.wall, keep: shrink(C.castle.keep, .7) }; const G = C.castle.gate; K.wall.forEach((q, i) => { const to = K.wall[(i + 1) % K.wall.length]; if (!G || G.k !== i) return wall(q, to, .008, .032); wall(q, [G.x - G.u[0] * .02, G.y - G.u[1] * .02], .008, .032); wall([G.x + G.u[0] * .02, G.y + G.u[1] * .02], to, .008, .032); gatehouse(G.x, G.y, G.u, .023, .009, .04); }); for (const q of K.wall) tower(q, .012, .046, true);
-    const m = polyMid(K.keep), S = add(m[0], m[1], .2); solidBlock(S, K.keep, 0, ruined ? .03 : .062, 'stone', ruined ? 'gone' : 'stone', !ruined); if (!ruined) { const p = shrink(K.keep, .55); solidBlock(S, p, .062, .078, 'wall', null); solidRise(S, p, .078, shrink(p, .3), .1, 'R0', 'R0'); }
+    const K = { wall: C.castle.wall, keep: shrink(C.castle.keep, .7) }, m = polyMid(K.keep); const G = C.castle.gate; K.wall.forEach((q, i) => { const to = K.wall[(i + 1) % K.wall.length]; if (!G || G.k !== i) return wall(q, to, .008, .032, m); wall(q, [G.x - G.u[0] * .02, G.y - G.u[1] * .02], .008, .032, m); wall([G.x + G.u[0] * .02, G.y + G.u[1] * .02], to, .008, .032, m); gatehouse(G.x, G.y, G.u, .023, .009, .04); }); for (const q of K.wall) tower(q, .012, .046, true);
+    const S = add(m[0], m[1], .2); solidBlock(S, K.keep, 0, ruined ? .03 : .062, 'stone', ruined ? 'gone' : 'stone', !ruined); if (!ruined) { const p = shrink(K.keep, .55); solidBlock(S, p, .062, .078, 'wall', null); solidRise(S, p, .078, shrink(p, .3), .1, 'R0', 'R0'); }
     for (const q of K.keep) tower(q, .009, .074, true);
   }
   if (C.walled) {
-    for (const q of C.wall) wall([q[0], q[1]], [q[2], q[3]], .009, .022); for (const q of C.towers) tower(q, .011, .032, true);
+    for (const q of C.wall) wall([q[0], q[1]], [q[2], q[3]], .009, .022, [0, 0]); for (const q of C.towers) tower(q, .011, .032, true);
     for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1; if (q === C.front) { gatehouse(q[0], q[1], [-q[1] / l, q[0] / l], .031, .012, .044); continue; } for (const d of [-.015, .015]) tower([q[0] - q[1] / l * d, q[1] + q[0] / l * d], .009, .038, false); }
   }
   for (const S of out) if (S.house) { const b = S.house; S.dress = () => trimSolid(C, b, poi, theme, 2, true); }
-  for (const b of C.bridges) bridgeSolids(add, b, poi);
+  if (C.ramp) rampSolids(C, poi, add); for (const b of C.bridges) bridgeSolids(add, b, poi);
   townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add); portSolids(C, poi, theme, add); ownSolids(C, poi, out);
   return out;
 }
@@ -5980,7 +5982,7 @@ function townFloor(C) {
   for (const b of C.buildings) poly(b.p); for (const k of C.marks) poly(k.p); if (C.temple) poly(C.temple.p); if (C.castle) poly(C.castle.wall); for (const w of C.wall) line(w, .005, 'wall');
   for (const b of C.bridges) line(b, (b[4] || .024) / 2, 'deck'); for (const p of C.piers) line([p.x, p.y, p.x2, p.y2], .007, 'deck');
   if (C.port) { const Y = C.port, P = (a, c) => [Y.x + Y.u[0] * a - Y.u[1] * c, Y.y + Y.u[1] * a + Y.u[0] * c]; line([...P(-.002, -Y.w + .02), ...P(-.002, Y.w - .02)], .026, 'deck'); for (const c of Y.docks) line([...P(.02, c), ...P(.148, c)], .008, 'deck'); }
-  if (C.fountain && C.R > .4) line([...C.fountain, ...C.fountain], .0155 * (C.R > 1 ? 1.3 : 1.1), 'wall'); for (const [x, y, u, v, w] of ownBlocks(C)) line([x, y, u, v], w, 'wall'); return C.floor = { Z, cells };
+  if (C.fountain && C.R > .4) line([...C.fountain, ...C.fountain], .0155 * (C.R > 1 ? 1.3 : 1.1), 'wall'); for (const [x, y, u, v, w] of ownBlocks(C)) line([x, y, u, v], w, 'wall'); for (const q of C.stairs2 || []) if (!q.gate) line(q.s, q.w / 2 + .0006, 'wall'); return C.floor = { Z, cells };
 }
 function freeAt(C, x, y) {
   if (Hypot(x, y) > C.R * 1.5) return false; const F = townFloor(C), l = F.cells.get(Math.floor(x / F.Z) + ',' + Math.floor(y / F.Z)) || []; let deck = false;
@@ -6405,7 +6407,7 @@ function ownBlocks(C) {
 }
 // ground that is taken: no carts, trees or washing there
 function ownKeep(C, x, y, m = .003) {
-  const M = C.landmark, E = C.rise; if (M && dist(x, y, M.x, M.y) < M.foot + m) return true; if (!E) return false; return E.stairs.some(q => segDist(x, y, q[0], q[1], q[2], q[3]) < STAIR_W + m) || E.looks.some(q => dist(x, y, q[0], q[1]) < LOOK_R + m) || E.walls.some(q => dist(x, y, q[0], q[1]) < q[3] / 2 + m) || !!E.lift && [E.lift.a, E.lift.b].some(q => dist(x, y, q[0], q[1]) < .0065 + m);
+  if (C.stairs2 && C.stairs2.some(q => segDist(x, y, ...q.s) < q.w / 2 + m + .003)) return true; const M = C.landmark, E = C.rise; if (M && dist(x, y, M.x, M.y) < M.foot + m) return true; if (!E) return false; return E.stairs.some(q => segDist(x, y, q[0], q[1], q[2], q[3]) < STAIR_W + m) || E.looks.some(q => dist(x, y, q[0], q[1]) < LOOK_R + m) || E.walls.some(q => dist(x, y, q[0], q[1]) < q[3] / 2 + m) || !!E.lift && [E.lift.a, E.lift.b].some(q => dist(x, y, q[0], q[1]) < .0065 + m);
 }
 
 // ----- the town's colors: flags on the gates and towers -----
@@ -6505,6 +6507,51 @@ function ownEdit(poi) {
   dialog(`<h2>What ${esc(poi.name)} is known for</h2><p>Leave something empty to let the town decide. Changing the landmark or the houses builds the town again.</p>${pick('trade', 'What it lives from', Object.entries(OWN_TRADES).map(([k, t]) => [k, t[0]]))}${pick('style', 'How it builds', Object.entries(OWN_STYLES).map(([k, t]) => [k, t[0]]))}${pick('mark', 'Landmark', Object.entries(OWN_MARKS).map(([k, t]) => [k, t[0]]))}${text('markName', 'Name of the landmark', o.name)}${pick('color', 'Colors', OWN_COLORS.map((c, i) => [i, c[3]]))}
   ${text('fest', 'Festival', o.fest.name)}${pick('season', 'Season of the festival', SEASON_NAMES.map(s => [s, cap1(s)]))}<label>First day (1 to 88)<input name="day" type="number" min="1" max="88" value="${esc(String(P.day || ''))}" placeholder="${o.fest.day}"></label>${text('dish', 'Favorite dish', o.dish)}${text('song', 'Song in the streets', o.song)}${dlgEnd('Save')}`, v => {
     const own = {}; for (const k of ['trade', 'style', 'mark', 'markName', 'color', 'fest', 'season', 'day', 'dish', 'song']) { const t = String(v[k] == null ? '' : v[k]).trim(); if (t) own[k] = k === 'color' || k === 'day' ? +t : t; } change(() => { if (Object.keys(own).length) poi.own = own; else delete poi.own; }); openTown(poi, null, true); });
+}
+
+// ---------- city and castle walls to walk on: stairs up, battlements, a way round the towers and over the gates ----------
+// Since era 4 (09-update.js). Older worlds keep their plain walls until their storyteller takes the update.
+// C.ramp: how high the walk on top is. C.stairs2: { s: [foot x, y, top x, y], w: how wide, n: steps, h: how high, gate: only a way in, nothing is drawn }
+const RAMP_CITY = .022, RAMP_CASTLE = .032, RAMP_RISE = .00118, RAMP_STEP = .00165, RAMP_W = .005, RAMP_TOP = .0055;
+const rampStakes = poi => /orc|goblin/.test(folkStyle(poi.folk) || '');   // a fence of stakes has a walk of planks behind it, a little lower
+function wallWork(C, poi) {
+  C.ramp = null; C.stairs2 = []; if (poi.ruined || !C.walled && !C.castle) return; const stakes = rampStakes(poi), low = stakes ? .004 : 0; C.ramp = { stakes, city: RAMP_CITY - low, castle: RAMP_CASTLE - low };
+  // a flight along the wall from a to b, on the side of `mid`. fits: may something stand there?
+  const flights = (a, b, mid, h, th, fits, keep) => {
+    const l = dist(a[0], a[1], b[0], b[1]), n = Math.ceil(h / RAMP_RISE), long = n * RAMP_STEP + RAMP_TOP, out = []; if (l < long + .02) return out; const u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; let v = [-u[1], u[0]]; if ((mid[0] - a[0]) * v[0] + (mid[1] - a[1]) * v[1] < 0) v = [-v[0], -v[1]]; const off = stakes ? .0098 + RAMP_W / 2 : th / 2 + RAMP_W / 2 - .0002, at = (t, c) => [a[0] + u[0] * t + v[0] * c, a[1] + u[1] * t + v[1] * c];
+    for (let t = keep; t + long < l - keep; t += .008) for (const back of [0, 1]) {
+      const foot = back ? t + long : t, top = back ? t : t + long, d = back ? -1 : 1; let ok = true; for (let q = -.008; q <= long + 1e-6 && ok; q += .004) for (const c of [0, .003, .0065]) if (!fits(...at(foot + q * d, off + c))) { ok = false; break; } if (ok) out.push({ s: [...at(foot, off), ...at(top, off)], w: RAMP_W, n, h });
+    } return out;
+  }, near = (q, o) => dist(q.s[0], q.s[1], o[0], o[1]);
+  if (C.walled) {
+    const runs = []; for (const w of C.wall) { const r = runs[runs.length - 1], a = Atan2(w[3] - w[1], w[2] - w[0]); if (r && dist(r[2], r[3], w[0], w[1]) < 1e-6 && Math.abs(r[4] - a) < .01) { r[2] = w[2]; r[3] = w[3]; } else runs.push([...w, a]); }
+    const fits = (x, y) => freeAt(C, x, y) && !ownKeep(C, x, y), all = runs.flatMap(r => flights([r[0], r[1]], [r[2], r[3]], [0, 0], C.ramp.city, .009, fits, .02)).map(q => ({ q, d: Math.min(9, ...C.gates.map(g => near(q, g))) })).sort((a, b) => a.d - b.d), most = { capital: 14, city: 9 }[poi.kind] || 5; for (const { q } of all) if (C.stairs2.length < most && C.stairs2.every(o => near(o, q.s) > .42)) C.stairs2.push(q);
+  }
+  if (C.castle) {
+    const W = C.castle.wall, G = C.castle.gate, keep = shrink(C.castle.keep, .7), mid = polyMid(keep), fits = (x, y) => inPoly(W, x, y) && !inPoly(keep, x, y) && keep.every((q, i) => { const o = keep[(i + 1) % keep.length]; return segDist(x, y, q[0], q[1], o[0], o[1]) > .012; }), l = [];
+    W.forEach((q, i) => { const o = W[(i + 1) % W.length]; if (!G || G.k !== i) return l.push(...flights(q, o, mid, C.ramp.castle, .008, fits, .02)); const e = dist(...q, G.x + G.u[0], G.y + G.u[1]) < dist(...q, G.x - G.u[0], G.y - G.u[1]) ? 1 : -1; for (const [a, b] of [[q, [G.x + G.u[0] * .02 * e, G.y + G.u[1] * .02 * e]], [[G.x - G.u[0] * .02 * e, G.y - G.u[1] * .02 * e], o]]) l.push(...flights(a, b, mid, C.ramp.castle, .008, fits, .02)); });
+    if (G) { l.sort((a, b) => near(a, [G.x, G.y]) - near(b, [G.x, G.y])); const a = l[0], b = a && l.find(q => near(q, a.s) > .12); if (a) C.stairs2.push(a); if (b) C.stairs2.push(b); C.stairs2.push({ s: [G.x - G.u[0] * .012, G.y - G.u[1] * .012, G.x + G.u[0] * .012, G.y + G.u[1] * .012], w: .02, gate: 1 }); }
+  }
+  C.floor = null;
+}
+// the top of one piece of wall: a breastwork with teeth on the outside, or planks behind a fence of stakes. in2: which way the town lies
+function rampTop(C, S, x, y, l, th, a, h, mid, add) {
+  const c = Cos(a), s = Sin(a), e = (mid[0] - x) * -s + (mid[1] - y) * c < 0 ? -1 : 1, P = (p, q) => [x + c * p - s * q * e, y + s * p + c * q * e], box = (T, p, q, w, d, z0, z1, k) => { const m = P(p, q); solidBlock(T, slab(m[0], m[1], w, d, a), z0, z1, k); };
+  if (C.ramp.stakes) { const m = P(0, .0061), T = add(m[0], m[1], .05); T.follow = true; box(T, 0, .0061, l, .0075, h - .001, h, 'wood'); for (const p of [-.3, .3]) box(T, p * l, .0088, .001, .001, 0, h - .001, 'wood'); return; }
+  S.follow = true; const edge = -th / 2 + .0006, k = S.faces[0].c; tiny(() => { box(S, 0, edge, l, .0012, h, h + .0017, k); const n = Math.max(1, Math.round(l / .0075)); for (let i = 0; i < n; i++) box(S, ((i + .5) / n - .5) * l, edge, l / n * .55, .0012, h + .0017, h + .0036, k); });
+}
+// stairs, walks round the towers, and the way over a gate
+function rampSolids(C, poi, add) {
+  const R = C.ramp; if (!R) return; const col = R.stakes ? 'wood' : folkStyle(poi.folk) === 'elf' ? 'white' : 'stone';
+  for (const q of C.stairs2) if (!q.gate) {
+    const [x0, y0, x1, y1] = q.s, S = add((x0 + x1) / 2, (y0 + y1) / 2, .05), a = Atan2(y1 - y0, x1 - x0), l = dist(x0, y0, x1, y1), at = d => [lerp(x0, x1, d / l), lerp(y0, y1, d / l)]; S.follow = true; for (let i = 0; i < q.n; i++) solidBlock(S, slab(...at((i + .5) * RAMP_STEP), RAMP_STEP * 1.02, q.w, a), 0, q.h * (i + 1) / q.n, col);
+    // a landing at the top, with a low wall at its end so that nobody walks straight on
+    solidBlock(S, slab(...at(l - RAMP_TOP / 2), RAMP_TOP, q.w, a), 0, q.h, col); solidBlock(S, slab(...at(l - .0005), .001, q.w, a), q.h, q.h + .0022, col);
+  }
+  const ring = (x, y, r, h) => {   // in four parts, so that on the flat map the tower stands inside it
+    for (let k = 0; k < 4; k++) { const m = (k + .5) * 1.5708, S = add(x + Cos(m) * (r + .001), y + Sin(m) * (r + .001), .04); S.follow = true; for (let i = 0; i < 3; i++) { const P = (t, d) => { const a = (k + t / 3) * 1.5708; return [x + Cos(a) * d, y + Sin(a) * d]; }; solidBlock(S, [P(i, r * .9), P(i, r + .0055), P(i + 1, r + .0055), P(i + 1, r * .9)], h - .0018, h, col); } } }, over = (x, y, u, half, off, mid, h) => { let v = [-u[1], u[0]]; if ((mid[0] - x) * v[0] + (mid[1] - y) * v[1] < 0) v = [-v[0], -v[1]]; const X = x + v[0] * off, Y = y + v[1] * off, S = add(X, Y, .06); S.follow = true; solidBlock(S, slab(X, Y, half * 2, .0062, Atan2(u[1], u[0])), h - .0016, h, col); };
+  if (C.walled) { for (const q of C.towers) ring(q[0], q[1], .011, R.city); for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1, front = q === C.front, d = front ? .031 : .015, u = [-q[1] / l, q[0] / l]; for (const e of [-d, d]) ring(q[0] + u[0] * e, q[1] + u[1] * e, front ? .012 : .009, R.city); if (front) over(q[0], q[1], u, d, .0112, [0, 0], R.city); } }
+  if (C.castle) { const G = C.castle.gate; for (const q of C.castle.wall) ring(q[0], q[1], .012, R.castle); if (G) { for (const e of [-.023, .023]) ring(G.x + G.u[0] * e, G.y + G.u[1] * e, .009, R.castle); over(G.x, G.y, G.u, .023, .0093, polyMid(C.castle.keep), R.castle); } }
 }
 
 // ---------- what stands around the big buildings: the castle gate, the temple, the town hall, guilds, barracks, the academy, the prison, the arena and the market hall ----------
@@ -6738,7 +6785,12 @@ function rays() { return Array.from({ length: 8 }, (_, i) => { const a = i * .78
 function showTime(h) {
   h = Number.isFinite(h) && feat('time') ? clamp(h, 0, 24) : NOON; if (map.time !== h) { map.time = h; map.timeT = performance.now(); map.dirty = true; }
   const b = $('#day'); if (!b) return; const i = $('input', b), t = `${clockText(h)}, ${partOfDay(h)}`; i.value = h; i.setAttribute('aria-valuetext', t);
-  b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h);
+  b.style.setProperty('--at', h / 24); b.classList.toggle('night', h < 5.5 || h > 20); $('output', b).textContent = clockText(h); almanacSay();
+}
+// the small button they are behind says how things stand
+function almanacSay() {
+  const e = $('#almanac .now'); if (!e) return; const S = SEASONS[SEASON], h = map ? map.time : NOON, l = [feat('seasons') && S && S.name, feat('weather') && (WEATHERS[SKYKEY] || {}).name, feat('time') && clockText(h)].filter(Boolean), night = h < 5.5 || h > 20; $('#almanac').hidden = !l.length;
+  const t = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${night ? '<path d="M15 4a8.500 8.500 0 1 0 5 12A8 8 0 0 1 15 4z"/>' : S ? S.icon : ''}</svg>${l.map((q, i) => i ? q.toLowerCase() : q).join(', ')}`; if (e.dataset.t !== t) { e.dataset.t = t; e.innerHTML = t; }
 }
 function wireDay() {
   wireSky();
@@ -6990,8 +7042,8 @@ const TOUR = [
   ['Towns and places', 'Click a place to see who lives there, what it sells and what is wrong. Double-click to go in. Right-click the map to add something of your own.', '#info', () => { const c = guideTown(); if (c) openPoi(c); }],
   ['The party', 'Your adventurers live here. Edit them, see what they own, put them on the map and send them traveling. The days pass as they go.', '#b-party', () => closeInfo(), 'heroes'],
   ['Encounter maps', 'Dungeons, ruins and even shops have a battle map inside, with your party and the enemies as markers. Click a place like this one and press the encounter map button.', '#info', () => GUIDE.find(s => s[0] === 'map')[3](), 'maps'],
-  ['Change anything', 'Shape world has the land, the moods, the factions and more. Undo is always there if you change your mind.', '#b-world', () => { closeInfo(); map.home(); }],
-  ['Keep it and share it', 'Share makes a copy for your players, without your secrets. Under More, Save gives you a file with everything in it.', '#b-share, #top .drop', () => closeInfo()]
+  ['Change anything', 'Under More, Shape world has the land, the moods, the factions and more. Undo is always there if you change your mind.', '#m-more', () => { closeInfo(); map.home(); }],
+  ['Keep it and share it', 'Under Players, Share makes a copy for your players, without your secrets. Under More, Save gives you a file with everything in it.', '#m-players, #m-more', () => closeInfo()]
 ];
 let tour = null;
 function tourStart(then) {
@@ -7539,7 +7591,7 @@ function spawnGuests(D, taken) {
 const KEYS_KEY = 'realmwright.keys', keySeen = s => { const b = $(s); return !!b && !b.disabled && b.offsetParent !== null; }, keyClick = s => () => $(s).click(), KEYS = [
   { k: 'n', name: 'Next turn, while initiative is running', own: 1 },
   { k: 'p', name: "Open the players' screen", when: () => feat('present'), run: () => openPresenter() },
-  { k: 'w', name: 'Change the weather', when: () => keySeen('#weather select'), run: () => { const s = $('#weather select'); s.focus(); try { s.showPicker(); } catch { /* older browsers: the arrow keys change it */ } } },
+  { k: 'w', name: 'Change the weather', when: () => keySeen('#almanac summary') && feat('weather'), run: () => { $('#almanac details').open = true; const s = $('#weather select'); s.focus(); try { s.showPicker(); } catch { /* older browsers: the arrow keys change it */ } } },
   { k: '/', name: 'Find a place', when: () => keySeen('#find'), run: () => $('#find').focus() },
   { k: 'g', name: 'Open or close the party', when: () => keySeen('#b-party'), run: keyClick('#b-party') },
   { k: 't', name: 'Tilt the map', when: () => keySeen('#b-tilt'), run: keyClick('#b-tilt') },
@@ -9578,7 +9630,7 @@ const skyIsAuto = () => !!root && root.sky === SKY_AUTO && feat('weather');
 function showSky(k, now = true) {
   const s = $('#weather select'), auto = k === SKY_AUTO; if (auto) k = root.skyIs; const was = SKYKEY; SKYKEY = WEATHERS[k] && feat('weather') ? k : 'clear';
   if (s) { const o = $(`option[value=${SKY_AUTO}]`, s); if (o) o.textContent = auto ? `Changing: ${WEATHERS[SKYKEY].name}` : 'Changing with the place'; s.value = auto && o ? SKY_AUTO : SKYKEY; if (auto && !PLAYER) s.title = skyWhy(); else s.title = 'The weather over towns. Come close to one to see it'; }
-  if (now || matchMedia('(prefers-reduced-motion: reduce)').matches) { skyShown = SKYKEY; skyLevel = 1; } else if (was !== SKYKEY) skyFade(); if (SKYKEY !== 'clear') skyRun(); if (!PLAYER) skyTick();
+  if (now || matchMedia('(prefers-reduced-motion: reduce)').matches) { skyShown = SKYKEY; skyLevel = 1; } else if (was !== SKYKEY) skyFade(); if (SKYKEY !== 'clear') skyRun(); if (!PLAYER) skyTick(); almanacSay();
 }
 // the old weather thins out before the new one comes
 function skyFade() { clearInterval(skyFade.t); let t0 = performance.now(); skyFade.t = setInterval(() => { const d = performance.now() - t0; t0 += d; if (skyShown !== SKYKEY) { skyLevel -= d / SKY_FADE; if (skyLevel <= 0 || skyShown === 'clear') { skyLevel = 0; skyShown = SKYKEY; } } else { skyLevel = Math.min(1, skyLevel + d / SKY_FADE); if (skyLevel === 1) clearInterval(skyFade.t); } }, 120); }
@@ -11200,8 +11252,9 @@ function mistFrom(d, s) { const a = seenOf(d), b = readClaims(s), on = [], off =
 
 // ---------- older worlds: see what has changed since they were made, take it on, and go back if it does not suit ----------
 // `era` says by which rules a world is drawn. A world without one stays exactly as it was, until its storyteller takes the update.
+// 4: stairs lead up city and castle walls, which can be walked on (08-walls.js). 3: every town has a landmark, a trade and colors of its own (06-own.js)
 // 2: towns stand on hills that follow the land, the ground rises behind the coast, and roads mind the hills of open country
-const ERA = 3, eraOf = T => T && T.base && T.base.era || 1, eraSet = (T, doc) => { const e = doc.era || 1; if (T.base && (T.base.era || 1) !== e) { T.base.era = e; T.elevGrid = T.rollGrid = null; T.roadLines = T.landCost = null; } };
+const ERA = 4, eraOf = T => T && T.base && T.base.era || 1, eraSet = (T, doc) => { const e = doc.era || 1; if (T.base && (T.base.era || 1) !== e) { T.base.era = e; T.elevGrid = T.rollGrid = null; T.roadLines = T.landCost = null; } };
 let upd = null;                                  // while a preview is on: the world as it is, the updated one, and which of them the map shows
 const UPD_LATER = 'realmwright.update.later', updId = () => hashStr([root.params.seed, root.params.theme, root.title, ERA].join('|')) + '';
 const updCan = () => !PLAYER && (root.era || 1) < ERA;
@@ -11215,7 +11268,7 @@ const updStray = w => { const on = (q, W) => landRoads(W).some(r => { for (let i
 function updDialog() {
   if (upd) return; const old = root.older;
   if (!updCan()) return void dialog(`<h2>World updates</h2><p>This world is up to date.</p>${old ? `<p>It was updated${old.day ? ` on ${esc(old.day)}` : ''}. If something looks wrong since then, you can go back. Places, people and notes you added afterwards stay. The land, the roads and the look of the towns return to how they were.</p>` : ''}<div class="end"><button type="button" class="btn" data-cancel>Close</button>${old ? '<button class="btn solid" value="ok">Go back to before</button>' : ''}</div>`, () => { updRevert(); });
-  const flat = (root.era || 1) < 2; dialog(`<h2>This world can be updated</h2><p>It was made with an earlier version of Realmwright. You can look at the changes on your own map first. Nothing is changed until you accept, and players see nothing of the preview.</p><ul>${flat ? '<li><b>Towns on hills.</b> Castles on the high ground, streets that climb, and harbors down by the water.</li><li><b>Coasts that rise.</b> The ground climbs behind the shore.</li><li><b>Roads laid again.</b> They go around the hills. Every town stays where it is.</li>' : ''}<li><b>Towns of their own.</b> Each has a landmark, a way of building, colors, a trade and a stall that sells it. One merchant in each market makes room for that stall.</li><li><b>Hillsides put to use.</b> Stairs where streets are steep, walls that hold the ground, lookouts, and a lift in some towns.</li><li><b>Customs.</b> A yearly festival, a favorite dish and a song.</li></ul>
+  const flat = (root.era || 1) < 2, plain = (root.era || 1) < 3; dialog(`<h2>This world can be updated</h2><p>It was made with an earlier version of Realmwright. You can look at the changes on your own map first. Nothing is changed until you accept, and players see nothing of the preview.</p><ul>${flat ? '<li><b>Towns on hills.</b> Castles on the high ground, streets that climb, and harbors down by the water.</li><li><b>Coasts that rise.</b> The ground climbs behind the shore.</li><li><b>Roads laid again.</b> They go around the hills. Every town stays where it is.</li>' : ''}<li><b>Walls to walk on.</b> Stairs lead up the walls of cities and castles, with battlements, and a way round the towers and over the gates. Players can walk in through the gate of a castle.</li>${plain ? `<li><b>Towns of their own.</b> Each has a landmark, a way of building, colors, a trade and a stall that sells it. One merchant in each market makes room for that stall.</li><li><b>Hillsides put to use.</b> Stairs where streets are steep, walls that hold the ground, lookouts, and a lift in some towns.</li><li><b>Customs.</b> A yearly festival, a favorite dish and a song.</li>` : ''}</ul>
   ${flat ? '<label class="check"><input type="checkbox" name="roads" checked> Lay the roads again too</label>' : ''}<div class="acts"><button type="button" class="btn small" id="upd-copy">${svg('save', 16)}Save a copy as it is now</button></div>${dlgEnd('Show me the changes')}`, v => { updStart(!!v.roads); });
   $('#upd-copy').onclick = save;
 }
@@ -11245,7 +11298,7 @@ function updLoad() { const at = hereId(); busy(() => { world = openDoc(root); co
 // a card, once for each older world. It can be found under More at any time
 function updAsk() {
   const e = $('#updask'); if (e) e.remove(); if (!world || !updCan() || upd || MODE === 'player' || EMBED && EMBED.online && EMBED.online.role !== 'host') return; try { if ((localStorage.getItem(UPD_LATER) || '').split(' ').includes(updId())) return; } catch { /* storage blocked: ask */ }
-  const c = document.createElement('section'); c.id = 'updask'; c.setAttribute('role', 'region'); c.setAttribute('aria-label', 'World update'); c.innerHTML = `<p><b>This world can be updated.</b> ${(root.era || 1) < 2 ? 'Towns on hills, rising coasts, better roads, and a' : 'A'} landmark, a trade, colors and customs for every town, a livelier main square and more around the big buildings. Look first, and go back whenever you like.</p><div class="end"><button class="btn" data-u="later">Not now</button><button class="btn solid" data-u="look">See the changes</button></div>`; document.body.append(c);
+  const c = document.createElement('section'); c.id = 'updask'; c.setAttribute('role', 'region'); c.setAttribute('aria-label', 'World update'); c.innerHTML = `<p><b>This world can be updated.</b> ${(root.era || 1) > 2 ? 'Stairs up city and castle walls, so that players can walk along the top.' : `${(root.era || 1) < 2 ? 'Towns on hills, rising coasts, better roads, and a' : 'A'} landmark, a trade, colors and customs for every town, a livelier main square, more around the big buildings, and walls to walk on.`} Look first, and go back whenever you like.</p><div class="end"><button class="btn" data-u="later">Not now</button><button class="btn solid" data-u="look">See the changes</button></div>`; document.body.append(c);
   c.onclick = v => { const b = v.target.closest('[data-u]'); if (!b) return; try { localStorage.setItem(UPD_LATER, [...(localStorage.getItem(UPD_LATER) || '').split(' ').filter(Boolean).slice(-40), updId()].join(' ')); } catch { /* storage blocked: it asks again next time */ } c.remove(); if (b.dataset.u === 'look') updDialog(); };
 }
 
@@ -11292,25 +11345,25 @@ const SHAPES = [['continents', 'Continents'], ['pangaea', 'One great land'], ['t
 const SEEDS = L('Aldermoor|Wintersun|Old Copper|Nine Keys|Saltglass|Hearthfall|Mothwing|Grey Harbour|Lanternfish|Thornapple|Quiet Giant|Emberlight|Paper Moon|Foxglove|Long Division|Seventh Bell');
 
 // a button that opens a small list below it. It closes by itself: see the pointerdown and Escape handlers
-const dropMenu = (name, icon, inner) => `<details class="drop"><summary class="btn" aria-label="${name}">${svg(icon)}<span>${name}</span></summary><div class="drop-in">${inner}</div></details>`, dropsShut = but => { let n = 0; for (const d of $$('details.drop[open]')) if (!but || !d.contains(but)) { d.open = false; n++; } return n; };
+const dropMenu = (name, icon, inner, id = '') => `<details class="drop"${id ? ` id="${id}"` : ''}><summary class="btn" aria-label="${name}">${svg(icon)}<span>${name}</span></summary><div class="drop-in">${inner}</div></details>`, dropsShut = but => { let n = 0; for (const d of $$('details.drop[open]')) if (!but || !d.contains(but)) { d.open = false; n++; } return n; };
 const colorsHtml = () => `${[['Line art', k => !INKS[k].ground], ['Full color', k => INKS[k].ground]].map(([t, f]) => `<fieldset><legend>${t}</legend>${Object.keys(INKS).filter(f).map(k => { const v = INKS[k], w = v.ground ? [v.sea, v.ground[3], v.leaf[1], v.rock[1], v.mark] : [v.sea, v.paper, v.ink]; return `<label><input type="radio" name="inkstyle" value="${k}"><span>${v.name}</span><i aria-hidden="true">${w.map(c => `<b style="background:${c}"></b>`).join('')}</i></label>`; }).join('')}</fieldset>`).join('')}`;
 function build() {
   document.body.className = 'ink mode-' + MODE;
   document.body.innerHTML = `
   <div id="map"></div>
   <header id="top">
-    ${PLAYER ? `<h1 class="title"></h1>` : `<button class="btn" id="b-world" aria-expanded="false" aria-controls="forge">${svg('sliders')}<span>Shape world</span></button><input id="title" class="title" aria-label="World name" spellcheck="false" maxlength="60">`}
+    ${PLAYER ? `<h1 class="title"></h1>` : `<input id="title" class="title" aria-label="World name" spellcheck="false" maxlength="60">`}
     <div class="find" data-feat="search"><label>${svg('search', 18)}<input id="find" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></label><ul id="found" hidden></ul></div>
     ${PLAYER ? '' : `<button class="btn" id="b-add" data-feat="adding">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button><button class="btn" id="b-party" title="The party: where they are, and where they go next">${svg('banner')}<span>Party</span></button>
-    <span class="gap"></span><button class="btn" id="b-present" data-feat="present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button>
-    ${dropMenu('More', 'more', `<button class="btn" id="b-save">${svg('save')}<span>Save to a file</span></button><button class="btn" id="b-open">${svg('open')}<span>Open a file</span></button><button class="btn" id="b-png">${svg('image')}<span>Save picture</span></button><button class="btn sound-btn" id="b-sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button><button class="btn" id="b-plan" aria-haspopup="dialog">${svg('checks')}<span>Tonight's plan</span></button><button class="btn" id="b-set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button><button class="btn" id="b-upd" aria-haspopup="dialog">${svg('globe')}<span>World updates</span></button>`)}`}
+    <span class="gap"></span>${dropMenu('Players', 'person', `<div id="p-room"></div><button class="btn" id="b-present" data-feat="present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn" id="b-share">${svg('share')}<span>Share a copy</span></button>`, 'm-players')}
+    ${dropMenu('More', 'more', `<button class="btn" id="b-world" aria-expanded="false" aria-controls="forge">${svg('sliders')}<span>Shape world</span></button><hr><button class="btn" id="b-save">${svg('save')}<span>Save to a file</span></button><button class="btn" id="b-open">${svg('open')}<span>Open a file</span></button><button class="btn" id="b-png">${svg('image')}<span>Save picture</span></button><hr><button class="btn sound-btn" id="b-sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button><button class="btn" id="b-plan" aria-haspopup="dialog">${svg('checks')}<span>Tonight's plan</span></button><button class="btn" id="b-set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button><button class="btn" id="b-upd" aria-haspopup="dialog">${svg('globe')}<span>World updates</span></button>`, 'm-more')}`}
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
   <div id="tools"><button class="btn icon" id="z-in" aria-label="Zoom in" title="Zoom in">${svg('plus')}</button><button class="btn icon" id="z-out" aria-label="Zoom out" title="Zoom out">${svg('minus')}</button><button class="btn icon" id="z-home" aria-label="Show whole world" title="Show whole world">${svg('globe')}</button><button class="btn icon tilt-btn" id="b-tilt" data-feat="view3d" aria-label="Toggle 3D elevation tilt" aria-pressed="false" title="Toggle 3D tilt · Middle-drag or Shift-drag: up and down to tilt, sideways to turn"><span class="tilt-lbl">3D</span><span class="tilt-deg" aria-hidden="true"></span></button><button class="btn icon" id="b-north" hidden aria-label="Face north again" title="Face north again"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l4 10H8z" fill="currentColor"/><path d="M8 12l4 10 4-10"/></svg></button><button class="btn icon" id="b-layers" aria-label="Choose what to show" title="Choose what to show" aria-expanded="false">${svg('layers')}</button>${PLAYER ? `<button class="btn icon sound-btn" id="b-sound" data-feat="sound" aria-label="Sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}</button>` : ''}<button class="btn icon" id="b-full" hidden></button>${PLAYER ? `<button class="btn icon" id="b-png" aria-label="Save this view as a picture" title="Save this view as a picture">${svg('image')}</button>` : ''}
     <div id="layers" class="pop" hidden>${[['towns', 'Towns and cities'], ['places', 'Dungeons and landmarks'], ['labels', 'Place names'], ['realms', 'Faction names'], ['tint', 'Faction colors']].map(l => `<label ${FEATURE.get(l[0])[3] ? `data-feat="${FEATURE.get(l[0])[3]}"` : ''}><input type="checkbox" data-layer="${l[0]}" checked> ${l[1]}</label>`).join('')}${PLAYER ? '' : `<div id="colors">${colorsHtml()}</div>`}</div>
     ${PLAYER ? `<button class="btn icon" id="b-colors" aria-label="Map colors" title="Map colors" aria-expanded="false" aria-controls="colors">${svg('palette')}</button><div id="colors" class="pop" hidden>${colorsHtml()}</div>` : ''}</div>
-  <div id="almanac">${calHtml()}${skyHtml()}${dayHtml()}</div><div id="realms" role="group" aria-label="Realm" hidden></div>
+  <div id="almanac"><details class="drop"><summary class="btn" aria-label="Season, weather and time"><span class="now"></span></summary><div class="drop-in">${calHtml()}${skyHtml()}${dayHtml()}</div></details></div><div id="realms" role="group" aria-label="Realm" hidden></div>
   <div id="hint" role="status" hidden></div><div id="toast" role="status" aria-live="polite"></div>
   <div id="busy" hidden><div><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS.globe}"/></svg><p>Raising mountains</p></div></div>
   <div id="menu" class="pop" role="menu" aria-label="Add encounter" hidden></div><dialog id="dlg"></dialog><section id="dun" hidden aria-label="Encounter map"></section><input type="file" id="file" accept=".realm,.json,.html" hidden>`;

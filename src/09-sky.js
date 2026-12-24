@@ -7,7 +7,7 @@ const skyIsAuto = () => !!root && root.sky === SKY_AUTO && feat('weather');
 function showSky(k, now = true) {
   const s = $('#weather select'), auto = k === SKY_AUTO; if (auto) k = root.skyIs; const was = SKYKEY; SKYKEY = WEATHERS[k] && feat('weather') ? k : 'clear';
   if (s) { const o = $(`option[value=${SKY_AUTO}]`, s); if (o) o.textContent = auto ? `Changing: ${WEATHERS[SKYKEY].name}` : 'Changing with the place'; s.value = auto && o ? SKY_AUTO : SKYKEY; if (auto && !PLAYER) s.title = skyWhy(); else s.title = 'The weather over towns. Come close to one to see it'; }
-  if (now || matchMedia('(prefers-reduced-motion: reduce)').matches) { skyShown = SKYKEY; skyLevel = 1; } else if (was !== SKYKEY) skyFade(); if (SKYKEY !== 'clear') skyRun(); if (!PLAYER) skyTick();
+  if (now || matchMedia('(prefers-reduced-motion: reduce)').matches) { skyShown = SKYKEY; skyLevel = 1; } else if (was !== SKYKEY) skyFade(); if (SKYKEY !== 'clear') skyRun(); if (!PLAYER) skyTick(); almanacSay();
 }
 // the old weather thins out before the new one comes
 function skyFade() { clearInterval(skyFade.t); let t0 = performance.now(); skyFade.t = setInterval(() => { const d = performance.now() - t0; t0 += d; if (skyShown !== SKYKEY) { skyLevel -= d / SKY_FADE; if (skyLevel <= 0 || skyShown === 'clear') { skyLevel = 0; skyShown = SKYKEY; } } else { skyLevel = Math.min(1, skyLevel + d / SKY_FADE); if (skyLevel === 1) clearInterval(skyFade.t); } }, 120); }

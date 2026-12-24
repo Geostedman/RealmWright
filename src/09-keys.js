@@ -3,7 +3,7 @@
 const KEYS_KEY = 'realmwright.keys', keySeen = s => { const b = $(s); return !!b && !b.disabled && b.offsetParent !== null; }, keyClick = s => () => $(s).click(), KEYS = [
   { k: 'n', name: 'Next turn, while initiative is running', own: 1 },
   { k: 'p', name: "Open the players' screen", when: () => feat('present'), run: () => openPresenter() },
-  { k: 'w', name: 'Change the weather', when: () => keySeen('#weather select'), run: () => { const s = $('#weather select'); s.focus(); try { s.showPicker(); } catch { /* older browsers: the arrow keys change it */ } } },
+  { k: 'w', name: 'Change the weather', when: () => keySeen('#almanac summary') && feat('weather'), run: () => { $('#almanac details').open = true; const s = $('#weather select'); s.focus(); try { s.showPicker(); } catch { /* older browsers: the arrow keys change it */ } } },
   { k: '/', name: 'Find a place', when: () => keySeen('#find'), run: () => $('#find').focus() },
   { k: 'g', name: 'Open or close the party', when: () => keySeen('#b-party'), run: keyClick('#b-party') },
   { k: 't', name: 'Tilt the map', when: () => keySeen('#b-tilt'), run: keyClick('#b-tilt') },

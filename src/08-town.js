@@ -9,7 +9,7 @@ function townFloor(C) {
   for (const b of C.buildings) poly(b.p); for (const k of C.marks) poly(k.p); if (C.temple) poly(C.temple.p); if (C.castle) poly(C.castle.wall); for (const w of C.wall) line(w, .005, 'wall');
   for (const b of C.bridges) line(b, (b[4] || .024) / 2, 'deck'); for (const p of C.piers) line([p.x, p.y, p.x2, p.y2], .007, 'deck');
   if (C.port) { const Y = C.port, P = (a, c) => [Y.x + Y.u[0] * a - Y.u[1] * c, Y.y + Y.u[1] * a + Y.u[0] * c]; line([...P(-.002, -Y.w + .02), ...P(-.002, Y.w - .02)], .026, 'deck'); for (const c of Y.docks) line([...P(.02, c), ...P(.148, c)], .008, 'deck'); }
-  if (C.fountain && C.R > .4) line([...C.fountain, ...C.fountain], .0155 * (C.R > 1 ? 1.3 : 1.1), 'wall'); for (const [x, y, u, v, w] of ownBlocks(C)) line([x, y, u, v], w, 'wall'); return C.floor = { Z, cells };
+  if (C.fountain && C.R > .4) line([...C.fountain, ...C.fountain], .0155 * (C.R > 1 ? 1.3 : 1.1), 'wall'); for (const [x, y, u, v, w] of ownBlocks(C)) line([x, y, u, v], w, 'wall'); for (const q of C.stairs2 || []) if (!q.gate) line(q.s, q.w / 2 + .0006, 'wall'); return C.floor = { Z, cells };
 }
 function freeAt(C, x, y) {
   if (Hypot(x, y) > C.R * 1.5) return false; const F = townFloor(C), l = F.cells.get(Math.floor(x / F.Z) + ',' + Math.floor(y / F.Z)) || []; let deck = false;

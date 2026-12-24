@@ -15,20 +15,20 @@ It is made for the storyteller. Every town has people with names, rumors and sec
 ## Getting started
 
 1. [Open it in your browser](https://geostedman.github.io/RealmWright/), or download `Realmwright.html` and open that. There is nothing to install, and the download works offline.
-2. Under **Shape world**, pick a mood, such as dark fantasy, high fantasy or pirate, and make a world you like.
+2. Under **More**, open **Shape world** and pick a mood, such as dark fantasy, high fantasy or pirate, and make a world you like.
 3. Scroll to zoom in on a town and click anything you want to know more about.
-4. Save your world as a `.realm` file, or use **Share** to make a copy for your players with your secrets taken out.
+4. Save your world as a `.realm` file, or use **Share a copy**, under **Players**, to make a copy for your players with your secrets taken out.
 
 ## Features
 
-- **Shape world**: mood, shape of the land, sliders, your own town names, and a seed
+- **Shape world**, under More: mood, shape of the land, sliders, your own town names, and a seed
 - **Moods**: dark fantasy, high fantasy, steampunk, magitech, pirate, Nordic and desert. Each has its own names, shops, monsters and map icons. Some also set the sliders to suit, unless you have moved them
 - **Scroll to zoom** from the whole world down to single shops. Click any marker for details
 - **Double-click** a town or place to go straight to it
 - **Grand avenues**: in every walled city a wide, tree-lined avenue runs from the front gate through the square to the castle's gate, with a larger bridge wherever it crosses a river.
 - **Marketplaces**: every market hall and port market has its own merchants, each with a stall and goods nobody else there sells. Go in and tap one to see their wares, or ask the warden to search the whole market.
 - **3D**: the 3D button tilts the map. Drag with the middle button, or hold Shift and drag, up and down to tilt and sideways to turn. Two fingers twist it on a touch screen. The compass button faces north again. Every building stands up, from cottages to castles, and so do the towers, ruins, camps and caves in the wild
-- **Time and season**, at the bottom of the map: drag the sun from midnight to midnight to change the light, and pick fall, winter, spring or summer to change the colors, trees and snowline. The players' screen follows along
+- **Time and season**, behind the small button at the bottom of the map: drag the sun from midnight to midnight to change the light, and pick fall, winter, spring or summer to change the colors, trees and snowline. The players' screen follows along
 - **Weather**, beside the season: rain, storms, snow, wind or sand over the towns. Zoom in on one to see it. **Changing with the place** moves on by itself every few minutes, and as the hours go by. It follows where the party is: the climate, season, time of day, height and how close the sea is. An encounter outdoors can follow it too, under View
 - **Lighthouses** stand on the coasts. Click one to ask its keeper about work nearby
 - **Clocks** under a dungeon's pin show roughly how long it takes to play, from 1 (about an hour) to 5 (three evenings or more). Edit the place to set your own
@@ -68,7 +68,8 @@ It is made for the storyteller. Every town has people with names, rumors and sec
 - **Settings**, under More at the top right, has a search box and turns features on or off one by one: 3D, shadows, seasons, factions, guilds, shopping, fog of war, initiative and more. Things are only hidden, never deleted. The settings apply to all your worlds, the players' screen and the files you share. **Drawing detail**, at the top, can be full, lighter for older computers, or automatic, which switches to lighter if the map cannot keep up
 - **Hardware acceleration**: if the browser is drawing without the graphics card, a card says so and shows where to turn it on. Settings shows whether it is on
 - **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser
-- **Share**: writes one `.html` file with the world inside
+- **City and castle walls** have stairs, battlements and a walk along the top. Older worlds get them with a world update, which you can look at first and undo
+- **Share a copy**, under Players: writes one `.html` file with the world inside
   - *For players*: view only. Notes, secrets and hidden places are removed from the file
   - *For another storyteller*: everything, with the editing tools
 
@@ -122,6 +123,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `08-folk.js` | how each race builds |
 | `08-green.js` | fountains, wells, market stalls and trees |
 | `08-plaza.js`, `08-unique.js` | the paving, paths and grass of the square, and landmarks, flags and banners in the town's colors |
+| `08-walls.js` | Stairs, battlements and walks on city and castle walls, from era 4 |
 | `08-hill.js` | The hills that towns stand on, shaped from the land around them. Only drawn: streets and houses are laid out as if it were level |
 | `08-docks.js` | docks, trading ports, shipyards and the ships tied up at them |
 | `08-faces.js` | portraits of townsfolk, by race |
