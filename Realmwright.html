@@ -8240,13 +8240,13 @@ function soundStart() {
 }
 
 // ---------- spell areas: a circle, cone, line or square on the grid that picks out everyone inside ----------
-// Sizes are in feet, and a square is 5 feet. An area is [shape, size, colour, rounds it stays or 0 for a moment, 1 when it comes from the caster or 2 when it also counts for them]
+// Sizes are in feet, and a square is 5 feet. An area is [shape, size, colour, rounds it stays or 0 for a moment, 1 when it comes from the caster or 2 when it also counts for them, 1 when it goes along with whoever it is around]
 const AREA_SHAPES = { circle: 'Circle', cone: 'Cone', line: 'Line', square: 'Square' };
 const AREA_COLORS = { fire: '#d9541e', cold: '#3f86bf', storm: '#d9a400', poison: '#5f9a3a', arcane: '#7a5ac0', dark: '#4b4652', light: '#d8b04a', plain: '#8a7d6a' };
 const SPELLS = {
   'Fireball': ['circle', 20, 'fire', 0], 'Burning hands': ['cone', 15, 'fire', 0, 1], 'Lightning bolt': ['line', 100, 'storm', 0, 1], 'Cone of cold': ['cone', 60, 'cold', 0, 1], 'Thunderwave': ['square', 15, 'storm', 0, 1], 'Shatter': ['circle', 10, 'arcane', 0],
   'Ice storm': ['circle', 20, 'cold', 0], 'Dragon\'s breath, 30 ft': ['cone', 30, 'fire', 0, 1], 'Dragon\'s breath, 60 ft': ['cone', 60, 'fire', 0, 1], 'Sleep': ['circle', 20, 'arcane', 0], 'Bless or cure, 30 ft': ['circle', 30, 'light', 0, 2],
-  'Web': ['square', 20, 'plain', 600], 'Fog cloud': ['circle', 20, 'cold', 600], 'Darkness': ['circle', 15, 'dark', 100], 'Stinking cloud': ['circle', 20, 'poison', 10], 'Cloudkill': ['circle', 20, 'poison', 100], 'Moonbeam': ['circle', 5, 'light', 10], 'Spirit guardians': ['circle', 15, 'light', 100, 1], 'Wall of fire': ['line', 60, 'fire', 10], 'Entangle': ['square', 20, 'poison', 10], 'Silence': ['circle', 20, 'arcane', 100]
+  'Web': ['square', 20, 'plain', 600], 'Fog cloud': ['circle', 20, 'cold', 600], 'Darkness': ['circle', 15, 'dark', 100], 'Stinking cloud': ['circle', 20, 'poison', 10], 'Cloudkill': ['circle', 20, 'poison', 100], 'Moonbeam': ['circle', 5, 'light', 10], 'Spirit guardians': ['circle', 15, 'light', 100, 1, 1], 'Wall of fire': ['line', 60, 'fire', 10], 'Entangle': ['square', 20, 'poison', 10], 'Silence': ['circle', 20, 'arcane', 100]
 };
 let areaPick = { shape: 'circle', ft: 20, color: 'fire', left: 0, name: '' }, areaWalls = true;
 const areaDirs = s => s === 'cone' || s === 'line', areaTurns = a => areaDirs(a.shape) || !!a.at && a.shape === 'square';   // a square from a caster lies beside them, on the side they choose
@@ -8271,8 +8271,15 @@ function areaClear(a, X, Y) {
   }
   return true;
 }
+// an area that goes along with somebody moves when they do. While they are down it stays where they fell
+const areaGoes = a => !!a.name && !!SPELLS[a.name] && !!SPELLS[a.name][5], areaHolder = a => a.on && dun.tokens ? dun.tokens.find(t => t.id === a.on) : null;
+function areaFollow(a) {
+  const t = areaHolder(a); if (!t || t.dead) return; const x = Math.floor(t.x), y = Math.floor(t.y); if (x === a.from[0] && y === a.from[1] || !(G(dun.D, x, y) > 0)) return;
+  a.from = [x, y]; a.at = [x + .5, y + .5]; [a.x, a.y] = a.at; a.cells = null;
+}
 // the squares an area covers
 function areaCells(a) {
+  areaFollow(a);
   if (a.cells) return a.cells; const D = dun.D, R = areaReach(a) + 1, s = a.cells = new Set(), solid = a.walls && G(D, ...a.from);
   for (let y = Math.max(0, Math.floor(a.y - R)); y < Math.min(D.h, a.y + R); y++) for (let x = Math.max(0, Math.floor(a.x - R)); x < Math.min(D.w, a.x + R); x++) if (G(D, x, y) && areaHas(a, x + .5, y + .5) && (!solid || areaClear(a, x, y))) s.add(y * D.w + x);
   return s;
@@ -8283,7 +8290,7 @@ function drawAreas(g, img, players) {
   if (!feat('spells')) return; const P = img.P, W = dun.D.w, f = players && dun.fog, l = (dun.areas || []).concat(dun.aim && dun.aim.x != null ? [dun.aim] : []); if (!l.length) return;
   g.save(); g.translate(img.pad, img.pad); g.lineJoin = 'round';
   for (const a of l) {
-    const c = INK.ground ? AREA_COLORS[a.color] : INK.ink, R = areaReach(a) * P, x = a.x * P, y = a.y * P;
+    areaFollow(a); const c = INK.ground ? AREA_COLORS[a.color] : INK.ink, R = areaReach(a) * P, x = a.x * P, y = a.y * P;
     g.fillStyle = c; g.globalAlpha = INK.ground ? .34 : .2; g.beginPath(); for (const i of areaCells(a)) if (!f || f[i]) g.rect(i % W * P, Math.floor(i / W) * P, P, P); g.fill();
     if (f && !f[a.from[1] * W + a.from[0]]) continue;       // players do not learn where something unseen began
     const path = () => { g.beginPath(); if (a.shape === 'circle') g.arc(x, y, R, 0, 7); else if (a.shape === 'square') g.rect(x - R / 2, y - R / 2, R, R);
@@ -8324,15 +8331,15 @@ function aimTo(gx, gy) {
 function aimDown(gx, gy) { const a = dun.aim; if (areaTurns(a)) { if (!a.set) { aimTo(gx, gy); a.set = true; a.a = 0; a.cells = new Set(); a.pressed = true; } else { a.pressed = false; aimTo(gx, gy); } } else aimTo(gx, gy); }
 function aimUp(gx, gy, sx, sy) {
   const a = dun.aim; if (areaTurns(a) && !a.aimed) return dunDraw(); if (a.pressed && Math.hypot(gx - a.x, gy - a.y) < .8) return; aimTo(gx, gy);
-  const n = turnNow(), area = { id: 'a' + Date.now().toString(36), shape: a.shape, ft: a.ft, color: a.color, left: a.left, name: a.name, walls: a.walls, x: a.x, y: a.y, a: a.a, from: a.from, at: a.at, spare: a.spare, by: n }; dun.aim = null; $('#dun canvas').style.cursor = ''; (dun.areas || (dun.areas = [])).push(area); areaChoose(area); areaMenu(area, sx, sy);
+  const n = turnNow(), area = { id: 'a' + Date.now().toString(36), shape: a.shape, ft: a.ft, color: a.color, left: a.left, name: a.name, walls: a.walls, x: a.x, y: a.y, a: a.a, from: a.from, at: a.at, spare: a.spare, by: n }, on = areaGoes(a) && visTokens().find(t => !t.dead && Math.floor(t.x) === a.from[0] && Math.floor(t.y) === a.from[1]); if (on) { area.on = area.spare = on.id; area.at = [a.from[0] + .5, a.from[1] + .5]; [area.x, area.y] = area.at; } dun.aim = null; $('#dun canvas').style.cursor = ''; (dun.areas || (dun.areas = [])).push(area); areaChoose(area); areaMenu(area, sx, sy);
 }
 function areaChoose(a) { dun.sel.clear(); const l = areaTokens(a); for (const t of l) dun.sel.add(t.id); dun.hit = l.length === 1 ? l[0].id : null; areaPanel(); dunDraw(); return l; }
 function areaDrop(a) { dun.areas = dun.areas.filter(q => q !== a); dun.sel.clear(); areaPanel(); dunDraw(); }
 function areaMenu(a, sx, sy) {
   $('#toast').classList.remove('on'); const l = areaChoose(a), n = l.length, it = (k, t) => `<button role="menuitem" data-a="${k}">${t}</button>`;
-  showMenu(sx, sy, areaName(a), `<b>${esc(areaName(a))}: ${n ? `${n} inside` : 'nobody inside'}</b>` + (n ? it('hp', 'Damage or heal…') + (feat('conditions') ? it('cond', 'Conditions…') : '') : '') + (areaTurns(a) ? it('turn', 'Turn it') : it('move', 'Move it')) + it('drop', 'Take it away'), b => {
+  showMenu(sx, sy, areaName(a), `<b>${esc(areaName(a))}: ${n ? `${n} inside` : 'nobody inside'}</b>` + (areaHolder(a) ? `<span>Goes along with ${esc(areaHolder(a).name || areaHolder(a).short)}</span>` : '') + (n ? it('hp', 'Damage or heal…') + (feat('conditions') ? it('cond', 'Conditions…') : '') : '') + (areaTurns(a) ? it('turn', 'Turn it') : it('move', 'Move it')) + it('drop', 'Take it away'), b => {
     const k = b.dataset.a; if (k === 'hp') hpDialog(l, () => { if (!a.left) areaDrop(a); }); if (k === 'cond') condDialog(l); if (k === 'drop') areaDrop(a);
-    if (k === 'move' || k === 'turn') { dun.areas = dun.areas.filter(q => q !== a); dun.aim = { ...a, cells: null, set: k === 'turn', aimed: k === 'turn', pressed: false }; areaPanel(); $('#dun canvas').style.cursor = 'crosshair'; dunDraw(); }
+    if (k === 'move' || k === 'turn') { dun.areas = dun.areas.filter(q => q !== a); dun.aim = { ...a, on: null, cells: null, set: k === 'turn', aimed: k === 'turn', pressed: false }; areaPanel(); $('#dun canvas').style.cursor = 'crosshair'; dunDraw(); }
   });
 }
 function areaHtml() {
