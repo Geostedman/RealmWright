@@ -5,7 +5,7 @@ const FACES = [
   [/used to be a dwarf/, { skin: '#b9bcc0', size: .92, beard: 1, hair: '#8f949c' }], [/shadow elf/, { skin: '#9a90b5', ears: 'elf', hair: '#e8e6ee' }], [/half-elf/, { ears: 'small' }], [/\belf\b/, { ears: 'elf', hair: ['#e6cf8a', '#cfd6d8', '#8a5a2e', '#5c7f5a'] }],
   [/dwarf/, { size: .96, beard: 1, hair: ['#a9562a', '#6e4526', '#8d8a86', '#3a2a20', '#c98b3c'] }], [/halfling/, { size: .82, top: 'curls', hair: ['#6e4526', '#a9662d', '#3a2a20'] }], [/gnome/, { size: .8, top: 'hat', beard: .5, hair: '#e9e4d8' }],
   [/orc/, { skin: ['#7f9a58', '#6b8a5a', '#8b9468'], size: 1.08, top: 'knot', more: 'tusks', ears: 'small', hair: '#2d2622' }], [/goblin/, { skin: ['#93ab45', '#7e9a3c', '#a9b053'], size: .82, ears: 'wide', top: 'bald', more: 'grin' }], [/dragonkin/, { skin: ['#b5543f', '#b98a3e', '#5f7f92', '#6f8f5a'], top: 'horns', more: 'snout' }],
-  [/clockwork|construct/, { skin: ['#c39a4e', '#a8adb0', '#b8794a'], top: 'cog', more: 'metal' }], [/brass limbs/, { coat: '#c79a45' }], [/half-giant/, { size: 1.22, beard: .6 }], [/grave-touched|revenant/, { skin: '#c3cdb8', more: 'hollow', hair: '#4b4a48' }], [/^shade/, { skin: '#4a4658', top: 'hood', more: 'glow' }], [/faded|lost human/, { skin: '#cfd0d2', hair: '#9a9ca3', coat: '#8b8e96' }],
+  [/warforged|clockwork|construct/, { skin: ['#c39a4e', '#a8adb0', '#b8794a'], top: 'crest', more: 'metal' }], [/brass limbs/, { coat: '#c79a45' }], [/half-giant/, { size: 1.22, beard: .6 }], [/grave-touched|revenant/, { skin: '#c3cdb8', more: 'hollow', hair: '#4b4a48' }], [/^shade/, { skin: '#4a4658', top: 'hood', more: 'glow' }], [/faded|lost human/, { skin: '#cfd0d2', hair: '#9a9ca3', coat: '#8b8e96' }],
   [/crystal/, { skin: '#a9d3dc', top: 'shards' }], [/star-touched/, { skin: '#b7a6d8', top: 'star', hair: '#4b3f7a' }], [/tortoise/, { skin: '#8fa65c', top: 'bald', more: 'shell' }], [/sea-born|seal/, { skin: '#86b3b5', ears: 'fin', hair: '#2f5f6b' }], [/jackal/, { skin: '#c59a5e', ears: 'up', top: 'bald', more: 'muzzle' }], [/fox/, { skin: '#d4783a', ears: 'up', top: 'bald', more: 'muzzle' }],
   [/fire-touched/, { skin: '#c9694a', top: 'flame' }], [/satyr/, { top: 'curled', beard: .45, ears: 'small', hair: '#6e4526' }], [/pixie/, { size: .7, ears: 'elf', more: 'wings', hair: ['#d98ab0', '#8ac0d9', '#e6cf8a'] }], [/dryad/, { skin: '#a98a5e', top: 'leaves' }]
 ];
@@ -46,13 +46,13 @@ function drawFace(g, x, y, r, folk, seed) {
   if (f.top === 'curls') for (const [a, b] of [[-.85, -.45], [-.45, -.9], [.05, -1.02], [.5, -.88], [.88, -.4]]) blob(a, b, .4, .38, H(f.hair));
   if (f.top === 'hat') poly([[-1.2, -.35], [.3, -2.1], [1.2, -.35]], C(L('#b8432f|#3f6f9a|#7a4f97')[f.cut]));
   if (f.top === 'knot') { blob(0, -1.25, .32, .36, H(f.hair)); cap(.2); }
-  if (f.top === 'cog') { poly([[-.35, -.95], [-.2, -1.45], [.2, -1.45], [.35, -.95]], C('#8a6a34')); }
+  if (f.top === 'crest') { poly([[-.18, -.3], [-.18, -1.25], [.18, -1.25], [.18, -.3]], C('#dcd6c4')); poly([[-.98, -.42], [-.12, -.2], [-.12, -.42], [-.98, -.68]], C('#6b6f74')); poly([[.98, -.42], [.12, -.2], [.12, -.42], [.98, -.68]], C('#6b6f74')); poly([[-1.05, .5], [1.05, .5], [.9, 1.12], [-.9, 1.12]], C(f.skin)); }
   if (f.top === 'star') poly([[0, -1.95], [.18, -1.5], [.6, -1.45], [.28, -1.2], [.38, -.75], [0, -1], [-.38, -.75], [-.28, -1.2], [-.6, -1.45], [-.18, -1.5]], C('#f4d76a'));
   if (f.top === 'curled') both(s => { g.beginPath(); g.arc(s * R * .95, cy - R * .6, R * .42, 0, 7); g.fillStyle = C('#d9c39a'); g.fill(); g.stroke(); g.beginPath(); g.arc(s * R * .95, cy - R * .6, R * .14, 0, 7); g.stroke(); });
   // face
   if (f.more === 'muzzle') { blob(0, .5, .5, .42, C('#f1e4cc')); blob(0, .28, .17, .13, ink, 0); }
   if (f.more === 'snout') { blob(0, .5, .62, .4, C(f.skin)); both(s => blob(s * .22, .42, .08, .08, ink, 0)); }
-  const eye = f.more === 'glow' ? (col ? '#e9e27a' : INK.paper) : ink; if (f.more === 'glow' && !col) blob(0, 0, 1, 1.05, INK.ink); if (f.more === 'hollow') both(s => blob(s * .38, -.02, .24, .22, col ? '#7f8a78' : INK.paper, 0)); both(s => blob(s * .38, 0, f.more === 'glow' ? .19 : .13, f.more === 'glow' ? .15 : .16, eye, 0));
+  const eye = f.more === 'glow' ? (col ? '#e9e27a' : INK.paper) : f.more === 'metal' && col ? '#4fc6ea' : ink; if (f.more === 'glow' && !col) blob(0, 0, 1, 1.05, INK.ink); if (f.more === 'hollow') both(s => blob(s * .38, -.02, .24, .22, col ? '#7f8a78' : INK.paper, 0)); both(s => blob(s * .38, 0, f.more === 'glow' ? .19 : .13, f.more === 'glow' ? .15 : .16, eye, 0));
   if (f.more === 'tusks') both(s => poly([[s * .2, .62], [s * .33, .2], [s * .48, .6]], C('#f4ecd6')));
   if (f.more === 'grin') { g.beginPath(); g.arc(0, cy + R * .3, R * .4, .25, Math.PI - .25); g.stroke(); }
   g.restore();

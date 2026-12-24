@@ -9,7 +9,7 @@ function versusCast() {
 }
 // a face for the banner. The online version draws the 3D figures instead
 function versusFace(o, foe) {
-  const c = document.createElement('canvas'), g = c.getContext('2d'), h = o.hero && (root.heroes || []).find(q => q.id === o.hero), said = `${o.name} ${h && h.about || ''}`.toLowerCase(), folk = (said.match(/dragonborn|halfling|half-elf|half-orc|dwarf|elf|gnome|goblin|orc|tiefling|satyr|firbolg|troll|skeleton/) || [''])[0]; c.width = c.height = 220;
+  const c = document.createElement('canvas'), g = c.getContext('2d'), h = o.hero && (root.heroes || []).find(q => q.id === o.hero), said = `${o.name} ${h && h.about || ''}`.toLowerCase(), folk = (said.match(/dragonborn|tortoise|warforged|brass limbs|half-giant|seal-blooded|sea-born|jackal-folk|fox-folk|fire-touched|crystal-blooded|star-touched|grave-touched|shadow elf|faded human|pixie|dryad|halfling|half-elf|half-orc|dwarf|elf|gnome|goblin|orc|tiefling|satyr|firbolg|troll|skeleton/) || [''])[0]; c.width = c.height = 220;
   if (!foe || folk || /bandit|cultist|raider|pirate|thug|robber|knight|captain|guard|witch|mage|hunter|engineer/.test(said)) { g.fillStyle = INK.paper; g.beginPath(); g.arc(110, 110, 100, 0, 7); g.fill(); drawFace(g, 110, 110, 100, folk || 'human', hashStr(o.name)); } else { g.fillStyle = '#f1e4c8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 120px Palatino,Georgia,serif'; g.fillText(initials(o.name), 110, 116); } return c.toDataURL();
 }
 // into: where it is put. Gives back a promise for the moment it starts to leave. A tap sends it away early

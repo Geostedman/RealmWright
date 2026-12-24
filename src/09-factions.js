@@ -164,10 +164,10 @@ const crossesFront = lines => world.fights.size > 0 && lines.some(l => l.some((p
 // ----- giving a town to another people or faction, with a warning first -----
 function convertTown(poi) {
   const d = world.doc, theme = d.params.theme, now = world.realm[landCell(poi.x, poi.y)], live = d.nations.map((n, k) => [k, n]).filter(q => !q[1].gone), word = TOWN_KINDS[poi.kind].label.toLowerCase();
-  dialog(`<h2>Change ${esc(poi.name)}</h2><label>Who lives here?<select name="folk"><option value="">A mix of peoples</option>${racesFor(theme).map(([id, adj]) => `<option value="${esc(id)}" ${poi.folk === id ? 'selected' : ''}>${esc(adj)} ${word}</option>`).join('')}</select></label>
+  dialog(`<h2>Change ${esc(poi.name)}</h2><label>Who lives here?<select name="folk"><option value="">A mix of peoples</option>${racesFor(theme).map(([id, adj]) => `<option value="${esc(id)}" ${folkNow(poi.folk) === id ? 'selected' : ''}>${esc(adj)} ${word}</option>`).join('')}</select></label>
   <label data-feat="factions">Which faction holds it?<select name="nat">${live.map(([k, n]) => `<option value="${k}" ${k === now ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}<option value="255" ${now === 255 ? 'selected' : ''}>Nobody</option></select></label>
   <label class="check"><input type="checkbox" name="rename"> Give it a new name in their style</label><label class="check"><input type="checkbox" name="streets"> Lay out the streets in their style</label>${dlgEnd('Continue')}`, v => {
-    const folk = v.folk !== (poi.folk || ''), nat = +v.nat !== now, streets = v.streets && v.folk && RACES[v.folk]; if (!folk && !nat && !v.rename && !streets) { toast('Nothing to change'); return; }
+    const folk = v.folk !== (folkNow(poi.folk) || ''), nat = +v.nat !== now, streets = v.streets && v.folk && RACES[v.folk]; if (!folk && !nat && !v.rename && !streets) { toast('Nothing to change'); return; }
     const r = makeRng((Math.random() * 1e9) | 0), name = v.rename ? raceTownName(theme, v.folk, r, new Set(d.pois.map(p => p.name))) : '';
     setTimeout(() => confirmConvert(poi, { folk, to: v.folk, nat, k: +v.nat, name, streets: streets && streets.streets }));
   });

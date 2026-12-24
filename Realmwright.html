@@ -1040,7 +1040,7 @@ const RAW_THEMES = {
     town2: 'ton|bridge|ford|worth|haven|works|port|chester|minster|field|gate|mouth|wick|side|cross|yard|ham|dale|junction|bury',
     given: 'Archibald|Henrietta|Cornelius|Ada|Phineas|Beatrix|Thaddeus|Winifred|Ignatius|Clementine|Barnaby|Philippa|Reginald|Octavia|Jasper|Millicent|Horatio|Euphemia|Percy|Minerva|Augustus|Josephine|Ezra|Cordelia|Leopold|Matilda|Rufus|Harriet|Bartholomew|Edith',
     sur1: 'Cog|Brass|Pem|Whit|Black|Sprock|Hart|Finch|Thistle|Copper|Wither|Bram|Higgin|Tink|Ash', sur2: 'worth|ley|well|bottom|ton|berry|smith|wick|ham|bolt|by|wright',
-    folk: 'human|human|human|gnome|dwarf|clockwork citizen|halfling|human with brass limbs', adj: 'Brass|Clockwork|Polished|Whistling|Copper|Respectable|Spinning|Electric|Patent|Sooty|Tilted|Punctual', noun: 'Cog|Piston|Kettle|Airship|Gauge|Monocle|Sprocket|Automaton|Boiler|Pigeon|Valve|Top Hat',
+    folk: 'human|human|human|gnome|dwarf|warforged|halfling|human with brass limbs', adj: 'Brass|Clockwork|Polished|Whistling|Copper|Respectable|Spinning|Electric|Patent|Sooty|Tilted|Punctual', noun: 'Cog|Piston|Kettle|Airship|Gauge|Monocle|Sprocket|Automaton|Boiler|Pigeon|Valve|Top Hat',
     geo: 'Smoking|Copper|Rusting|Thundering|Iron|Sootfall|Engine|Amber|Whistling|Grinding|Colonel\'s|Great Eastern', nation: 'The {T} Combine|The Empire of {T}|The United Foundries of {T}|The {T} Railway Company|The Republic of {T}|The Parliament of {T}',
     gov: 'a board of directors|a steam-powered duke|the Railway Company|an exhausted lord mayor|the Engineers\' Guild|a committee of committees|an automaton nobody dares to switch off', trade: 'machine parts|coal|airship silk|copper wire|patent medicines|clocks|pressed glass|tea|whale-free lamp oil|ball bearings',
     mood: 'Chimneys outnumber the trees.|An airship drops its mooring lines over the rooftops.|Every clock in town strikes together, proudly.|Trams rattle through at all hours.|Pipes hiss along every wall.|A warm drizzle of soot falls most afternoons.',
@@ -1055,9 +1055,9 @@ const RAW_THEMES = {
     town2: 'spire|gate|haven|port|reach|hub|ridge|fall|ward|hold|core|field|well|crest|station|point|rise|vale|dock|mark',
     given: 'Kael|Lyra|Zephyr|Nyx|Orin|Vesper|Talon|Iris|Cade|Sable|Juno|Axel|Mira|Dax|Elara|Rune|Sol|Vexa|Jace|Nova|Ren|Cyra|Tavi|Quill|Ember|Lux|Pax|Zara|Idris|Wyn',
     sur1: 'Vol|Arc|Star|Hex|Ry|Kest|Sol|Vey|Glim|Cor|Thal|Drax|Lum|Zan|Quor', sur2: 'is|wright|ane|weaver|dan|light|ari|ex|en|forge|os|under',
-    folk: 'human|human|elf|construct|gnome|crystal-blooded|dragonkin|star-touched', adj: 'Glowing|Charged|Floating|Astral|Prismatic|Humming|Infinite|Neon|Resonant|Quantum|Levitating|Overclocked', noun: 'Rune|Crystal|Comet|Golem|Circuit|Sigil|Phoenix|Beacon|Core|Moth|Orb|Spark',
+    folk: 'human|human|elf|warforged|gnome|crystal-blooded|dragonkin|star-touched', adj: 'Glowing|Charged|Floating|Astral|Prismatic|Humming|Infinite|Neon|Resonant|Quantum|Levitating|Overclocked', noun: 'Rune|Crystal|Comet|Golem|Circuit|Sigil|Phoenix|Beacon|Core|Moth|Orb|Spark',
     geo: 'Shattered|Luminous|Humming|Fractal|Drifting|Prismatic|Static|Azure|Resonant|Glass|Inverted|Falling Star', nation: 'The {T} Conclave|The {T} Grid|The Technocracy of {T}|The Arcane Union of {T}|The {T} Syndicate|The Spires of {T}',
-    gov: 'an arcane intelligence in a crystal core|a panel of archmages|the mana utility board|a celebrity duellist|a construct with a law degree|twelve ranked houses|a chancellor who appears only by projection', trade: 'charged crystals|golem parts|rune plates|bottled lightning|sky-ship hulls|spell licences|star-iron|memory glass|levitation cores|synthetic silk',
+    gov: 'an arcane intelligence in a crystal core|a panel of archmages|the mana utility board|a celebrity duellist|a warforged with a law degree|twelve ranked houses|a chancellor who appears only by projection', trade: 'charged crystals|golem parts|rune plates|bottled lightning|sky-ship hulls|spell licences|star-iron|memory glass|levitation cores|synthetic silk',
     mood: 'Rune-lights burn blue along every street.|Cargo floats past at shoulder height.|The ground hums faintly underfoot.|Advertisements whisper your name.|A shattered spire still hovers over the square.|Couriers dart between rooftops on gliding boards.',
     shops: [['Rune mechanic', 'Tunes wards, cores and hover-carts', "{S}'s Runeworks|The {A} Coil|Flux & {N}", 'Core tune-up=20|Ward battery=35|Hover-cart hire=10|Rune plate=15'], ['Golem yard', 'Constructs, new and reconditioned', "{S}'s Golems|The {A} Golem|Clay & {N}", 'Porter golem=400|Guard golem, a day=15|Spare arm=45|Obedience check=10'], ['Crystal refinery', 'Charges, cuts and trades mana crystal', "The {A} Facet|{S} Refining|Shard & {N}", 'Charged crystal=25|Recharge=5|Raw shard=8|Unstable shard=60'], ['Spell kiosk', 'Licensed single-use spells', "{F}'s Spells-to-Go|The {A} Scroll|Cast & {N}", 'Light=5|Shield, one use=40|Featherfall=60|Fire bolt, permit needed=45'], ['Implant studio', 'Sub-dermal runes and arcane eyes', "{S}'s Augments|The {A} Nerve|Skin & {N}", 'Glow tattoo=10|Night-sight eye=180|Translation rune=120|Removal=75'], ['Skyship broker', 'Berths, hulls and air rights', "{S}'s Skyships|The {A} Keel|Lift & {N}", 'Passage, per day=10|Glider board=75|Lift core=350|Flight charts=20'], ['Memory archive', 'Stores, sells and edits recollections', "The {A} Archive|{S}'s Mnemonics|Echo & {N}", 'Memory stored=15|Skill glimpse=90|Someone else\'s holiday=12|Forgetting, small=50'], ['Noodle bar', 'Hot bowls, open at every hour', "{F}'s Noodles|The {A} Bowl", 'House bowl=1|Mana broth=3|Dumplings=1|Corner booth=2']],
     places: 'dungeon:Reactor Vault|crypt:Memory Crypt|cave:Crystal Cavern|ruin:Fallen Spire|tower:Relay Tower|temple:Temple of the Core|mine:Mana Mine|lair:Aberrant Nest|camp:Smuggler Camp|stones:Leyline Node|wreck:Downed Skyship|battlefield:Golem Graveyard|portal:Unstable Gate',
@@ -1384,7 +1384,9 @@ const RACES = {
 function racesFor(theme) {
   const l = Object.entries(RACES).map(([id, q]) => [id, q.adj]); for (const f of new Set(THEMES[theme].folk)) if (!RACES[f] && !/^human |^someone/.test(f)) l.push([f, cap1(f)]); return l;
 }
-const raceOf = id => RACES[id] || { one: id, adj: cap1(id), many: /s$/.test(id) ? id : `${id} folk`, look: `Most people here are ${id}.` };
+// what a people used to be called, in worlds from before
+const FOLK_NOW = { 'clockwork citizen': 'warforged', construct: 'warforged' }, folkNow = id => FOLK_NOW[id] || id;
+const raceOf = id => (id = folkNow(id), RACES[id]) || { one: id, adj: cap1(id), many: /s$|forged$|folk$/.test(id) ? id : `${id} folk`, look: `Most people here are ${id}.` };
 const townKind = poi => poi.folk ? `${raceOf(poi.folk).adj} ${TOWN_KINDS[poi.kind].label.toLowerCase()}` : TOWN_KINDS[poi.kind].label;
 function raceTownName(theme, id, r, used) { const q = RACES[id]; if (!q || !q.town) return townName(theme, r, used); for (let k = 0; ; k++) { const n = r.pick(q.town[0]) + r.pick(q.town[1]), m = n.replace(/ (.)/, (_, c) => ' ' + c.toUpperCase()); if (!used.has(m) || k > 40) return m; } }
 const roofMix = new Map();
@@ -4492,7 +4494,7 @@ const FACES = [
   [/used to be a dwarf/, { skin: '#b9bcc0', size: .92, beard: 1, hair: '#8f949c' }], [/shadow elf/, { skin: '#9a90b5', ears: 'elf', hair: '#e8e6ee' }], [/half-elf/, { ears: 'small' }], [/\belf\b/, { ears: 'elf', hair: ['#e6cf8a', '#cfd6d8', '#8a5a2e', '#5c7f5a'] }],
   [/dwarf/, { size: .96, beard: 1, hair: ['#a9562a', '#6e4526', '#8d8a86', '#3a2a20', '#c98b3c'] }], [/halfling/, { size: .82, top: 'curls', hair: ['#6e4526', '#a9662d', '#3a2a20'] }], [/gnome/, { size: .8, top: 'hat', beard: .5, hair: '#e9e4d8' }],
   [/orc/, { skin: ['#7f9a58', '#6b8a5a', '#8b9468'], size: 1.08, top: 'knot', more: 'tusks', ears: 'small', hair: '#2d2622' }], [/goblin/, { skin: ['#93ab45', '#7e9a3c', '#a9b053'], size: .82, ears: 'wide', top: 'bald', more: 'grin' }], [/dragonkin/, { skin: ['#b5543f', '#b98a3e', '#5f7f92', '#6f8f5a'], top: 'horns', more: 'snout' }],
-  [/clockwork|construct/, { skin: ['#c39a4e', '#a8adb0', '#b8794a'], top: 'cog', more: 'metal' }], [/brass limbs/, { coat: '#c79a45' }], [/half-giant/, { size: 1.22, beard: .6 }], [/grave-touched|revenant/, { skin: '#c3cdb8', more: 'hollow', hair: '#4b4a48' }], [/^shade/, { skin: '#4a4658', top: 'hood', more: 'glow' }], [/faded|lost human/, { skin: '#cfd0d2', hair: '#9a9ca3', coat: '#8b8e96' }],
+  [/warforged|clockwork|construct/, { skin: ['#c39a4e', '#a8adb0', '#b8794a'], top: 'crest', more: 'metal' }], [/brass limbs/, { coat: '#c79a45' }], [/half-giant/, { size: 1.22, beard: .6 }], [/grave-touched|revenant/, { skin: '#c3cdb8', more: 'hollow', hair: '#4b4a48' }], [/^shade/, { skin: '#4a4658', top: 'hood', more: 'glow' }], [/faded|lost human/, { skin: '#cfd0d2', hair: '#9a9ca3', coat: '#8b8e96' }],
   [/crystal/, { skin: '#a9d3dc', top: 'shards' }], [/star-touched/, { skin: '#b7a6d8', top: 'star', hair: '#4b3f7a' }], [/tortoise/, { skin: '#8fa65c', top: 'bald', more: 'shell' }], [/sea-born|seal/, { skin: '#86b3b5', ears: 'fin', hair: '#2f5f6b' }], [/jackal/, { skin: '#c59a5e', ears: 'up', top: 'bald', more: 'muzzle' }], [/fox/, { skin: '#d4783a', ears: 'up', top: 'bald', more: 'muzzle' }],
   [/fire-touched/, { skin: '#c9694a', top: 'flame' }], [/satyr/, { top: 'curled', beard: .45, ears: 'small', hair: '#6e4526' }], [/pixie/, { size: .7, ears: 'elf', more: 'wings', hair: ['#d98ab0', '#8ac0d9', '#e6cf8a'] }], [/dryad/, { skin: '#a98a5e', top: 'leaves' }]
 ];
@@ -4533,13 +4535,13 @@ function drawFace(g, x, y, r, folk, seed) {
   if (f.top === 'curls') for (const [a, b] of [[-.85, -.45], [-.45, -.9], [.05, -1.02], [.5, -.88], [.88, -.4]]) blob(a, b, .4, .38, H(f.hair));
   if (f.top === 'hat') poly([[-1.2, -.35], [.3, -2.1], [1.2, -.35]], C(L('#b8432f|#3f6f9a|#7a4f97')[f.cut]));
   if (f.top === 'knot') { blob(0, -1.25, .32, .36, H(f.hair)); cap(.2); }
-  if (f.top === 'cog') { poly([[-.35, -.95], [-.2, -1.45], [.2, -1.45], [.35, -.95]], C('#8a6a34')); }
+  if (f.top === 'crest') { poly([[-.18, -.3], [-.18, -1.25], [.18, -1.25], [.18, -.3]], C('#dcd6c4')); poly([[-.98, -.42], [-.12, -.2], [-.12, -.42], [-.98, -.68]], C('#6b6f74')); poly([[.98, -.42], [.12, -.2], [.12, -.42], [.98, -.68]], C('#6b6f74')); poly([[-1.05, .5], [1.05, .5], [.9, 1.12], [-.9, 1.12]], C(f.skin)); }
   if (f.top === 'star') poly([[0, -1.95], [.18, -1.5], [.6, -1.45], [.28, -1.2], [.38, -.75], [0, -1], [-.38, -.75], [-.28, -1.2], [-.6, -1.45], [-.18, -1.5]], C('#f4d76a'));
   if (f.top === 'curled') both(s => { g.beginPath(); g.arc(s * R * .95, cy - R * .6, R * .42, 0, 7); g.fillStyle = C('#d9c39a'); g.fill(); g.stroke(); g.beginPath(); g.arc(s * R * .95, cy - R * .6, R * .14, 0, 7); g.stroke(); });
   // face
   if (f.more === 'muzzle') { blob(0, .5, .5, .42, C('#f1e4cc')); blob(0, .28, .17, .13, ink, 0); }
   if (f.more === 'snout') { blob(0, .5, .62, .4, C(f.skin)); both(s => blob(s * .22, .42, .08, .08, ink, 0)); }
-  const eye = f.more === 'glow' ? (col ? '#e9e27a' : INK.paper) : ink; if (f.more === 'glow' && !col) blob(0, 0, 1, 1.05, INK.ink); if (f.more === 'hollow') both(s => blob(s * .38, -.02, .24, .22, col ? '#7f8a78' : INK.paper, 0)); both(s => blob(s * .38, 0, f.more === 'glow' ? .19 : .13, f.more === 'glow' ? .15 : .16, eye, 0));
+  const eye = f.more === 'glow' ? (col ? '#e9e27a' : INK.paper) : f.more === 'metal' && col ? '#4fc6ea' : ink; if (f.more === 'glow' && !col) blob(0, 0, 1, 1.05, INK.ink); if (f.more === 'hollow') both(s => blob(s * .38, -.02, .24, .22, col ? '#7f8a78' : INK.paper, 0)); both(s => blob(s * .38, 0, f.more === 'glow' ? .19 : .13, f.more === 'glow' ? .15 : .16, eye, 0));
   if (f.more === 'tusks') both(s => poly([[s * .2, .62], [s * .33, .2], [s * .48, .6]], C('#f4ecd6')));
   if (f.more === 'grin') { g.beginPath(); g.arc(0, cy + R * .3, R * .4, .25, Math.PI - .25); g.stroke(); }
   g.restore();
@@ -4547,7 +4549,7 @@ function drawFace(g, x, y, r, folk, seed) {
 
 // ---------- how each people builds: the shapes of houses, halls, towers and town walls ----------
 // Peoples that only some moods have borrow the style nearest to theirs. Anyone else builds the plain way.
-const FOLK_LIKE = [[/dwarf/, 'dwarf'], [/\belf|dryad|pixie/, 'elf'], [/tortoise|satyr/, 'halfling'], [/clockwork|construct|brass limbs/, 'gnome'], [/giant/, 'orc'], [/jackal|fire-touched/, 'dragonkin']];
+const FOLK_LIKE = [[/dwarf/, 'dwarf'], [/\belf|dryad|pixie/, 'elf'], [/tortoise|satyr/, 'halfling'], [/warforged|clockwork|construct|brass limbs/, 'gnome'], [/giant/, 'orc'], [/jackal|fire-touched/, 'dragonkin']];
 const FOLK_WALL = { elf: 'white', dwarf: 'stone', halfling: 'wall', gnome: 'wall', orc: 'wood', goblin: 'wood', dragonkin: 'stone' };
 function folkStyle(folk) { if (!folk) return null; if (FOLK_WALL[folk]) return folk; const f = FOLK_LIKE.find(q => q[0].test(folk)); return f ? f[1] : null; }
 
@@ -6157,10 +6159,10 @@ const crossesFront = lines => world.fights.size > 0 && lines.some(l => l.some((p
 // ----- giving a town to another people or faction, with a warning first -----
 function convertTown(poi) {
   const d = world.doc, theme = d.params.theme, now = world.realm[landCell(poi.x, poi.y)], live = d.nations.map((n, k) => [k, n]).filter(q => !q[1].gone), word = TOWN_KINDS[poi.kind].label.toLowerCase();
-  dialog(`<h2>Change ${esc(poi.name)}</h2><label>Who lives here?<select name="folk"><option value="">A mix of peoples</option>${racesFor(theme).map(([id, adj]) => `<option value="${esc(id)}" ${poi.folk === id ? 'selected' : ''}>${esc(adj)} ${word}</option>`).join('')}</select></label>
+  dialog(`<h2>Change ${esc(poi.name)}</h2><label>Who lives here?<select name="folk"><option value="">A mix of peoples</option>${racesFor(theme).map(([id, adj]) => `<option value="${esc(id)}" ${folkNow(poi.folk) === id ? 'selected' : ''}>${esc(adj)} ${word}</option>`).join('')}</select></label>
   <label data-feat="factions">Which faction holds it?<select name="nat">${live.map(([k, n]) => `<option value="${k}" ${k === now ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}<option value="255" ${now === 255 ? 'selected' : ''}>Nobody</option></select></label>
   <label class="check"><input type="checkbox" name="rename"> Give it a new name in their style</label><label class="check"><input type="checkbox" name="streets"> Lay out the streets in their style</label>${dlgEnd('Continue')}`, v => {
-    const folk = v.folk !== (poi.folk || ''), nat = +v.nat !== now, streets = v.streets && v.folk && RACES[v.folk]; if (!folk && !nat && !v.rename && !streets) { toast('Nothing to change'); return; }
+    const folk = v.folk !== (folkNow(poi.folk) || ''), nat = +v.nat !== now, streets = v.streets && v.folk && RACES[v.folk]; if (!folk && !nat && !v.rename && !streets) { toast('Nothing to change'); return; }
     const r = makeRng((Math.random() * 1e9) | 0), name = v.rename ? raceTownName(theme, v.folk, r, new Set(d.pois.map(p => p.name))) : '';
     setTimeout(() => confirmConvert(poi, { folk, to: v.folk, nat, k: +v.nat, name, streets: streets && streets.streets }));
   });
@@ -10373,7 +10375,7 @@ function versusCast() {
 }
 // a face for the banner. The online version draws the 3D figures instead
 function versusFace(o, foe) {
-  const c = document.createElement('canvas'), g = c.getContext('2d'), h = o.hero && (root.heroes || []).find(q => q.id === o.hero), said = `${o.name} ${h && h.about || ''}`.toLowerCase(), folk = (said.match(/dragonborn|halfling|half-elf|half-orc|dwarf|elf|gnome|goblin|orc|tiefling|satyr|firbolg|troll|skeleton/) || [''])[0]; c.width = c.height = 220;
+  const c = document.createElement('canvas'), g = c.getContext('2d'), h = o.hero && (root.heroes || []).find(q => q.id === o.hero), said = `${o.name} ${h && h.about || ''}`.toLowerCase(), folk = (said.match(/dragonborn|tortoise|warforged|brass limbs|half-giant|seal-blooded|sea-born|jackal-folk|fox-folk|fire-touched|crystal-blooded|star-touched|grave-touched|shadow elf|faded human|pixie|dryad|halfling|half-elf|half-orc|dwarf|elf|gnome|goblin|orc|tiefling|satyr|firbolg|troll|skeleton/) || [''])[0]; c.width = c.height = 220;
   if (!foe || folk || /bandit|cultist|raider|pirate|thug|robber|knight|captain|guard|witch|mage|hunter|engineer/.test(said)) { g.fillStyle = INK.paper; g.beginPath(); g.arc(110, 110, 100, 0, 7); g.fill(); drawFace(g, 110, 110, 100, folk || 'human', hashStr(o.name)); } else { g.fillStyle = '#f1e4c8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 120px Palatino,Georgia,serif'; g.fillText(initials(o.name), 110, 116); } return c.toDataURL();
 }
 // into: where it is put. Gives back a promise for the moment it starts to leave. A tap sends it away early

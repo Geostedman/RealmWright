@@ -43,7 +43,9 @@ const RACES = {
 function racesFor(theme) {
   const l = Object.entries(RACES).map(([id, q]) => [id, q.adj]); for (const f of new Set(THEMES[theme].folk)) if (!RACES[f] && !/^human |^someone/.test(f)) l.push([f, cap1(f)]); return l;
 }
-const raceOf = id => RACES[id] || { one: id, adj: cap1(id), many: /s$/.test(id) ? id : `${id} folk`, look: `Most people here are ${id}.` };
+// what a people used to be called, in worlds from before
+const FOLK_NOW = { 'clockwork citizen': 'warforged', construct: 'warforged' }, folkNow = id => FOLK_NOW[id] || id;
+const raceOf = id => (id = folkNow(id), RACES[id]) || { one: id, adj: cap1(id), many: /s$|forged$|folk$/.test(id) ? id : `${id} folk`, look: `Most people here are ${id}.` };
 const townKind = poi => poi.folk ? `${raceOf(poi.folk).adj} ${TOWN_KINDS[poi.kind].label.toLowerCase()}` : TOWN_KINDS[poi.kind].label;
 function raceTownName(theme, id, r, used) { const q = RACES[id]; if (!q || !q.town) return townName(theme, r, used); for (let k = 0; ; k++) { const n = r.pick(q.town[0]) + r.pick(q.town[1]), m = n.replace(/ (.)/, (_, c) => ' ' + c.toUpperCase()); if (!used.has(m) || k > 40) return m; } }
 const roofMix = new Map();
