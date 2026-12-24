@@ -408,7 +408,7 @@ function foeShortCode(name) {
 function spawnEnemyTokens(D, party) {
   const tokens = [], taken = new Set(), blocked = new Set();
   const key = (x, y) => x + ',' + y;
-  const BLOCK_T = new Set(['pillar', 'chest', 'altar', 'throne', 'tomb', 'tree', 'fire', 'brazier', 'stairs', 'trap', 'menhir', 'gateway', 'statue', 'tent', 'wagon', 'log', 'barricade', 'plinth', 'forge', 'anvil', 'counter', 'bed', 'wardrobe']);
+  const BLOCK_T = new Set(['pillar', 'column', 'chest', 'altar', 'throne', 'tomb', 'tree', 'fire', 'brazier', 'stairs', 'trap', 'menhir', 'gateway', 'statue', 'tent', 'wagon', 'log', 'barricade', 'plinth', 'forge', 'anvil', 'counter', 'bed', 'wardrobe']);
   for (const i of D.items) if (BLOCK_T.has(i.t)) blocked.add(key(i.x, i.y));
   D.rooms.forEach((o, roomIdx) => {
     if (!o.foes || !o.foes.length) return;

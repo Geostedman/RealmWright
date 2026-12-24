@@ -388,28 +388,29 @@ let fogWalk = true;
 // edges between squares that sight, or feet, cannot cross. Doors stop sight unless they stand open or are barred gates
 function fogEdges() {
   const D = dun.D; if (D.edges) return D.edges; const doors = new Map(); for (const d of D.doors) doors.set(d.v ? `v${d.x + (d.side ? 1 : 0)},${d.y}` : `h${d.x},${d.y + (d.side ? 1 : 0)}`, d.t);
-  // from a square to the one beside it: 0 blocked, 1 clear, 2 a shut door, 3 a secret one, which nobody sees through by standing near
-  return D.edges = (x, y, X, Y) => { if (!G(D, X, Y)) return 0; const t = doors.get(x !== X ? `v${Math.max(x, X)},${y}` : `h${x},${Math.max(y, Y)}`); if (t) return t === 'open' || t === 'gate' ? 1 : t === 'secret' ? 3 : 2; return D.house && D.own[y * D.w + x] !== D.own[Y * D.w + X] && G(D, x, y) ? 0 : 1; };
+  // from a square to the one beside it: 0 blocked, 1 clear, 4 a rail or a low wall to look over, 2 a shut door, 3 a secret one, which nobody sees through by standing near
+  return D.edges = (x, y, X, Y) => { if (!G(D, X, Y) && !(D.hole && D.low(x, y, X, Y))) return 0; const t = doors.get(x !== X ? `v${Math.max(x, X)},${y}` : `h${x},${Math.max(y, Y)}`); if (t) return t === 'open' || t === 'gate' ? 1 : t === 'secret' ? 3 : 2; if (D.low && D.low(x, y, X, Y)) return 4; return D.house && D.own[y * D.w + x] !== D.own[Y * D.w + X] && G(D, x, y) ? 0 : 1; };
 }
 function fogSee(cx, cy, wait = 0) {              // show what can be seen from one square. True if any of it was hidden
-  const D = dun.D, f = dun.fog; if (!f || !G(D, cx, cy)) return false; const step = fogEdges(), R = D.field || D.house ? 12 : 9, now = performance.now(); let hit = false; if (!dun.fogWait) dun.fogWait = new Float64Array(D.w * D.h);
+  const D = dun.D, f = dun.fog; if (!f || !G(D, cx, cy)) return false; const step = fogEdges(), R = D.grand ? 34 : D.field || D.house ? 12 : 9, rays = D.grand ? 900 : 360, now = performance.now(); let hit = false; if (!dun.fogWait) dun.fogWait = new Float64Array(D.w * D.h);
   const show = (x, y) => { if (x < 0 || y < 0 || x >= D.w || y >= D.h) return; const i = y * D.w + x; if (f[i]) return; f[i] = 1; hit = true; dun.fogWait[i] = now + wait + dist(x, y, cx, cy) * 45; };
   // someone right at a door looks through it
-  const go = (x, y, X, Y) => { const v = step(x, y, X, Y); return v === 1 || v === 2 && (x === cx && y === cy || X === cx && Y === cy); }; show(cx, cy);
-  for (let k = 0; k < 360; k++) {
-    const a = k * Math.PI / 180, dx = Math.cos(a) * .2, dy = Math.sin(a) * .2; let x = cx, y = cy, px = cx + .5, py = cy + .5;
+  const go = (x, y, X, Y) => { const v = step(x, y, X, Y); return v === 1 || v === 4 || v === 2 && (x === cx && y === cy || X === cx && Y === cy); }; show(cx, cy);
+  for (let k = 0; k < rays; k++) {
+    const a = k * 2 * Math.PI / rays, dx = Math.cos(a) * .2, dy = Math.sin(a) * .2; let x = cx, y = cy, px = cx + .5, py = cy + .5;
     for (let n = 0; n < R * 5; n++) {
       px += dx; py += dy; const X = Math.floor(px), Y = Math.floor(py); if (X === x && Y === y) continue;
       const open = X === x || Y === y ? go(x, y, X, Y) : go(x, y, X, y) && go(X, y, X, Y) || go(x, y, x, Y) && go(x, Y, X, Y);
       if (!open) { if (!G(D, X, Y)) show(X, Y); break; } show(X, Y); x = X; y = Y;
     }
   }
+  if (D.grand) for (const [x, y] of D.rooms[D.own[cy * D.w + cx]].cells) show(x, y);   // whoever steps into a hall sees the whole of it
   if (hit) dun.fogVer++; return hit;
 }
 // the squares walked from one to another, or null when the way round is long or there is none
 function walkPath(a, b) {
   const D = dun.D, step = fogEdges(), most = (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])) * 1.6 + 5, id = (x, y) => y * D.w + x, from = new Map([[id(...a), -1]]); let edge = [a];
-  for (let n = 0; n <= most && edge.length; n++) { const next = []; for (const [x, y] of edge) { if (x === b[0] && y === b[1]) { const l = []; for (let i = id(x, y); i >= 0; i = from.get(i)) l.push([i % D.w, (i / D.w) | 0]); return l.reverse(); } for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (!from.has(id(X, Y)) && step(x, y, X, Y)) { from.set(id(X, Y), id(x, y)); next.push([X, Y]); } } } edge = next; }
+  for (let n = 0; n <= most && edge.length; n++) { const next = []; for (const [x, y] of edge) { if (x === b[0] && y === b[1]) { const l = []; for (let i = id(x, y); i >= 0; i = from.get(i)) l.push([i % D.w, (i / D.w) | 0]); return l.reverse(); } for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; const s = step(x, y, X, Y); if (s && s !== 4 && !from.has(id(X, Y))) { from.set(id(X, Y), id(x, y)); next.push([X, Y]); } } } edge = next; }
   return null;
 }
 // an adventurer has come to a square. landed: they were set down there, so they see from it however they got in

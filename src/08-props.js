@@ -17,7 +17,7 @@ Object.assign(PROPS, {
   wardrobe(g, P, i) { turned(g, i); g.lineWidth = 2; box(g, -P * .42, -P * .46, P * .84, P * .5); g.lineWidth = 1.2; line(g, 0, -P * .46, 0, P * .04); dot(g, -P * .07, P * .0, 1.8); dot(g, P * .07, P * .0, 1.8); },
   desk(g, P, i) { turned(g, i); g.lineWidth = 1.6; ring(g, 0, P * .3, P * .15); g.lineWidth = 2; box(g, -P * .44, -P * .4, P * .88, P * .52); g.lineWidth = 1; g.strokeRect(-P * .2, -P * .28, P * .26, P * .3); line(g, P * .18, -P * .25, P * .3, -P * .05); },
   bench(g, P, i) { turned(g, i); g.lineWidth = 2; box(g, -P * .44, -P * .36, P * .88, P * .28); },
-  pew(g, P, i) { const w = i.w * P; g.lineWidth = 2; box(g, -w / 2 + 3, -P * .2, w - 6, P * .34); g.lineWidth = 1.2; line(g, -w / 2 + 3, P * .03, w / 2 - 3, P * .03); },
+  pew(g, P, i) { const w = i.w * P; if (i.rot && i.w * i.h === 1) g.rotate(i.rot * Math.PI / 2); g.lineWidth = 2; box(g, -w / 2 + 3, -P * .2, w - 6, P * .34); g.lineWidth = 1.2; line(g, -w / 2 + 3, P * .03, w / 2 - 3, P * .03); },
   workbench(g, P, i) { turned(g, i); g.lineWidth = 2.2; box(g, -P * .46, -P * .42, P * .92, P * .56); g.lineWidth = 1.5; line(g, -P * .3, -P * .3, -P * .08, -P * .02, P * .1, -P * .05, P * .32, -P * .05, P * .1, -P * .28, P * .1, -P * .05); dot(g, -P * .3, -P * .3, 2.6); },
   stall(g, P, i) { turned(g, i); g.lineWidth = 3; line(g, -P * .5, -P * .5, -P * .5, P * .5, P * .5, -P * .5, P * .5, P * .5); g.lineWidth = 1.2; for (let k = 0; k < 7; k++) line(g, (hash01(7, k, i.x) - .5) * P * .8, -P * .2 + hash01(8, k, i.y) * P * .5, (hash01(9, k, i.x) - .5) * P * .8, -P * .2 + hash01(10, k, i.y) * P * .5); g.lineWidth = 1.6; box(g, -P * .4, -P * .46, P * .8, P * .18); },
   mstall(g, P, i) { const w = i.w * P; g.lineWidth = 2; box(g, -w / 2 + 2, -P * .46, w - 4, P * .92); const n = 8, k = (w - 4) / n; if (i.cloth && INK.ground) { g.fillStyle = '#fbf6e9'; g.fillRect(-w / 2 + 2, -P * .46, w - 4, P * .62); } g.fillStyle = i.cloth && INK.ground ? i.cloth : INK.ink; g.globalAlpha = INK.ground ? i.cloth ? .85 : .28 : .8; for (let q = i.v % 2; q < n; q += 2) g.fillRect(-w / 2 + 2 + q * k, -P * .46, k, P * .62); g.globalAlpha = 1; g.lineWidth = 1.3; line(g, -w / 2 + 2, P * .16, w / 2 - 2, P * .16); for (let q = 0; q < 5; q++) ring(g, -w / 2 + (q + .7) * w / 5.6, P * .3, P * .08); },
@@ -61,8 +61,9 @@ Object.assign(PROPS, {
 });
 
 // ---------- chamber event storytelling props ----------
-Object.assign(PROP_STUFF, { dais: 'stone', banner: 'cloth', barricade: 'wood', bedroll: 'cloth', plinth: 'stone', chalk: 'pale', tracks: 'pale', torch: 'gold', glowshroom: 'leaf' });
+Object.assign(PROP_STUFF, { column: 'stone', dais: 'stone', banner: 'cloth', barricade: 'wood', bedroll: 'cloth', plinth: 'stone', chalk: 'pale', tracks: 'pale', torch: 'gold', glowshroom: 'leaf' });
 Object.assign(PROPS, {
+  column(g, P) { g.lineWidth = 2.2; box(g, -P * .36, -P * .36, P * .72, P * .72); g.beginPath(); g.arc(0, 0, P * .26, 0, 7); g.lineWidth = 2; g.stroke(); },
   dais(g, P, i) {
     const w = (i.w || 3) * P, h = (i.h || 2) * P;
     g.lineWidth = 2.2; box(g, -w / 2, -h / 2, w, h);

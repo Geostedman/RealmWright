@@ -14,10 +14,12 @@ const every = (gap, fn) => { let next = null; return (a, b) => { if (next == nul
 const all = (...l) => (a, b) => l.forEach(f => f(a, b));
 const rnd = (a, b) => a + Math.random() * (b - a);
 // people talking at once, too far off to make out: each speaker is a buzz shaped like changing vowels, in short runs of syllables
-const talkers = (c, out, n, low) => all(...Array.from({ length: n }, (_, i) => {
+// talk stays in the background: when many speak at once it is rounded off, so it never swells over the rest
+const hushed = (c, out) => { const s = c.createWaveShaper(), lp = c.createBiquadFilter(), top = .06; s.curve = Float32Array.from({ length: 1025 }, (_, i) => top * Math.tanh((i / 512 - 1) / top)); lp.type = 'lowpass'; lp.frequency.value = 1100; s.connect(lp); lp.connect(out); return s; };
+const talkers = (c, to, n, low, out = hushed(c, to)) => all(...Array.from({ length: n }, (_, i) => {
   const pitch = (i % 2 ? rnd(165, 220) : rnd(88, 130)) * (low || 1), o = c.createOscillator(), g = c.createGain(), a = c.createBiquadFilter(), b = c.createBiquadFilter(), m = c.createGain(), pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain(), lp = c.createBiquadFilter();
   o.type = 'sawtooth'; o.frequency.value = pitch; a.type = b.type = 'bandpass'; a.Q.value = 5; b.Q.value = 8; g.gain.value = 0; m.gain.value = .5; lp.type = 'lowpass'; lp.frequency.value = 1700; if (pan.pan) pan.pan.value = rnd(-.8, .8);
-  o.connect(a); o.connect(b); a.connect(g); b.connect(m); m.connect(g); g.connect(lp); lp.connect(pan); pan.connect(out); o.start(); (out.live = out.live || []).push(o); let next = null;
+  o.connect(a); o.connect(b); a.connect(g); b.connect(m); m.connect(g); g.connect(lp); lp.connect(pan); pan.connect(out); o.start(); (to.live = to.live || []).push(o); let next = null;
   return (t0, t1) => { if (next == null) next = t0 + rnd(0, 3); while (next < t1) { if (next < t0) next = t0; const say = 3 + Math.floor(Math.random() * 9), loud = rnd(.1, .22); for (let k = 0; k < say; k++) { const len = rnd(.1, .22), v = [[600, 1100], [400, 1900], [320, 2200], [480, 900], [350, 700]][Math.floor(Math.random() * 5)]; o.frequency.setTargetAtTime(pitch * rnd(.88, 1.16) * (1 - k / say * .12), next, .04); a.frequency.setTargetAtTime(v[0], next, .03); b.frequency.setTargetAtTime(v[1], next, .03); g.gain.setTargetAtTime(loud * rnd(.5, 1), next, .025); g.gain.setTargetAtTime(0, next + len * .7, .03); next += len; } next += rnd(.3, 3.5); } };
 }));
 const VOICES = {
@@ -72,7 +74,7 @@ function soundAct(k, vol = 1) {
   const c = Sound.ctx, now = performance.now(); if (!c || c.state !== 'running' || !ACT_SOUNDS[k] || !soundPlays() || vol < .03 || now - (actLast.get(k) || -1e4) < 45) return; actLast.set(k, now); const g = c.createGain(); g.gain.value = Math.min(1, vol) * (ACT_LOUD[k] || 1); g.connect(Sound.out); ACT_SOUNDS[k](c, g, c.currentTime + .01, rnd(.9, 1.12)); setTimeout(() => g.disconnect(), 3500);
 }
 // how much to turn each voice up or down, so that they sit well together
-const LEVEL = { chatter: 4, crowd: 2.6, birds: 3, crickets: 3, gulls: 3, jungle: 3, frogs: 2.4, mugs: 2.4, stream: 2.4, works: 2.4, thunder: 5, hammer: 1.3, hymn: 1.5, deep: .45, drips: 1.3, sea: .8 };
+const LEVEL = { chatter: 1.5, crowd: 1.6, birds: 3, crickets: 3, gulls: 3, jungle: 3, frogs: 2.4, mugs: 2.4, stream: 2.4, works: 2.4, thunder: 5, hammer: 1.3, hymn: 1.5, deep: .45, drips: 1.3, sea: .8 };
 const SOUNDSCAPES = {
   tavern: ['Tavern', { chatter: 1, mugs: 1, fire: .7 }], market: ['Market or crowd', { crowd: 1, mugs: .3 }], smith: ['Smithy', { hammer: 1, fire: 1 }], works: ['Workshop', { works: 1, hammer: .3 }], temple: ['Temple', { hymn: 1 }], quiet: ['Quiet room', { fire: .8 }],
   dungeon: ['Dungeon', { drips: 1, deep: .8 }], cave: ['Cave', { drips: 1, deep: .6, stream: .35 }], forest: ['Forest', { birds: 1, wind: .3 }], jungle: ['Jungle', { jungle: 1, birds: .4 }], swamp: ['Swamp', { frogs: 1, crickets: .5 }], night: ['Night', { crickets: 1, wind: .2 }], plain: ['Open country', { wind: .5, birds: .5 }],
