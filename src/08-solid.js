@@ -377,7 +377,8 @@ function drawSolidsGL(t3, v) {
   gl.uniform3f(P.sun, ...sun.light); gl.uniform2f(P.much, ...much);
   for (const a of [P.pos, P.col, P.nrm]) gl.enableVertexAttribArray(a);
   // new models are made a few at a time, nearest first, and the rest join in over the next frames
-  P.frame = (P.frame || 0) + 1; const t0 = performance.now(), sets = []; for (let i = show.length - 1; i >= 0; i--) { const [q, f] = show[i]; if (!P.kept.has(q.id) && performance.now() - t0 > 8) { v.dirty = true; continue; } sets.push([q, solidBuffers(t3, f(), q, v.world.T)]); } sets.reverse();
+  P.frame = (P.frame || 0) + 1; for (const [q] of show) { const B = P.kept.get(q.id); if (B) { P.kept.delete(q.id); P.kept.set(q.id, B); B.at = P.frame; } }   // everything in sight is spoken for before room is made for something new, or a large town throws out its own houses and flickers
+  const t0 = performance.now(), sets = []; for (let i = show.length - 1; i >= 0; i--) { const [q, f] = show[i]; if (!P.kept.has(q.id) && performance.now() - t0 > 8) { v.dirty = true; continue; } sets.push([q, solidBuffers(t3, f(), q, v.world.T)]); } sets.reverse();
   // each layer sits a hair nearer than the last: ground, shadows, faces, then the ink on their edges
   const pass = (i, lift) => {
     gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0);
