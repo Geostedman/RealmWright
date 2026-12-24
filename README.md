@@ -92,6 +92,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `09-terrain.js` | painting land, water and what grows there |
 | `09-realms.js` | mirror realms and the doorways between them |
 | `09-sounds.js` | background sound, and one sound for each action |
+| `09-keys.js` | keyboard shortcuts for the storyteller, and the list of them |
 | `09-guide.js` | the first visit: making a world, adding the party, the tour and the getting started list |
 | `09-touch.js` | press and hold, and two-finger zoom, for tablets |
 | `09-ledger.js` | the party's stash, reputation and session journal |

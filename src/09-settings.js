@@ -117,7 +117,7 @@ function openSettings() {
   d.innerHTML = `<form method="dialog" class="settings"><h2>Settings</h2><input type="search" name="look" placeholder="Search settings" aria-label="Search settings" autocomplete="off"><p data-intro>Turn off what you do not use. It is only hidden, so turning it on again brings everything back. These settings apply to all your worlds, the players' screen and the files you share.</p>
   <label class="detail">Drawing detail<select name="speed"><option value="auto">Automatic: lighter if this computer struggles</option><option value="full">Full detail</option><option value="lite">Lighter, for older computers</option></select></label>${boostPhone() ? '' : `<p class="note boostline">Hardware acceleration is ${boostState()}.${boostState() === 'on' ? '' : ' <button type="button" class="btn small" data-boost>Show me how to turn it on</button>'}</p>`}
   <div class="setlist"><div class="setcols">${FEATURES.map(([t, l]) => `<fieldset><legend>${t}</legend>${l.map(([id, name, what, needs]) => `<label class="check${needs ? ' under' : ''}"><input type="checkbox" value="${id}"><span><b>${name}</b><small>${what}</small></span></label>`).join('')}</fieldset>`).join('')}</div><p class="note" data-none role="status"></p></div>
-  <div class="end"><button type="button" class="btn" data-all>Turn everything on</button>${MODE === 'app' ? '<button type="button" class="btn" data-guide>Show me around</button>' : ''}<button class="btn solid">Done</button></div></form>`;
+  <div class="end"><button type="button" class="btn" data-all>Turn everything on</button>${MODE === 'app' ? '<button type="button" class="btn" data-keys>Keyboard shortcuts</button><button type="button" class="btn" data-guide>Show me around</button>' : ''}<button class="btn solid">Done</button></div></form>`;
   const sync = () => { $('[name=speed]', d).value = SPEED === 'auto-lite' ? 'auto' : SPEED; $$('.setlist input', d).forEach(i => { const needs = FEATURE.get(i.value)[3]; i.checked = !OFF.has(i.value); i.disabled = !!needs && !feat(needs); }); $('[data-all]', d).disabled = !OFF.size; };
   // every word typed has to be in the name, the explanation or the heading of a setting
   const look = $('[name=look]', d), find = () => {
@@ -129,6 +129,7 @@ function openSettings() {
   $('form', d).onchange = e => { if (e.target === look) return; if (e.target.name === 'speed') return setSpeed(e.target.value); setFeature(e.target.value, e.target.checked); sync(); };
   $('[data-all]', d).onclick = () => { setFeatures(new Set()); sync(); $('.end .solid', d).focus(); };
   const g = $('[data-guide]', d); if (g) g.onclick = () => { d.close(); tourStart(() => guideStart(true)); };
+  const kb = $('[data-keys]', d); if (kb) kb.onclick = () => { d.close(); keysOpen(); };
   const b = $('[data-boost]', d); if (b) b.onclick = () => boostAsk(true);
   sync(); d.showModal();
 }

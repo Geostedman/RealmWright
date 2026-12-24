@@ -1,7 +1,7 @@
 // ---------- soundscapes: every sound is made here, so there are no files to load ----------
 // Each voice is given a place to play into and returns a function that is called often with a stretch of time to fill, or nothing
 const SOUND_KEY = 'realmwright.sound';
-const Sound = { on: false, vol: .6, scene: 'auto', drums: true, ctx: null, voices: new Map(), t: null };
+const Sound = { on: false, vol: .6, scene: 'auto', drums: true, parts: { talk: 1, world: 1, acts: 1 }, ctx: null, voices: new Map(), t: null };
 const noiseOf = (c, soft) => { const k = soft ? 'soft' : 'hard'; c.noises = c.noises || {}; if (c.noises[k]) return c.noises[k]; const b = c.createBuffer(1, c.sampleRate * 5, c.sampleRate), d = b.getChannelData(0); let v = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; d[i] = soft ? (v = (v + .02 * w) / 1.02) * 3.5 : w; } const n = c.sampleRate / 10 | 0; for (let i = 0; i < n; i++) d[i] = d[i] * i / n + d[d.length - n + i] * (1 - i / n); c.noises[k] = b; return b; };   // the end runs into the start, so the loop has no click
 const hiss = (c, out, soft, chain) => { const s = c.createBufferSource(); s.buffer = noiseOf(c, soft); s.loop = true; s.loopEnd = 4.9; let n = s; for (const [type, f, q] of chain) { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q) b.Q.value = q; n.connect(b); n = b; } const g = c.createGain(); n.connect(g); g.connect(out); s.start(0, Math.random() * 4); (out.live = out.live || []).push(s); return { s, g: g.gain, f: n.frequency }; };
 const drift = (c, out, param, rate, much) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = rate; g.gain.value = much; o.connect(g); g.connect(param); o.start(); (out.live = out.live || []).push(o); };
@@ -71,7 +71,7 @@ const CAST_SOUNDS = { burst: 'boom', bolt: 'zap', wave: 'boom', shatter: 'ice', 
 const ACT_LOUD = { chew: 4, rip: 3.5, step: 5, cloth: 3.5, ahh: 4, wipe: 3, vines: 4, whoosh: 2.8, clap: 3, crunch: 2.2, slurp: 1.8, gear: 2.2, fizz: 2.4, sob: 1.8, page: 1.6, boom: .75 };
 // only while the sound is on. The same sound twice at the same moment is one sound
 function soundAct(k, vol = 1) {
-  const c = Sound.ctx, now = performance.now(); if (!c || c.state !== 'running' || !ACT_SOUNDS[k] || !soundPlays() || vol < .03 || now - (actLast.get(k) || -1e4) < 45) return; actLast.set(k, now); const g = c.createGain(); g.gain.value = Math.min(1, vol) * (ACT_LOUD[k] || 1); g.connect(Sound.out); ACT_SOUNDS[k](c, g, c.currentTime + .01, rnd(.9, 1.12)); setTimeout(() => g.disconnect(), 3500);
+  const c = Sound.ctx, now = performance.now(); if (!c || c.state !== 'running' || !ACT_SOUNDS[k] || !soundPlays() || vol * Sound.parts.acts < .03 || now - (actLast.get(k) || -1e4) < 45) return; actLast.set(k, now); const g = c.createGain(); g.gain.value = Math.min(1, vol) * (ACT_LOUD[k] || 1) * Sound.parts.acts; g.connect(Sound.out); ACT_SOUNDS[k](c, g, c.currentTime + .01, rnd(.9, 1.12)); setTimeout(() => g.disconnect(), 3500);
 }
 // how much to turn each voice up or down, so that they sit well together
 const LEVEL = { chatter: 1.5, crowd: 1.6, birds: 3, crickets: 3, gulls: 3, jungle: 3, frogs: 2.4, mugs: 2.4, stream: 2.4, works: 2.4, thunder: 5, hammer: 1.3, hymn: 1.5, deep: .45, drips: 1.3, sea: .8 };
@@ -107,8 +107,11 @@ function soundMix() {
   if (here && Sound.drums && dun.init && feat('initiative')) { for (const k in m) m[k] *= .55; m.drums = 1; if (m.chatter) m.chatter *= .3; } return m;
 }
 const soundPlays = () => Sound.on && feat('sound') && !document.body.classList.contains('screen');
+// each kind of sound has a volume of its own, under the one for everything. The drums have their own switch
+const soundMine = () => typeof ONLINE !== 'undefined' && !!ONLINE && PLAYER;   // a player's own phone remembers how loud, never that it was on
+const SOUND_PARTS = { talk: 'Talking and crowds', world: 'Weather, nature and places', acts: 'What people do: steps, doors, coins, blows' }, soundPart = k => k === 'drums' ? 1 : Sound.parts[k === 'chatter' || k === 'crowd' ? 'talk' : 'world'];
 function soundTick() {
-  const c = Sound.ctx; if (!c) return; const now = c.currentTime, m = soundPlays() ? soundMix() : {}; Sound.mix = m;
+  const c = Sound.ctx; if (!c) return; const now = c.currentTime, m = soundPlays() ? { ...soundMix() } : {}; for (const k in m) m[k] *= soundPart(k); Sound.mix = m;
   for (const k in m) if (m[k] > 0 && !Sound.voices.has(k)) { const g = c.createGain(); g.gain.value = 0; g.connect(Sound.out); Sound.voices.set(k, { g, play: VOICES[k](c, g), at: now, want: 0 }); }
   for (const [k, v] of Sound.voices) {
     const w = (m[k] || 0) * (LEVEL[k] || 1); if (w !== v.want) { v.want = w; v.g.gain.cancelScheduledValues(now); v.g.gain.setTargetAtTime(w, now, w ? .9 : .5); v.off = w ? 0 : now + 3; }
@@ -124,16 +127,16 @@ function soundSync() {                           // must first be called from a 
   Sound.ctx.resume(); Sound.out.gain.setTargetAtTime(Sound.vol, Sound.ctx.currentTime, .08); if (!Sound.t) Sound.t = setInterval(soundTick, 250); soundTick();
 }
 function soundButtons() { for (const b of $$('.sound-btn')) { b.setAttribute('aria-pressed', soundPlays()); b.title = soundPlays() ? 'Sound is on' : 'Sound is off'; } }
-function soundKeep() { if (MODE !== 'app') return; try { localStorage.setItem(SOUND_KEY, JSON.stringify({ on: Sound.on, vol: Sound.vol, drums: Sound.drums })); } catch { /* storage blocked */ } }
+function soundKeep() { if (MODE !== 'app') { try { if (soundMine()) localStorage.setItem(SOUND_KEY + '.mine', JSON.stringify({ vol: Sound.vol, parts: Sound.parts })); } catch { /* storage blocked */ } return; } try { localStorage.setItem(SOUND_KEY, JSON.stringify({ on: Sound.on, vol: Sound.vol, drums: Sound.drums, parts: Sound.parts })); } catch { /* storage blocked */ } }
 function soundDialog() {
   const d = $('#dlg'); d.innerHTML = `<form method="dialog" class="sounds"><h2>Sound</h2><p>Background sound that follows the map you are on, and the sounds of what happens there: eating, doors, coins, blows and spells. It plays from this window, not the players' screen.</p>
-  <label class="check"><input type="checkbox" name="on" ${Sound.on ? 'checked' : ''}> Play sound</label><label>Volume<input type="range" name="vol" min="0" max="1" step=".05" value="${Sound.vol}"></label>
+  <label class="check"><input type="checkbox" name="on" ${Sound.on ? 'checked' : ''}> Play sound</label><label>Volume<input type="range" name="vol" min="0" max="1" step=".05" value="${Sound.vol}"></label><fieldset class="mixer"><legend>How loud each kind is</legend>${Object.entries(SOUND_PARTS).map(([k, n]) => `<label>${n}<input type="range" name="part-${k}" min="0" max="1" step=".05" value="${Sound.parts[k]}"></label>`).join('')}</fieldset>
   <label>What to play<select name="scene"><option value="auto">Automatic: follow the map</option>${Object.entries(SOUNDSCAPES).map(([k, s]) => `<option value="${k}" ${k === Sound.scene ? 'selected' : ''}>${s[0]}</option>`).join('')}</select></label>
   <label class="check"><input type="checkbox" name="drums" ${Sound.drums ? 'checked' : ''}> Battle drums while initiative is running</label><div class="end"><button class="btn solid">Done</button></div></form>`;
-  const f = $('form', d); f.oninput = e => { const n = e.target.name; if (n === 'on' || n === 'drums') Sound[n] = e.target.checked; if (n === 'vol') Sound.vol = +e.target.value; if (n === 'scene') { Sound.scene = e.target.value; if (!Sound.on) f.on.checked = Sound.on = true; } soundKeep(); soundSync(); }; d.showModal();
+  const f = $('form', d); f.oninput = e => { const n = e.target.name; if (n === 'on' || n === 'drums') Sound[n] = e.target.checked; if (n === 'vol') Sound.vol = +e.target.value; if (/^part-/.test(n)) Sound.parts[n.slice(5)] = +e.target.value; if (n === 'scene') { Sound.scene = e.target.value; if (!Sound.on) f.on.checked = Sound.on = true; } soundKeep(); soundSync(); }; d.showModal();
 }
 // sound left on last time comes back at the first click, which is as soon as a browser allows it
 function soundStart() {
-  try { const s = MODE === 'app' && JSON.parse(localStorage.getItem(SOUND_KEY)); if (s) { Sound.vol = clamp(+s.vol || 0, 0, 1); Sound.drums = s.drums !== false; Sound.on = !!s.on; } } catch { /* storage blocked */ }
+  try { const s = MODE === 'app' && JSON.parse(localStorage.getItem(SOUND_KEY)), own = s || soundMine() && JSON.parse(localStorage.getItem(SOUND_KEY + '.mine')); if (own) { if (own.vol != null) Sound.vol = clamp(+own.vol || 0, 0, 1); for (const k in Sound.parts) if (own.parts && typeof own.parts[k] === 'number') Sound.parts[k] = clamp(own.parts[k], 0, 1); } if (s) { Sound.drums = s.drums !== false; Sound.on = !!s.on; } } catch { /* storage blocked */ }
   soundButtons(); if (Sound.on) addEventListener('pointerdown', () => soundSync(), { once: true });
 }
