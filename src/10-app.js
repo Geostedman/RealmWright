@@ -27,7 +27,7 @@ function build() {
     <div class="find" data-feat="search"><label>${svg('search', 18)}<input id="find" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></label><ul id="found" hidden></ul></div>
     ${PLAYER ? '' : `<button class="btn" id="b-add" data-feat="adding">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button><button class="btn" id="b-party" title="The party: where they are, and where they go next">${svg('banner')}<span>Party</span></button>
     <span class="gap"></span><button class="btn" id="b-present" data-feat="present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button>
-    ${dropMenu('More', 'more', `<button class="btn" id="b-save">${svg('save')}<span>Save to a file</span></button><button class="btn" id="b-open">${svg('open')}<span>Open a file</span></button><button class="btn" id="b-png">${svg('image')}<span>Save picture</span></button><button class="btn sound-btn" id="b-sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button><button class="btn" id="b-plan" aria-haspopup="dialog">${svg('checks')}<span>Tonight's plan</span></button><button class="btn" id="b-set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button>`)}`}
+    ${dropMenu('More', 'more', `<button class="btn" id="b-save">${svg('save')}<span>Save to a file</span></button><button class="btn" id="b-open">${svg('open')}<span>Open a file</span></button><button class="btn" id="b-png">${svg('image')}<span>Save picture</span></button><button class="btn sound-btn" id="b-sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button><button class="btn" id="b-plan" aria-haspopup="dialog">${svg('checks')}<span>Tonight's plan</span></button><button class="btn" id="b-set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button><button class="btn" id="b-upd" aria-haspopup="dialog">${svg('globe')}<span>World updates</span></button>`)}`}
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
@@ -51,8 +51,8 @@ function start() {
     if (in_) { if (before > 1000) return false; map.flyTo(q.x + in_[0], q.y + in_[1], 1200); return true; }
     if (before > (isTown(q.kind) ? 90 / TOWN_KINDS[q.kind].r : 900)) return false; isTown(q.kind) ? visit(q) : map.flyTo(q.x, q.y, 1100); return true;
   };
-  map.on.pick = h => { if (h && h.party) openParty(); else if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) { if (h.label.kind === 'nation') { const k = world.doc.nations.findIndex((n, i) => factionLabel(world.doc, i) === h.label); k < 0 ? renameLabel(h.label) : openFactions(k); } else renameLabel(h.label); } else closeInfo(); };
-  if (!PLAYER) map.on.menu = mapMenu;
+  map.on.pick = h => { if (upd) return; if (h && h.party) openParty(); else if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) { if (h.label.kind === 'nation') { const k = world.doc.nations.findIndex((n, i) => factionLabel(world.doc, i) === h.label); k < 0 ? renameLabel(h.label) : openFactions(k); } else renameLabel(h.label); } else closeInfo(); };
+  if (!PLAYER) map.on.menu = (...a) => upd || mapMenu(...a);
   map.on.place = (x, y) => placeAt && placeAt(x, y);
   wire();
   let doc = EMBED && EMBED.doc, fresh = false;
@@ -62,7 +62,7 @@ function start() {
 }
 function show(keepView) {
   showTime(root.time); showSeason(root.season); showSky(root.sky);
-  useIcons(world.doc.params.theme); map.setWorld(world, keepView); syncTitle(); drawRealms(); if (!PLAYER) drawForge(); closeInfo();
+  useIcons(world.doc.params.theme); map.setWorld(world, keepView); syncTitle(); drawRealms(); if (!PLAYER) { drawForge(); updAsk(); } closeInfo();
 }
 function syncTitle() { const t = $('.title'); if (PLAYER) t.textContent = world.doc.title; else t.value = world.doc.title; document.title = world.doc.title + (PLAYER ? '' : ' · Realmwright'); }
 function busy(fn, msg) {
@@ -81,7 +81,7 @@ function change(fn, opt = {}) {
   fn(world.doc); if (!opt.soft) world.doc.touched = true; refreshWorld(world); if (!opt.light) map.invalidate(); map.dirty = true; stash();
 }
 function undo() {
-  const u = undoStack.pop(), was = partyOpen(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), land = JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel, dug = land && JSON.stringify(next.land || 0) !== JSON.stringify(root.land || 0); if (root.fights) next.fights = root.fights; root = next;
+  if (upd) return; const u = undoStack.pop(), was = partyOpen(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), aged = (next.era || 1) !== (root.era || 1), land = !aged && JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel, dug = land && JSON.stringify(next.land || 0) !== JSON.stringify(root.land || 0); if (root.fights) next.fights = root.fights; root = next;
   if (dug) { world.T = finishTerrain(world.T.base, next.land); world.landStamp = world.homeStamp = null; }
   if (same) { world.doc = doc; if (!$('#forge').hidden) drawForge(); drawRealms(); world.cities.clear(); world.roadEdges = null; refreshWorld(world); guildsChanged(); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = dun.poi.inside ? world.byId.get(dun.poi.of.id) && siteOf(world, world.byId.get(dun.poi.of.id), dun.poi.ref) : world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } if (!p && was) openParty(); booksChanged(); stash(); toast('Undone'); }
   else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc, next.land); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
@@ -872,7 +872,7 @@ function playerDoc(doc, dungeons, dangers = true, live) {
   for (const p of d.pois) { delete p.notes; delete p.user; delete p.extras; delete p.quests; if (p.insides) for (const q of Object.values(p.insides)) { delete q.extras; delete q.quests; if (q.plan) delete q.plan.trouble; } if (p.homes) p.homes.forEach(h => { if (h.who) strip(h.who); }); if (p.extraShops) p.extraShops.forEach(strip); if (p.shopEdits) Object.values(p.shopEdits).forEach(strip); }
   // a road ending in empty wilderness would give a hidden town away
   d.roads = d.roads.filter(r => !bye.some(p => [r.pts[0], r.pts[r.pts.length - 1]].some(q => dist(q[0], q[1], p.x, p.y) < .01)));
-  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; delete d.fights; hideJobs(d, doc.party && doc.party.level); hideLedger(d); hideGuilds(d); const rs = playerRealms(doc, dungeons, dangers, live); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
+  d.params = { ...d.params, names: [] }; delete d.party; delete d.older; delete d.memos; delete d.fights; hideJobs(d, doc.party && doc.party.level); hideLedger(d); hideGuilds(d); const rs = playerRealms(doc, dungeons, dangers, live); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
 }
 function shareHtml(doc, mode) {
   const css = $('#app-css').textContent, js = APP_JS, data = JSON.stringify({ mode, doc, off: OFF.size ? [...OFF] : undefined }).replace(/</g, '\\u003c');
@@ -924,7 +924,7 @@ function wire() {
   if (e.key === 'Escape' && !$('#dlg').open && dropsShut()) return;
   if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && dun.aim) { dun.sel.clear(); aimStop(); } else if (dun && (dun.held || dun.sel && dun.sel.size)) { dun.held = null; dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); mistTool ? setMistTool(null) : terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
-  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-party', 'click', () => partyOpen() ? closeInfo() : openParty()); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-plan', 'click', planOpen); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());
+  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-party', 'click', () => partyOpen() ? closeInfo() : openParty()); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-upd', 'click', updDialog); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-plan', 'click', planOpen); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
   on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));

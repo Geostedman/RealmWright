@@ -87,6 +87,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `06-harbor.js` | harbor offices, trading ports, shipyards, sea routes and boats for hire or sale |
 | `09-guilds.js`, `09-jobs.js` | guilds with halls in several towns, and their job boards |
 | `09-settings.js` | The settings window and its on/off switches |
+| `09-update.js` | Updates for worlds made with an earlier version: a preview, accepting it, and going back. `era` in a world says by which rules it is drawn |
 | `09-trek.js` | the party's journeys, the days that pass, and the unexplored map |
 | `09-shops.js` | what every kind of shop sells, and talking to the shopkeeper |
 | `09-terrain.js` | painting land, water and what grows there |
@@ -103,6 +104,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `08-speed.js` | long work in small slices, and lighter drawing on slow computers |
 | `08-folk.js` | how each race builds |
 | `08-green.js` | fountains, wells, market stalls and trees |
+| `08-hill.js` | The hills that towns stand on, shaped from the land around them. Only drawn: streets and houses are laid out as if it were level |
 | `08-docks.js` | docks, trading ports, shipyards and the ships tied up at them |
 | `08-faces.js` | portraits of townsfolk, by race |
 | `08-lights.js` | lighthouses, keepers and their quests |

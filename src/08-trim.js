@@ -38,7 +38,7 @@ const roofUp = b => clamp(Math.sqrt(Math.abs(polyArea(b.p))) * .3, .004, .01);
 function trimSolid(C, b, poi, theme, much = 0, south) {
   const st = folkStyle(poi.folk), mark = b.t === undefined; if (poi.ruined) return null; const S = Object.assign(solidOf(...b.m), { late: lateOpen(b) }), H = q => hash01(q, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)), O = TRIM_FOLK[st], M = O ? [O[0], O[1], O[5]] : TRIM_MOOD[theme] || TRIM_MOOD.high, stony = /^(barracks|prison|arena)$/.test(b.kind || ''), cute = st === 'halfling' && !mark, rough = st === 'goblin' && !mark;
   const h = mark ? MARK_H[b.kind] || (b === C.temple ? MARK_H.temple : .026) : houseTall(b, st), top = st === 'orc' && !mark ? h * .8 : h, timber = !mark && (!st || O) && H(61) < M[0], cols = L(M[2]), shut = !stony && !mark && H(62) < M[1] ? cols[Math.floor(H(63) * cols.length)] : '', wood = O ? O[4] : theme === 'norse' || H(64) < .6 ? 'beam' : 'pdark', frame = mark ? 'quoin' : O ? O[3] : timber ? wood : H(65) < .55 ? 'ppale' : 'beam', dc = shut || (H(66) < .5 && st !== 'orc' ? 'plank' : cols[Math.floor(H(67) * cols.length)]), z = curbOf(C, b) ? CURB_Z : 0, stones = !timber && (mark || O && O[2] || H(68) < .55) && !cute && !rough; S.bits = true;
-  const Q = trimWalls(C, b, st, h), best = b.shop && Q.reduce((m, f) => f.room > m.room ? f : m, Q[0]);
+  S.wall = h; const Q = trimWalls(C, b, st, h), best = b.shop && Q.reduce((m, f) => f.room > m.room ? f : m, Q[0]);
   Q.forEach((f, i) => {
     const { a, u, n: N, l, room } = f; if (room < .0026 || l < .003 || south && N[1] < .2) return; const W = trimWall(S, f, much), n = Math.min(8, Math.floor(l / .0065)), dk = n >> 1, d = cute ? l / 2 : n ? l * (dk + .5) / n : -1, awning = f === best && h >= .0064 && !st, seed = k => hash01(5, Math.round(a[0] * 9999) + k, Math.round(a[1] * 9999));
     if (cute) {                                  // a round door in the middle, and round windows
@@ -79,7 +79,7 @@ function trimSolid(C, b, poi, theme, much = 0, south) {
 }
 // the roof comes out over the walls, and gable ends get boards along the slope. Seen from further off than the rest
 function eaveSolid(C, b, poi, theme) {
-  if (poi.ruined || b.t === undefined || folkStyle(poi.folk) || theme === 'desert' && hash01(69, Math.round(b.m[0] * 9999), 1) < .6) return null; const S = solidOf(...b.m), F = frontsOf(C, b), h = houseTall(b), up = roofUp(b), roof = b.shop ? 'shop' : 'R' + Math.floor(hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * 64), four = F.length === 4, hip = b.t > .5, long = four ? F[0][4] > F[1][4] ? 0 : 1 : -1, wood = 'beam'; S.bits = true;
+  if (poi.ruined || b.t === undefined || folkStyle(poi.folk) || theme === 'desert' && hash01(69, Math.round(b.m[0] * 9999), 1) < .6) return null; const S = solidOf(...b.m), F = frontsOf(C, b), h = houseTall(b), up = roofUp(b), roof = b.shop ? 'shop' : 'R' + Math.floor(hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * 64), four = F.length === 4, hip = b.t > .5, long = four ? F[0][4] > F[1][4] ? 0 : 1 : -1, wood = 'beam'; S.bits = true; S.wall = h;
   F.forEach((f, i) => {
     const [, , , n, l, room] = f, W = trimWall(S, { a: f[0], u: f[2], n: f[3], l, h }), gable = four && !hip && i % 2 !== long, o = Math.min(.0011, room * .28); if (o < .0004) return;
     if (gable) { for (const e of [0, 1]) { const s0 = e ? l : 0, s1 = l / 2, q = .0007; W.poly([[s0, h - q], [s1, h + up - q], [s1, h + up + .0002], [s0, h + .0002]], 0, .0004, wood); } return; }
@@ -94,4 +94,4 @@ function chimneyAt(C, b, poi, theme) {
   if (poi.ruined || b.t === undefined || folkStyle(poi.folk) || theme === 'desert' || b.deco || b.p.length !== 4 || hash01(71, Math.round(b.m[0] * 9999), 2) > .62) return null; const p = wound(b.p), h = houseTall(b), up = roofUp(b), o = dist(...p[0], ...p[1]) > dist(...p[1], ...p[2]) ? 0 : 1, q = i => p[(o + i) % 4], m = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], m1 = m(q(0), q(3)), m2 = m(q(1), q(2)), e = hash01(72, Math.round(b.m[0] * 9999), 3) < .5 ? .3 : .7;
   return [lerp(m1[0], m2[0], e), lerp(m1[1], m2[1], e), Math.atan2(m2[1] - m1[1], m2[0] - m1[0]), h + up + .0021];
 }
-function chimneySolid(C, b, poi, theme) { const c = chimneyAt(C, b, poi, theme); if (!c) return null; const S = solidOf(b.m[0], b.m[1] + .00002); S.r = .04; S.bits = true; solidBlock(S, slab(c[0], c[1], .0022, .0018, c[2]), c[3] - .0062, c[3], 'brickred'); return S; }
+function chimneySolid(C, b, poi, theme) { const c = chimneyAt(C, b, poi, theme); if (!c) return null; const S = solidOf(b.m[0], b.m[1] + .00002); S.r = .04; S.bits = true; S.over = b.m; solidBlock(S, slab(c[0], c[1], .0022, .0018, c[2]), c[3] - .0062, c[3], 'brickred'); return S; }

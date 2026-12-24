@@ -293,7 +293,7 @@ const tiltedAt = v => { const s = v.s, rad = v.tilt * Math.PI / 180, st = Math.s
 // the towns and places in sight, far to near, each with a way to get its models
 function tiltedPlaces(v, page) {
   const s = v.s, ts = S0 * 2 ** clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), W = v.world, T = W.T, es = v.elevScale(), theme = W.doc.params.theme, put = tiltedAt(v), all = []; if (ts <= SOLID_SITE) return all;
-  const seen = (q, m) => { if (q.secret && v.viewer || veiled(q) || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
+  const seen = (q, m) => { if (q.secret && v.viewer || veiled(q) || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es + v.hillPx(q.x, q.y)); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
   if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2) && (page || cityIf(v, W, q))) {
     const kept = v.t3d && v.t3d.sol && v.t3d.sol.kept, houses = () => citySolids(getCity(W, q), q, theme, T); let out = [];
     // carts and the rest join in once the houses stand
@@ -327,8 +327,8 @@ function cutPoly(p) {                            // corners in threes; copes wit
 }
 function solidProgram(t3) {
   if (t3.sol !== undefined) return t3.sol; const gl = t3.gl; t3.sol = null;
-  const vs = `attribute vec4 a_pos; attribute vec4 a_col; attribute vec4 a_nrm; uniform vec3 u_sun; uniform vec4 u_tone; uniform vec2 u_much; uniform vec4 u_shade; uniform vec4 u_view; uniform vec4 u_tilt; uniform vec3 u_off; uniform vec2 u_turn; varying vec4 v_col;
-    void main() { float F = u_view.z; vec4 a = a_pos; if (u_shade.w > 0.0) { a.xy += u_shade.xy * a.z; a.z = 0.0; } vec2 w = a.xy * u_off.z + u_off.xy, p = vec2(w.x * u_turn.x - w.y * u_turn.y, w.x * u_turn.y + w.y * u_turn.x); float z = a.w * u_view.w + a.z * u_off.z;
+  const vs = `attribute vec4 a_pos; attribute vec4 a_col; attribute vec4 a_nrm; attribute float a_up; uniform float u_from; uniform vec3 u_sun; uniform vec4 u_tone; uniform vec2 u_much; uniform vec4 u_shade; uniform vec4 u_view; uniform vec4 u_tilt; uniform vec3 u_off; uniform vec2 u_turn; varying vec4 v_col;
+    void main() { float F = u_view.z; vec4 a = a_pos; if (u_shade.w > 0.0) { a.xy += u_shade.xy * a.z; a.z = 0.0; } vec2 w = a.xy * u_off.z + u_off.xy, p = vec2(w.x * u_turn.x - w.y * u_turn.y, w.x * u_turn.y + w.y * u_turn.x); float z = a.w * u_view.w + (a.z + a_up - u_from) * u_off.z;
       float depth = max(F * 0.14, F - p.y * u_tilt.x - z * u_tilt.y), yc = p.y * u_tilt.y - z * u_tilt.x, n = F * 0.12, f = F * 8.0, zd = depth - u_tilt.z;
       float zn = ((f + n) / (f - n)) + (-2.0 * f * n) / (f - n) / zd; gl_Position = vec4(p.x * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), zn * depth, depth); 
       float k = clamp(0.58 + 0.42 * dot(a_nrm.xyz, u_sun), 0.3, 1.0); v_col = vec4(mix(a_col.rgb, u_tone.rgb, a_nrm.w > 0.5 ? clamp(u_much.x + u_much.y * k, 0.0, 1.0) : 0.0), 1.0); if (u_shade.w > 0.0) v_col = vec4(u_tone.rgb, u_shade.z); }`;
@@ -336,28 +336,28 @@ function solidProgram(t3) {
   const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null; };
   const a = make(gl.VERTEX_SHADER, vs), b = make(gl.FRAGMENT_SHADER, fs); if (!a || !b) return null;
   const p = gl.createProgram(); gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
-  return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), nrm: gl.getAttribLocation(p, 'a_nrm'), sun: gl.getUniformLocation(p, 'u_sun'), tone: gl.getUniformLocation(p, 'u_tone'), much: gl.getUniformLocation(p, 'u_much'), shade: gl.getUniformLocation(p, 'u_shade'), kept: new Map() };
+  return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), nrm: gl.getAttribLocation(p, 'a_nrm'), up: gl.getAttribLocation(p, 'a_up'), from: gl.getUniformLocation(p, 'u_from'), sun: gl.getUniformLocation(p, 'u_sun'), tone: gl.getUniformLocation(p, 'u_tone'), much: gl.getUniformLocation(p, 'u_much'), shade: gl.getUniformLocation(p, 'u_shade'), kept: new Map() };
 }
 // one town's or place's models as corner lists: faces, ink lines, then windows. Each corner is place and ground height, color, and the way its face looks
-// corners on their way to the graphics card: where, how high the ground is, the colour, and which way the face looks. 24 bytes each
+// corners on their way to the graphics card: where, how high the ground is, the colour, and which way the face looks, and how far up the hill of a town. 28 bytes each
 class Corners {
   constructor() { this.n = 0; this.room(512); }
-  room(k) { const raw = new ArrayBuffer(k * 24), U = new Uint8Array(raw); if (this.U) U.set(this.U); this.U = U; this.F = new Float32Array(raw); this.I = new Int8Array(raw); this.max = k; }
-  add(p, e, c, m) {
-    if (this.n === this.max) this.room(this.max * 2); const o = this.n * 6, k = this.n++ * 24, { F, U, I } = this;
-    F[o] = p[0]; F[o + 1] = p[1]; F[o + 2] = p[2]; F[o + 3] = e; U[k + 16] = c[0]; U[k + 17] = c[1]; U[k + 18] = c[2]; U[k + 19] = 255; I[k + 20] = m[0]; I[k + 21] = m[1]; I[k + 22] = m[2]; I[k + 23] = m[3];
+  room(k) { const raw = new ArrayBuffer(k * 28), U = new Uint8Array(raw); if (this.U) U.set(this.U); this.U = U; this.F = new Float32Array(raw); this.I = new Int8Array(raw); this.max = k; }
+  add(p, e, c, m, up) {
+    if (this.n === this.max) this.room(this.max * 2); const o = this.n * 7, k = this.n++ * 28, { F, U, I } = this;
+    F[o] = p[0]; F[o + 1] = p[1]; F[o + 2] = p[2]; F[o + 3] = e; U[k + 16] = c[0]; U[k + 17] = c[1]; U[k + 18] = c[2]; U[k + 19] = 255; I[k + 20] = m[0]; I[k + 21] = m[1]; I[k + 22] = m[2]; I[k + 23] = m[3]; F[o + 6] = up;
   }
-  get data() { return this.U.subarray(0, this.n * 24); }
+  get data() { return this.U.subarray(0, this.n * 28); }
 }
 function solidBuffers(t3, list, q, T) {
-  const gl = t3.gl, P = t3.sol, key = q.id; let B = P.kept.get(key);
-  if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); B.at = P.frame; return B; }
+  const gl = t3.gl, P = t3.sol, key = q.id, near = q.C ? [q, q.C] : hillBy(world, q.x, q.y, q.r || .3), hill = near && near[1]; let B = P.kept.get(key);
+  if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk && B.hill === hill) { P.kept.delete(key); P.kept.set(key, B); B.at = P.frame; return B; }
   if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
   // let go of what was seen longest ago, by number and by how much room it takes, but never of what is on screen now
   for (let all = P.kept.size > 1 ? [...P.kept.values()].reduce((n, b) => n + b.corners, 0) : 0; P.kept.size > 600 || all > 4e6;) { const [k, old] = P.kept.entries().next().value; if (old.at === P.frame) break; all -= old.corners; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
   const face = new Corners(), line = new Corners(), win = new Corners(), rim = new Corners(), none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
   for (const S of q.make ? q.make() : list) {    // a grove is modelled only for this, and not kept
-    const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), put = (A, p, c, n) => A.add(p, e, c, n);
+    const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), up = near && hillLift(near[1], S, q.x - near[0].x, q.y - near[0].y), put = (A, p, c, n) => A.add(p, e, c, n, up ? up(p[0], p[1], p[2]) : 0);
     for (const f of S.faces) {
       if (f.over) { const c = rgbOf(BITS[f.c] ? bitLit(f.c, 1) : solidColor(f.c, null, q)), nn = [...f.n.map(v => Math.round(v * 127)), 127]; for (const t of cutPoly(f.p)) for (const v of t) put(win, v, c, nn); continue; }
       const bit = S.bits && BITS[f.c], c = bit ? rgbOf(bitLit(f.c, 1)) : base(f.c), edge = S.bits ? c.map((k, i) => lerp(k, ink[i], .6)) : ink, nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
@@ -367,7 +367,7 @@ function solidBuffers(t3, list, q, T) {
         for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, z) => { const p = onWall(a, b, B2, D2, u, z / h); return [p[0] + f.n[0] * o, p[1] + f.n[1] * o, p[2]]; }, [z1, z2] = door ? [0, Math.min(.0055, h * .72)] : [Math.min(.0026, h * .4), Math.min(.0046, h * .72)], k = [at(t - w, z1), at(t + w, z1), at(t + w, z2), at(t - w, z2)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
     }
   }
-  B = { at: P.frame, list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, corners: face.n + line.n + win.n + rim.n, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, A.data, gl.STATIC_DRAW); return { b, n: A.n }; }) };
+  B = { at: P.frame, list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, hill, corners: face.n + line.n + win.n + rim.n, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, A.data, gl.STATIC_DRAW); return { b, n: A.n }; }) };
   P.kept.set(key, B); return B;
 }
 function drawSolidsGL(t3, v) {
@@ -375,14 +375,14 @@ function drawSolidsGL(t3, v) {
   const rad = v.tilt * Math.PI / 180; gl.useProgram(P.p); gl.uniform4f(P.view, v.w, v.h, v.tiltFocal(), v.elevScale()); gl.uniform2f(P.turn, Math.cos(v.turn), Math.sin(v.turn));
   const sun = sunAt(v.time), col = !!INK.ground, tone = rgbOf(INK.dark && col ? '#000000' : INK.ink).map(c => c / 255), much = INK.dark && !col ? [-.09, .3] : col ? [.62, -.62] : [.42, -.42];
   gl.uniform3f(P.sun, ...sun.light); gl.uniform2f(P.much, ...much);
-  for (const a of [P.pos, P.col, P.nrm]) gl.enableVertexAttribArray(a);
+  gl.uniform1f(P.from, v.hillFrom()); for (const a of [P.pos, P.col, P.nrm, P.up]) gl.enableVertexAttribArray(a);
   // new models are made a few at a time, nearest first, and the rest join in over the next frames
   P.frame = (P.frame || 0) + 1; for (const [q] of show) { const B = P.kept.get(q.id); if (B) { P.kept.delete(q.id); P.kept.set(q.id, B); B.at = P.frame; } }   // everything in sight is spoken for before room is made for something new, or a large town throws out its own houses and flickers
   const t0 = performance.now(), sets = []; for (let i = show.length - 1; i >= 0; i--) { const [q, f] = show[i]; if (!P.kept.has(q.id) && performance.now() - t0 > 8) { v.dirty = true; continue; } sets.push([q, solidBuffers(t3, f(), q, v.world.T)]); } sets.reverse();
   // each layer sits a hair nearer than the last: ground, shadows, faces, then the ink on their edges
   const pass = (i, lift) => {
     gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0);
-    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n || i === 1 && q.fine > v.s) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(P.col, 4, gl.UNSIGNED_BYTE, true, 24, 16); gl.vertexAttribPointer(P.nrm, 4, gl.BYTE, true, 24, 20); gl.drawArrays(i === 1 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
+    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n || i === 1 && q.fine > v.s) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(P.col, 4, gl.UNSIGNED_BYTE, true, 28, 16); gl.vertexAttribPointer(P.nrm, 4, gl.BYTE, true, 28, 20); gl.vertexAttribPointer(P.up, 1, gl.FLOAT, false, 28, 24); gl.drawArrays(i === 1 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
   };
   if (sun.dark > .02) {                          // the same faces pressed flat, away from the sun. The stencil lets each spot darken only once
     const dim = INK.dark ? [0, 0, 0] : tone; gl.uniform4f(P.tone, ...dim, 1); gl.uniform4f(P.shade, sun.dx, sun.dy, shadowInk() * sun.dark, 1);
@@ -390,5 +390,5 @@ function drawSolidsGL(t3, v) {
     pass(0, 3 + .03 * v.s); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
   }
   gl.uniform4f(P.tone, ...tone, 1); gl.uniform4f(P.shade, 0, 0, 0, 0); pass(3, -3); pass(0, 5); pass(1, 6.5); if (v.s >= 500) pass(2, 6);
-  gl.disableVertexAttribArray(P.nrm);
+  gl.disableVertexAttribArray(P.nrm); gl.disableVertexAttribArray(P.up);
 }

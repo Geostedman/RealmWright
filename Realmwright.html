@@ -323,6 +323,11 @@ dialog:has(.welcome) { width: 660px; } .welcome .moods { grid-template-columns: 
 .keys dl { margin: 10px 0; display: grid; gap: 7px; } .keys dl div { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 10px; } .keys dt, .keys dd { margin: 0; } kbd { display: inline-block; min-width: 28px; padding: 3px 7px; text-align: center; border: 2px solid var(--ink); border-bottom-width: 4px; border-radius: 7px; background: var(--shade); font: 600 14px/1.2 var(--serif); }
 /* the storyteller's list for tonight */
 .planrow { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line, #0003); } .planrow .check { flex: 1; min-width: 0; margin: 0; padding: 9px 0; overflow-wrap: anywhere; } .planrow.done span, .planrumor.done { text-decoration: line-through; color: var(--mute); } .planrow .btn { font-size: 22px; } .planrows { max-height: 44vh; overflow-y: auto; } #dlg .planadd { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 14px 0; } #dlg .planadd input { width: 100%; min-width: 0; margin: 0; box-sizing: border-box; } .planrumor { margin: 6px 0; } .planrumor small { color: var(--mute); }
+/* looking at an update before taking it */
+#updask, #update { position: fixed; z-index: 25; background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-top-width: 6px; border-radius: 9px 12px 8px 13px / 12px 8px 13px 9px; padding: 12px 14px; }
+#updask { right: 14px; top: 72px; width: min(360px, calc(100vw - 28px)); } #updask p, #update p { margin: 0 0 10px; }
+#update { left: 50%; bottom: 14px; transform: translateX(-50%); width: min(880px, calc(100vw - 28px)); } #update .acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; } #update .gap { flex: 1; }
+.updating #top, .updating #forge, .updating #info, .updating #guide, .updating #realms, .updating #almanac, .updating #boost, .updating #live { display: none !important; }
 </style>
 </head>
 <body>
@@ -1405,9 +1410,9 @@ function raceRoof(poi, color) {
 
 const HW = GW / 2, HH = GH / 2, HC = CELL * 2;   // half-resolution grid for realms and naming
 
-function newDoc(params, keep, land) {
+function newDoc(params, keep, land, era = ERA) {
   const p = { ...DEFAULT_PARAMS, ...params }, T = genTerrain(p, land), r = makeRng('people:' + p.seed + ':' + p.theme), theme = p.theme;
-  const doc = { format: 'realmwright', version: 1, params: p, title: worldName(theme, makeRng('title:' + p.seed + p.theme)), pois: [], nations: [], roads: [], labels: [], party: { level: 3, size: 4 }, nextId: 1 }; if (land) doc.land = land;
+  const doc = { format: 'realmwright', version: 1, params: p, title: worldName(theme, makeRng('title:' + p.seed + p.theme)), pois: [], nations: [], roads: [], labels: [], party: { level: 3, size: 4 }, nextId: 1 }; if (land) doc.land = land; if (era > 1) doc.era = era; eraSet(T, doc);
   const used = new Set(), world = { doc, T };
   const given = (p.names || []).map(s => s.trim()).filter(Boolean);
   given.forEach(n => used.add(n));
@@ -1476,6 +1481,7 @@ function newDoc(params, keep, land) {
 // Rebuild everything derivable after loading or editing a doc
 function openDoc(doc, land = doc.land) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }, land) }); }
 function finishWorld(world) {
+  if (!world.doc.realm) eraSet(world.T, world.doc);
   if (!world.doc.lit && !PLAYER) addLighthouses(world);
   if (!world.doc.ferried && !PLAYER) addSeaRoutes(world);
   refreshWorld(world);
@@ -1565,7 +1571,7 @@ function switchbacks(T, l, towns) {
   const n = l.x.length, most = CLIMB[l.k] || .1, UP = ELEV_FT / FT_PER_MI, out = { x: [], y: [], src: [] };
   const put = (x, y, s) => { out.x.push(x); out.y.push(y); out.src.push(s); };
   const pos = m => { let a = 0, b = n - 1; while (b - a > 1) { const c = (a + b) >> 1; l.d[c] <= m ? a = c : b = c; } const t = clamp((m - l.d[a]) / (l.d[b] - l.d[a] || 1), 0, 1); return [lerp(l.x[a], l.x[b], t), lerp(l.y[a], l.y[b], t), lerp(l.src[a], l.src[b], t)]; };
-  const up = (x, y) => elevHere(T, x, y, true), slope = (x, y, h) => [(up(x + h, y) - up(x - h, y)) / (2 * h) * UP, (up(x, y + h) - up(x, y - h)) / (2 * h) * UP];   // without the hills of open country, which came later: roads of old worlds stay as they were
+  const up = (x, y) => elevHere(T, x, y, eraOf(T) < 2), slope = (x, y, h) => [(up(x + h, y) - up(x - h, y)) / (2 * h) * UP, (up(x, y + h) - up(x, y - h)) / (2 * h) * UP];   // without the hills of open country, which came later: roads of old worlds stay as they were
   const clear = (x, y) => shoreAt(T, x, y, .05) > .012 && !towns.some(q => dist(x, y, q.x, q.y) < TOWN_KINDS[q.kind].r * 2 + .5);
   let k = 1, bends = 0; put(l.x[0], l.y[0], l.src[0]);
   const plainTo = m => { for (; k < n && l.d[k] <= m + 1e-9; k++) if (l.src[k] > out.src[out.src.length - 1]) put(l.x[k], l.y[k], l.src[k]); };
@@ -1626,6 +1632,8 @@ function buildRoads(world, r) {
 }
 // Cheapest path over the grid, reusing roads that exist. Adds only the new stretches.
 let roadGrid = null;
+// how high each square lies, with the hills of open country. Worlds made before those hills lay their roads without
+function roadHeights(T) { const E = elevGridOf(T); if (eraOf(T) < 2) return E; if (T.roadHigh && T.roadHigh.E === E) return T.roadHigh; const H = Float32Array.from(E); for (let i = 0; i < H.length; i++) if (T.rollGrid[i] > .02) H[i] = Math.max(0, elevAt(T, (i % GW + .5) * CELL, (((i / GW) | 0) + .5) * CELL)); H.E = E; return T.roadHigh = H; }
 function layRoad(world, a, b, kind) {
   const { doc, T } = world, s = cellAt(a.x, a.y), g = cellAt(b.x, b.y), sea = kind === 'sea';
   if (!world.roadEdges) {
@@ -1633,7 +1641,7 @@ function layRoad(world, a, b, kind) {
     for (const rd of doc.roads) if (rd.k !== 'sea') for (let k = 1; k < rd.pts.length; k++) { const p = rd.pts[k - 1], q = rd.pts[k]; addEdge(world.roadEdges, cellAt(p[0], p[1]), cellAt(q[0], q[1])); }
   }
   if (s === g) return false;
-  const ES = world.roadEdges, gx = g % GW, gy = (g / GW) | 0, E = sea ? null : elevGridOf(T);
+  const ES = world.roadEdges, gx = g % GW, gy = (g / GW) | 0, E = sea ? null : roadHeights(T);
   // plain arrays for the whole grid, wiped by moving on to the next stamp. What a square costs by itself is worked out once
   const R = roadGrid || (roadGrid = { cost: new Float64Array(GW * GH), from: new Int32Array(GW * GH), seen: new Int32Array(GW * GH), shut: new Int32Array(GW * GH), n: 0 }), { cost, from, seen, shut } = R, now = ++R.n, heap = new Heap(4096), OLD = ES.at;
   const own = sea ? T.seaCost || (T.seaCost = new Float64Array(GW * GH)) : T.landCost || (T.landCost = new Float64Array(GW * GH)); cost[s] = 0; seen[s] = now;
@@ -2073,7 +2081,7 @@ function* genCity(world, poi) {
     const l = dist(b[0], b[1], b[2], b[3]); if (l < .004) continue; const u = [(b[2] - b[0]) / l, (b[3] - b[1]) / l], m = b[4] ? 0 : .014, q = [b[0] - u[0] * m, b[1] - u[1] * m, b[2] + u[0] * m, b[3] + u[1] * m, b[5] || .027];
     if (!spans.some(o => Math.min(dist(o[0], o[1], q[0], q[1]) + dist(o[2], o[3], q[2], q[3]), dist(o[0], o[1], q[2], q[3]) + dist(o[2], o[3], q[0], q[1])) < .05)) spans.push(q);
   }
-  C.bridges = spans; yield; squareBridges(C, wet, river, poi.insides || {}); yield; addPort(world, poi, C, wet, river); yield; addShipyard(world, poi, C, wet, river); yield; portRoad(poi, C, wet, river); yield; yield* narrowStreets(C, poi); return C;
+  C.bridges = spans; yield; squareBridges(C, wet, river, poi.insides || {}); yield; addPort(world, poi, C, wet, river); yield; addShipyard(world, poi, C, wet, river); yield; portRoad(poi, C, wet, river); yield; yield* narrowStreets(C, poi); yield; C.hill = eraOf(T) > 1 ? townHill(world, C, poi, river) : null; return C;
 }
 // turns each dock to face straight out from the shore where it stands, and drops those in a river mouth, across a wall,
 // in water too narrow for a boat, or too close to the next one. Tight: a cramped port makes do with a short dock
@@ -4857,6 +4865,80 @@ function groveFlat(g, list, X, Y, dpr) {
   for (const [t, x, y] of all) g.drawImage(t.body, x, y, t.m * 2, t.m * 2);
 }
 
+// ---------- towns on hills: how high the ground under a town lies ----------
+// Only what is drawn. Streets, houses and roads are laid out as if everything were level, so older worlds keep their towns as they were.
+// Heights are kept at the corners of a grid. Between them the ground is flat triangles, the same ones the street view draws, so feet and doorsteps meet it
+const HILL_N = 128, HILL_TOP = { capital: .19, city: .145, town: .08, village: .032 }, HILL_FROM = 40, HILL_LINE = .25;   // miles up, the scale from which it shows, and how much of it the contour lines count
+let hillVer = 0;                                 // goes up whenever a town has been laid out, so the tilted map makes its ground again
+// What kind of ground a town has, read from the land it was built on. lay: one hill with the castle on it, steps cut into a hillside, a spur running down
+// from higher ground, two hills, a hollow with a high rim, a river valley, everything rising to one side, or small knolls. much: how high. up: which way the land rises
+function hillLay(world, poi, C, coast, wetAll, river) {
+  const T = world.T, here = elevAt(T, poi.x, poi.y), R = C.R; let gx = 0, gy = 0, ring = 0, lo = 9, hi = 0, hills = 0, peaks = 0, n = 0;
+  for (const r of [3, 6]) for (let k = 0; k < 12; k++) { const c = Cos(k * .5236), s = Sin(k * .5236), x = clamp(poi.x + c * r, 0, WW - .01), y = clamp(poi.y + s * r, 0, WH - .01), e = elevAt(T, x, y), l = T.relief[cellAt(x, y)]; gx += c * e; gy += s * e; ring += e; lo = Math.min(lo, e); hi = Math.max(hi, e); n++; if (l === 1) hills++; if (l === 2) peaks++; }
+  ring /= n; const g = Hypot(gx, gy), h = hash01(poi.seed, 71, 3), of = l => l[Math.floor(h * l.length)], rough = clamp((hi - lo) / .16, 0, 1), wild = peaks > 1 ? 2 : hills + peaks > 4 || rough > .8 ? 1 : 0, swamp = T.biome[cellAt(poi.x, poi.y)] === B.SWAMP;
+  const up = g > .02 ? [gx / g, gy / g] : null, much = (swamp ? .16 : [.34, .8, 1.15][wild] + .22 * rough) + (coast && !swamp ? .22 : 0); let split = false; for (let k = 0; k < 24 && !split; k++) split = river(Cos(k * .2618) * R * .55, Sin(k * .2618) * R * .55) < .01;
+  const lay = swamp ? 'knolls' : split || river(0, 0) < R * .3 ? 'valley' : wetAll > .42 ? 'crown' : coast ? of(wild ? ['terrace', 'slope', 'ridge', 'crown', 'twin'] : ['slope', 'crown', 'knolls', 'slope', 'twin']) : wild === 2 ? here > ring ? of(['ridge', 'crown']) : of(['slope', 'terrace', 'ridge']) : wild ? here > ring + .012 ? of(['crown', 'twin']) : here < ring - .02 ? 'hollow' : of(['twin', 'ridge', 'knolls', 'terrace']) : of(['knolls', 'crown', 'slope']);
+  return { lay, much: Math.min(1.3, much), up };
+}
+// river: how far it is to the nearest river bank
+function townHill(world, C, poi, river) {
+  const N = HILL_N, n = N + 1, R = C.R * 1.7, d = 2 * R / N, H = new Float32Array(n * n), wet = new Uint8Array(n * n), far = new Float32Array(n * n), at = k => k * d - R, all = f => { for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) f(j * n + i, at(i), at(j)); };
+  // water, bridges, docks and the quay stay where they are
+  const Y = C.port, raw = new Uint8Array(n * n); all((k, x, y) => { raw[k] = !C.dry(x, y) ? 1 : 0; wet[k] = river(x, y) < d * 1.1 || C.bridges.some(b => segLen(x, y, b) < d * 1.2 + .022) || C.piers.some(p => segDist(x, y, p.x, p.y, p.x2, p.y2) < d * 1.2 + .01) ? 1 : 0; if (Y) { const a = (x - Y.x) * Y.u[0] + (y - Y.y) * Y.u[1], c = (y - Y.y) * Y.u[0] - (x - Y.x) * Y.u[1]; if (a > -.12 - d && a < .24 && Math.abs(c) < Y.w + .03 + d) wet[k] = 1; } });
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (raw[j * n + i]) for (let b = Math.max(0, j - 1); b <= Math.min(N, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(N, i + 1); a++) wet[b * n + a] = 1;
+  // go over the grid both ways: nothing may lie higher than its neighbours by more than this
+  const ease = (F, step) => { for (let r = 0; r < 2; r++) { for (let k = 0; k < n * n; k++) { const i = k % n; if (i) F[k] = Math.min(F[k], F[k - 1] + step); if (k >= n) { F[k] = Math.min(F[k], F[k - n] + step); if (i) F[k] = Math.min(F[k], F[k - n - 1] + step * 1.414); if (i < N) F[k] = Math.min(F[k], F[k - n + 1] + step * 1.414); } } for (let k = n * n - 1; k >= 0; k--) { const i = k % n; if (i < N) F[k] = Math.min(F[k], F[k + 1] + step); if (k < n * N) { F[k] = Math.min(F[k], F[k + n] + step); if (i < N) F[k] = Math.min(F[k], F[k + n + 1] + step * 1.414); if (i) F[k] = Math.min(F[k], F[k + n - 1] + step * 1.414); } } } };
+  let sea = 0, round = 0; all((k, x, y) => { far[k] = wet[k] ? 0 : 9; if (Hypot(x, y) < C.R * 1.3) { round++; if (raw[k] && river(x, y) > .012) sea++; } }); ease(far, d); const coast = sea > n * n * .02, { lay, much, up } = hillLay(world, poi, C, coast, sea / round, river), top = HILL_TOP[poi.kind] * much * (.85 + .3 * hash01(poi.seed, 73, 1));
+  // the high point: the castle, or the temple, or else some way from the water
+  const turn = hash01(poi.seed, 74, 2) * 6.2832, castle = C.castle ? polyMid(C.castle.keep) : null; let P = castle || C.temple && C.temple.m; if (!P) { let best = -1; all((k, x, y) => { if (Hypot(x, y) > C.R * .55) return; const v = Math.min(far[k], C.R * .6) + .3 * (x * Cos(turn) + y * Sin(turn)); if (v > best) { best = v; P = [x, y]; } }); }
+  // up from the water where there is any, else the way the land around rises
+  let U = up || [Cos(turn), Sin(turn)]; if (coast) { let x = 0, y = 0; all((k, a, b) => { if (raw[k] && Hypot(a, b) < C.R * 1.5) { x -= a; y -= b; } }); const l = Hypot(x, y); if (l > 1) U = [x / l, y / l]; } const V = [-U[1], U[0]], r0 = C.R * 1.12, bump = (x, y, a, b, r) => 1 - smooth(0, r, Hypot(x - a, y - b)), swell = (x, y, f, q) => Sin(x * f / C.R + q * 6.3) * Cos(y * f / C.R + q * 11.1);
+  const q = hash01(poi.seed, 75, 9), other = C.temple && castle && dist(...C.temple.m, ...P) > C.R * .4 ? C.temple.m : [P[0] - U[0] * C.R * .85 + V[0] * C.R * (q - .5), P[1] - U[1] * C.R * .85 + V[1] * C.R * (q - .5)];
+  // the lie of the land here, as the map has it, from 0 at its lowest to 1 at its highest. A town on nearly level ground gets less of it
+  const m = 20, E = new Float32Array((m + 1) * (m + 1)); let lo = 9, hi = 0; for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) { const x = (i / m * 2 - 1) * R, y = (j / m * 2 - 1) * R, X = poi.x + x, Y2 = poi.y + y, e = E[j * (m + 1) + i] = X > 0 && Y2 > 0 && X < WW && Y2 < WH ? elevAt(world.T, X, Y2) : 0; if (Hypot(x, y) < C.R * 1.2) { lo = Math.min(lo, e); hi = Math.max(hi, e); } }
+  const own = .65 * smooth(.002, .02, hi - lo), lie = (x, y) => { const u = clamp((x + R) / R / 2 * m, 0, m - .001), v = clamp((y + R) / R / 2 * m, 0, m - .001), i = Math.floor(u), j = Math.floor(v), k = j * (m + 1) + i; return clamp((lerp(lerp(E[k], E[k + 1], u - i), lerp(E[k + m + 1], E[k + m + 2], u - i), v - j) - lo) / Math.max(1e-6, hi - lo), 0, 1.15); };
+  const form = {
+    crown: (x, y) => bump(x, y, ...P, r0),
+    terrace: (x, y) => { const v = bump(x, y, ...P, r0) * 4, f = Math.floor(v); return (f + smooth(.3, 1, v - f)) / 4; },
+    ridge: (x, y) => { const a = (x - P[0]) * U[0] + (y - P[1]) * U[1], b = (x - P[0]) * V[0] + (y - P[1]) * V[1]; return (1 - smooth(0, C.R * .75, Math.abs(b + Sin(a / C.R * 2.4 + q * 6) * C.R * .16))) * (1 - .55 * smooth(0, C.R * 1.4, Math.abs(a))); },
+    twin: (x, y) => Math.max(bump(x, y, ...P, C.R * .72), .8 * bump(x, y, ...other, C.R * .62)),
+    hollow: (x, y) => .95 * smooth(C.R * .12, C.R * .95, Hypot(x + U[0] * C.R * .15, y + U[1] * C.R * .15)) * (.7 + .3 * Sin(Atan2(y, x) * 2 + q * 6)) + (castle ? .8 * bump(x, y, ...P, C.R * .5) : 0),
+    valley: (x, y) => { let f = river(x, y); if (coast) f = Math.min(f, far[Math.round((y + R) / d) * n + Math.round((x + R) / d)]); return smooth(0, C.R * .8, f) * (.72 + .28 * Sin(x * 3 / C.R + y * 2 / C.R + q * 6)); },
+    slope: (x, y) => .95 * smooth(-C.R * .9, C.R * .95, x * U[0] + y * U[1]),
+    knolls: (x, y) => .5 + .42 * swell(x, y, 5.2, q) + (castle ? .4 * bump(x, y, ...P, C.R * .5) : 0)
+  }[lay], land = (x, y) => top * (lerp(Math.min(1, form(x, y)), lie(x, y), own) + (coast ? .3 : .06) + .05 * swell(x, y, 8, q + .3));
+  // level places: the market square and the castle yard
+  const level = [], mid = C.fountain || C.plaza && polyMid(C.plaza); if (mid) level.push([mid[0], mid[1], .05, .17, land(...mid)]); if (castle) { const w = Math.max(...C.castle.wall.map(p => dist(p[0], p[1], ...castle))); level.push([...castle, w + .01, w + .13, land(...castle)]); }
+  all((k, x, y) => { if (wet[k]) return; let h = land(x, y); for (const [a, b, r, s, z] of level) h = lerp(z, h, smooth(r, s, Hypot(x - a, y - b))); H[k] = Math.max(0, h) * (1 - smooth(1.05, 1.67, Hypot(x, y) / C.R)); });
+  ease(H, d * (lay === 'terrace' ? .19 : .155)); const F = new Float32Array(n * n); for (let r = 0; r < 3; r++) { F.set(H); for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) { const k = j * n + i; if (!wet[k]) H[k] = (F[k] * 4 + (F[k - 1] + F[k + 1] + F[k - n] + F[k + n]) * 2 + F[k - n - 1] + F[k - n + 1] + F[k + n - 1] + F[k + n + 1]) / 16; } }
+  let most = 0; for (let k = 0; k < n * n; k++) most = Math.max(most, H[k]); hillVer++; return { H, R, d, n, lay, coast, most };
+}
+// how high the ground is there, in miles, measured from the middle of the town
+function hillAt(C, x, y) {
+  const G = C.hill; if (!G) return 0; const u = (x + G.R) / G.d, v = (y + G.R) / G.d, i = Math.floor(u), j = Math.floor(v); if (!(i >= 0 && j >= 0 && i < G.n - 1 && j < G.n - 1)) return 0;
+  const f = u - i, g = v - j, k = j * G.n + i, H = G.H, b = H[k + 1], c = H[k + G.n]; return f + g <= 1 ? H[k] + (b - H[k]) * f + (c - H[k]) * g : H[k + G.n + 1] + (c - H[k + G.n + 1]) * (1 - f) + (b - H[k + G.n + 1]) * (1 - g);
+}
+// how far up each corner of a model goes. A house stands level from the eaves up while its foot follows the street, and long or low things lie along the ground
+function hillLift(C, S, ox = 0, oy = 0) {
+  if (!C || !C.hill || !C.hill.most) return null; const up = (x, y) => hillAt(C, x + ox, y + oy); if (S.stamp) return null; let top = S.wall || 0, wide = 0;
+  if (S.over) { const b = up(...S.over); return () => b; }
+  if (!top) for (const f of S.house ? S.faces.slice(0, S.eave) : S.faces) for (const p of f.p) { top = Math.max(top, p[2] || 0); if (!S.house) wide = Math.max(wide, Math.abs(p[0] - S.x), Math.abs(p[1] - S.y)); }
+  if (S.follow || S.g || wide > .03 || top < .0016) return up; const base = up(S.x, S.y); return (x, y, z) => z >= top ? base : lerp(up(x, y), base, z > 0 ? z / top : 0);
+}
+// the towns of a world that are laid out, with their hills
+function hillTowns(W) {
+  const K = W.hills; if (K && K.ver === hillVer && K.towns === W.towns && K.n === W.towns.length) return K.l;
+  const l = []; for (const q of W.towns) { const C = W.cities.get(q.id); if (C && C.hill && C.hill.most) l.push([q, C]); } W.hills = { ver: hillVer, towns: W.towns, n: W.towns.length, l }; return l;
+}
+const hillBy = (W, x, y, r) => { for (const e of hillTowns(W)) if (Math.abs(x - e[0].x) < e[1].hill.R + r && Math.abs(y - e[0].y) < e[1].hill.R + r) return e; return null; };
+function hillUp(W, x, y) { const e = hillBy(W, x, y, 0); return e ? hillAt(e[1], x - e[0].x, y - e[0].y) : 0; }
+// light and shade on the slopes, for the flat map. x, y: where the middle of the town is on this tile
+function hillShade(g, C, x, y, s) {
+  if (!C.hill || !C.hill.most || s < 60) return; const n = 48, q = TILE / n, c = document.createElement('canvas'); c.width = c.height = n + 2; const a = c.getContext('2d'), I = a.createImageData(n + 2, n + 2), dark = rgbOf(INK.ink), e = .02; let any = false;
+  for (let j = 0; j < n + 2; j++) for (let i = 0; i < n + 2; i++) { const u = ((i - .5) * q - x) / s, v = ((j - .5) * q - y) / s, k = ((hillAt(C, u + e, v) - hillAt(C, u - e, v)) + (hillAt(C, u, v + e) - hillAt(C, u, v - e))) / (2 * e) * .707, o = (j * (n + 2) + i) * 4, w = clamp(Math.abs(k) * 1.5, 0, .15); if (w < .004) continue; any = true; const lit = k > 0; for (let t = 0; t < 3; t++) I.data[o + t] = lit ? 255 : dark[t]; I.data[o + 3] = (lit ? w * 1.1 : w) * 255; }
+  if (!any) return; a.putImageData(I, 0, 0); g.save(); g.imageSmoothingEnabled = true; g.drawImage(c, -q, -q, (n + 2) * q, (n + 2) * q); g.restore();
+}
+
 // ---------- map icons for each mood ----------
 // Same 24x24 grid as ICONS. "(x y r)" is a circle. Anything a mood leaves out uses the shared icon.
 const SEA_LINE = y => `M2 ${y}c3-3 4 2 7 0s4 2 7 0 4-1 6 0`;
@@ -4946,20 +5028,22 @@ function lampSeen(B, own, p, n, dx, dy) {
 const behindView = (v, x, y) => v.tilt > .01 && v.tiltFocal() * .75 < v.spin((x - v.x) * v.s, (y - v.y) * v.s)[1] * Math.sin(v.tilt * Math.PI / 180);
 // how much smaller things look over there on the tilted map
 const farOff = (v, x, y) => { const F = v.tiltFocal(); return F / Math.max(F * .14, F - v.spin((x - v.x) * v.s, (y - v.y) * v.s)[1] * Math.sin(v.tilt * Math.PI / 180)); };
+// a window on the slope its house stands on
+function paneUp(C, S, p) { const up = hillLift(C, S), b = up ? hillAt(C, S.x, S.y) : 0; return up ? p.map(q => [q[0], q[1], q[2] + up(q[0], q[1], q[2]) - b]) : p; }
 function drawLamps(v, g, n, h) {
   const s = v.s; if (s < LAMP_FROM || n < .03) return; const t0 = performance.now(), tilt = v.tilt > .01 ? v.tilt * Math.PI / 180 : 0, theme = v.world.doc.params.theme, steep = tilt ? Math.sin(tilt) / Math.max(.2, Math.cos(tilt)) : SOLID_LEAN, [dx, dy] = tilt ? v.spin(0, steep, true) : [0, steep], way = [dx, dy].map(k => Math.round(k * 9)).join(), px = .0022 * s, rows = [0, 1, 2].map(() => ({ n: 0, p: new Path2D(), bars: px > 6 ? new Path2D() : null })), much = Math.min(1, n * 1.7), E = .01; let more = false;
   for (const t of v.world.doc.pois) {
     if (!TOWN_KINDS[t.kind] || t.ruined || gone(t) || t.secret && v.viewer || veiled(t) || !v.show.towns || dist(t.x, t.y, v.x, v.y) * s > Math.max(v.w, v.h) * (tilt ? 1.4 : .75) + TOWN_KINDS[t.kind].r * s * 1.5) continue; const C = cityIf(v, v.world, t); if (!C) { more = true; continue; }
     const B = lampTown(C, t, theme), T = v.world.T, ground = tilt ? v.elevScale() : 1; if (B.T !== T) { B.T = T; for (const o of B.l) o.up = null; }
     for (const o of B.l) {
-      const X = o.x0, Y = o.y0; if (tilt && behindView(v, t.x + X, t.y + Y)) continue; if (tilt && o.up == null) o.up = elevAt(T, t.x + o.b.m[0], t.y + o.b.m[1]);
-      const m = tilt ? v.toScreen(t.x + X, t.y + Y, o.up) : v.toScreen(t.x + X, t.y + Y), wide = Math.max(o.x1 - X, o.y1 - Y) * s * 1.6 + 30; if (m[0] < -wide || m[1] < -wide || m[0] > v.w + wide || m[1] > v.h + wide) continue; if ((!o.panes || o.seen !== way) && performance.now() - t0 > 5) { more = true; continue; }
-      if (!o.panes) { const S = trimSolid(C, o.b, t, theme, 2); o.panes = S ? S.faces.filter(f => f.c === 'pane').map(f => ({ p: f.p, n: f.n, w: (lampWindow(f) + .5) / 4, m: [0, 1, 2].map(k => f.p.reduce((q, p) => q + p[k], 0) / f.p.length) })) : []; o.seen = ''; }
+      const X = o.x0, Y = o.y0; if (tilt && behindView(v, t.x + X, t.y + Y)) continue; if (tilt && o.up == null) o.up = elevAt(T, t.x + o.b.m[0], t.y + o.b.m[1]); const hill = tilt ? v.hillPx(t.x + o.b.m[0], t.y + o.b.m[1]) : 0;
+      const m = tilt ? v.toScreen(t.x + X, t.y + Y, o.up, hill) : v.toScreen(t.x + X, t.y + Y), wide = Math.max(o.x1 - X, o.y1 - Y) * s * 1.6 + 30; if (m[0] < -wide || m[1] < -wide || m[0] > v.w + wide || m[1] > v.h + wide) continue; if ((!o.panes || o.seen !== way) && performance.now() - t0 > 5) { more = true; continue; }
+      if (!o.panes) { const S = trimSolid(C, o.b, t, theme, 2); o.panes = S ? S.faces.filter(f => f.c === 'pane').map(f => ({ p: f.p, q: paneUp(C, S, f.p), n: f.n, w: (lampWindow(f) + .5) / 4, m: [0, 1, 2].map(k => f.p.reduce((q, p) => q + p[k], 0) / f.p.length) })) : []; o.seen = ''; }
       if (o.seen !== way) { o.seen = way; o.vis = o.panes.filter(f => f.n[0] * dx + f.n[1] * dy > .12 && lampSeen(B, o, f.m, f.n, dx, dy)); }
       if (!o.vis.length) continue; const [ox, oy] = m; let ax = s, ay = 0, bx = 0, by = s, cx = 0, cy = -SOLID_LEAN * s;
-      if (tilt) { const a = v.toScreen(t.x + X + E, t.y + Y, o.up), b = v.toScreen(t.x + X, t.y + Y + E, o.up), c = v.toScreen(t.x + X, t.y + Y, o.up + E * s / ground); ax = (a[0] - ox) / E; ay = (a[1] - oy) / E; bx = (b[0] - ox) / E; by = (b[1] - oy) / E; cx = (c[0] - ox) / E; cy = (c[1] - oy) / E; }
+      if (tilt) { const a = v.toScreen(t.x + X + E, t.y + Y, o.up, hill), b = v.toScreen(t.x + X, t.y + Y + E, o.up, hill), c = v.toScreen(t.x + X, t.y + Y, o.up, hill + E * s); ax = (a[0] - ox) / E; ay = (a[1] - oy) / E; bx = (b[0] - ox) / E; by = (b[1] - oy) / E; cx = (c[0] - ox) / E; cy = (c[1] - oy) / E; }
       for (const f of o.vis) {
-        const k = lampAt(h, o.a, f.w, o.late) * much; if (k <= .05) continue; const R = rows[Math.min(2, Math.floor(k * 3))], P = f.p, x = p => ox + (p[0] - X) * ax + (p[1] - Y) * bx + p[2] * cx, y = p => oy + (p[0] - X) * ay + (p[1] - Y) * by + p[2] * cy; R.n++; for (let i = 0; i < P.length; i++) i ? R.p.lineTo(x(P[i]), y(P[i])) : R.p.moveTo(x(P[i]), y(P[i])); R.p.closePath();
+        const k = lampAt(h, o.a, f.w, o.late) * much; if (k <= .05) continue; const R = rows[Math.min(2, Math.floor(k * 3))], P = tilt ? f.q : f.p, x = p => ox + (p[0] - X) * ax + (p[1] - Y) * bx + p[2] * cx, y = p => oy + (p[0] - X) * ay + (p[1] - Y) * by + p[2] * cy; R.n++; for (let i = 0; i < P.length; i++) i ? R.p.lineTo(x(P[i]), y(P[i])) : R.p.moveTo(x(P[i]), y(P[i])); R.p.closePath();
         if (R.bars && P.length === 4) { const l = P.map(p => [x(p), y(p)]); for (const [a, b, c, d] of [[0, 1, 2, 3], [0, 3, 1, 2]]) { R.bars.moveTo((l[a][0] + l[b][0]) / 2, (l[a][1] + l[b][1]) / 2); R.bars.lineTo((l[c][0] + l[d][0]) / 2, (l[c][1] + l[d][1]) / 2); } }
       }
     }
@@ -5494,7 +5578,7 @@ const tiltedAt = v => { const s = v.s, rad = v.tilt * Math.PI / 180, st = Math.s
 // the towns and places in sight, far to near, each with a way to get its models
 function tiltedPlaces(v, page) {
   const s = v.s, ts = S0 * 2 ** clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), W = v.world, T = W.T, es = v.elevScale(), theme = W.doc.params.theme, put = tiltedAt(v), all = []; if (ts <= SOLID_SITE) return all;
-  const seen = (q, m) => { if (q.secret && v.viewer || veiled(q) || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
+  const seen = (q, m) => { if (q.secret && v.viewer || veiled(q) || dist(q.x, q.y, v.x, v.y) * s > Math.max(v.w * 3, v.h * 4) + m) return false; const p = put(q.x, q.y, elevAt(T, q.x, q.y) * es + v.hillPx(q.x, q.y)); return p[0] > -m && p[1] > -m && p[0] < v.w + m && p[1] < v.h + m * 1.5; };
   if (ts > SOLID_TOWN) for (const q of W.towns) if (seen(q, TOWN_KINDS[q.kind].r * s * 2) && (page || cityIf(v, W, q))) {
     const kept = v.t3d && v.t3d.sol && v.t3d.sol.kept, houses = () => citySolids(getCity(W, q), q, theme, T); let out = [];
     // carts and the rest join in once the houses stand
@@ -5528,8 +5612,8 @@ function cutPoly(p) {                            // corners in threes; copes wit
 }
 function solidProgram(t3) {
   if (t3.sol !== undefined) return t3.sol; const gl = t3.gl; t3.sol = null;
-  const vs = `attribute vec4 a_pos; attribute vec4 a_col; attribute vec4 a_nrm; uniform vec3 u_sun; uniform vec4 u_tone; uniform vec2 u_much; uniform vec4 u_shade; uniform vec4 u_view; uniform vec4 u_tilt; uniform vec3 u_off; uniform vec2 u_turn; varying vec4 v_col;
-    void main() { float F = u_view.z; vec4 a = a_pos; if (u_shade.w > 0.0) { a.xy += u_shade.xy * a.z; a.z = 0.0; } vec2 w = a.xy * u_off.z + u_off.xy, p = vec2(w.x * u_turn.x - w.y * u_turn.y, w.x * u_turn.y + w.y * u_turn.x); float z = a.w * u_view.w + a.z * u_off.z;
+  const vs = `attribute vec4 a_pos; attribute vec4 a_col; attribute vec4 a_nrm; attribute float a_up; uniform float u_from; uniform vec3 u_sun; uniform vec4 u_tone; uniform vec2 u_much; uniform vec4 u_shade; uniform vec4 u_view; uniform vec4 u_tilt; uniform vec3 u_off; uniform vec2 u_turn; varying vec4 v_col;
+    void main() { float F = u_view.z; vec4 a = a_pos; if (u_shade.w > 0.0) { a.xy += u_shade.xy * a.z; a.z = 0.0; } vec2 w = a.xy * u_off.z + u_off.xy, p = vec2(w.x * u_turn.x - w.y * u_turn.y, w.x * u_turn.y + w.y * u_turn.x); float z = a.w * u_view.w + (a.z + a_up - u_from) * u_off.z;
       float depth = max(F * 0.14, F - p.y * u_tilt.x - z * u_tilt.y), yc = p.y * u_tilt.y - z * u_tilt.x, n = F * 0.12, f = F * 8.0, zd = depth - u_tilt.z;
       float zn = ((f + n) / (f - n)) + (-2.0 * f * n) / (f - n) / zd; gl_Position = vec4(p.x * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), zn * depth, depth); 
       float k = clamp(0.58 + 0.42 * dot(a_nrm.xyz, u_sun), 0.3, 1.0); v_col = vec4(mix(a_col.rgb, u_tone.rgb, a_nrm.w > 0.5 ? clamp(u_much.x + u_much.y * k, 0.0, 1.0) : 0.0), 1.0); if (u_shade.w > 0.0) v_col = vec4(u_tone.rgb, u_shade.z); }`;
@@ -5537,28 +5621,28 @@ function solidProgram(t3) {
   const make = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null; };
   const a = make(gl.VERTEX_SHADER, vs), b = make(gl.FRAGMENT_SHADER, fs); if (!a || !b) return null;
   const p = gl.createProgram(); gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
-  return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), nrm: gl.getAttribLocation(p, 'a_nrm'), sun: gl.getUniformLocation(p, 'u_sun'), tone: gl.getUniformLocation(p, 'u_tone'), much: gl.getUniformLocation(p, 'u_much'), shade: gl.getUniformLocation(p, 'u_shade'), kept: new Map() };
+  return t3.sol = { p, pos: gl.getAttribLocation(p, 'a_pos'), col: gl.getAttribLocation(p, 'a_col'), view: gl.getUniformLocation(p, 'u_view'), tilt: gl.getUniformLocation(p, 'u_tilt'), off: gl.getUniformLocation(p, 'u_off'), turn: gl.getUniformLocation(p, 'u_turn'), nrm: gl.getAttribLocation(p, 'a_nrm'), up: gl.getAttribLocation(p, 'a_up'), from: gl.getUniformLocation(p, 'u_from'), sun: gl.getUniformLocation(p, 'u_sun'), tone: gl.getUniformLocation(p, 'u_tone'), much: gl.getUniformLocation(p, 'u_much'), shade: gl.getUniformLocation(p, 'u_shade'), kept: new Map() };
 }
 // one town's or place's models as corner lists: faces, ink lines, then windows. Each corner is place and ground height, color, and the way its face looks
-// corners on their way to the graphics card: where, how high the ground is, the colour, and which way the face looks. 24 bytes each
+// corners on their way to the graphics card: where, how high the ground is, the colour, and which way the face looks, and how far up the hill of a town. 28 bytes each
 class Corners {
   constructor() { this.n = 0; this.room(512); }
-  room(k) { const raw = new ArrayBuffer(k * 24), U = new Uint8Array(raw); if (this.U) U.set(this.U); this.U = U; this.F = new Float32Array(raw); this.I = new Int8Array(raw); this.max = k; }
-  add(p, e, c, m) {
-    if (this.n === this.max) this.room(this.max * 2); const o = this.n * 6, k = this.n++ * 24, { F, U, I } = this;
-    F[o] = p[0]; F[o + 1] = p[1]; F[o + 2] = p[2]; F[o + 3] = e; U[k + 16] = c[0]; U[k + 17] = c[1]; U[k + 18] = c[2]; U[k + 19] = 255; I[k + 20] = m[0]; I[k + 21] = m[1]; I[k + 22] = m[2]; I[k + 23] = m[3];
+  room(k) { const raw = new ArrayBuffer(k * 28), U = new Uint8Array(raw); if (this.U) U.set(this.U); this.U = U; this.F = new Float32Array(raw); this.I = new Int8Array(raw); this.max = k; }
+  add(p, e, c, m, up) {
+    if (this.n === this.max) this.room(this.max * 2); const o = this.n * 7, k = this.n++ * 28, { F, U, I } = this;
+    F[o] = p[0]; F[o + 1] = p[1]; F[o + 2] = p[2]; F[o + 3] = e; U[k + 16] = c[0]; U[k + 17] = c[1]; U[k + 18] = c[2]; U[k + 19] = 255; I[k + 20] = m[0]; I[k + 21] = m[1]; I[k + 22] = m[2]; I[k + 23] = m[3]; F[o + 6] = up;
   }
-  get data() { return this.U.subarray(0, this.n * 24); }
+  get data() { return this.U.subarray(0, this.n * 28); }
 }
 function solidBuffers(t3, list, q, T) {
-  const gl = t3.gl, P = t3.sol, key = q.id; let B = P.kept.get(key);
-  if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk) { P.kept.delete(key); P.kept.set(key, B); B.at = P.frame; return B; }
+  const gl = t3.gl, P = t3.sol, key = q.id, near = q.C ? [q, q.C] : hillBy(world, q.x, q.y, q.r || .3), hill = near && near[1]; let B = P.kept.get(key);
+  if (B && B.list === list && B.ink === INK && B.T === T && B.x === q.x && B.y === q.y && B.folk === q.folk && B.hill === hill) { P.kept.delete(key); P.kept.set(key, B); B.at = P.frame; return B; }
   if (B) { for (const k of B.parts) gl.deleteBuffer(k.b); P.kept.delete(key); }
   // let go of what was seen longest ago, by number and by how much room it takes, but never of what is on screen now
   for (let all = P.kept.size > 1 ? [...P.kept.values()].reduce((n, b) => n + b.corners, 0) : 0; P.kept.size > 600 || all > 4e6;) { const [k, old] = P.kept.entries().next().value; if (old.at === P.frame) break; all -= old.corners; for (const o of old.parts) gl.deleteBuffer(o.b); P.kept.delete(k); }
   const face = new Corners(), line = new Corners(), win = new Corners(), rim = new Corners(), none = [0, 0, 0, 0], ink = rgbOf(INK.ink), dark = rgbOf(INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink), wood = rgbOf(solidColor('wood', .5)), cols = new Map(), base = c => { let v = cols.get(c); if (!v) cols.set(c, v = rgbOf(solidColor(c, null, q))); return v; };
   for (const S of q.make ? q.make() : list) {    // a grove is modelled only for this, and not kept
-    const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), put = (A, p, c, n) => A.add(p, e, c, n);
+    const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), up = near && hillLift(near[1], S, q.x - near[0].x, q.y - near[0].y), put = (A, p, c, n) => A.add(p, e, c, n, up ? up(p[0], p[1], p[2]) : 0);
     for (const f of S.faces) {
       if (f.over) { const c = rgbOf(BITS[f.c] ? bitLit(f.c, 1) : solidColor(f.c, null, q)), nn = [...f.n.map(v => Math.round(v * 127)), 127]; for (const t of cutPoly(f.p)) for (const v of t) put(win, v, c, nn); continue; }
       const bit = S.bits && BITS[f.c], c = bit ? rgbOf(bitLit(f.c, 1)) : base(f.c), edge = S.bits ? c.map((k, i) => lerp(k, ink[i], .6)) : ink, nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
@@ -5568,7 +5652,7 @@ function solidBuffers(t3, list, q, T) {
         for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, z) => { const p = onWall(a, b, B2, D2, u, z / h); return [p[0] + f.n[0] * o, p[1] + f.n[1] * o, p[2]]; }, [z1, z2] = door ? [0, Math.min(.0055, h * .72)] : [Math.min(.0026, h * .4), Math.min(.0046, h * .72)], k = [at(t - w, z1), at(t + w, z1), at(t + w, z2), at(t - w, z2)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
     }
   }
-  B = { at: P.frame, list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, corners: face.n + line.n + win.n + rim.n, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, A.data, gl.STATIC_DRAW); return { b, n: A.n }; }) };
+  B = { at: P.frame, list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, hill, corners: face.n + line.n + win.n + rim.n, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, A.data, gl.STATIC_DRAW); return { b, n: A.n }; }) };
   P.kept.set(key, B); return B;
 }
 function drawSolidsGL(t3, v) {
@@ -5576,14 +5660,14 @@ function drawSolidsGL(t3, v) {
   const rad = v.tilt * Math.PI / 180; gl.useProgram(P.p); gl.uniform4f(P.view, v.w, v.h, v.tiltFocal(), v.elevScale()); gl.uniform2f(P.turn, Math.cos(v.turn), Math.sin(v.turn));
   const sun = sunAt(v.time), col = !!INK.ground, tone = rgbOf(INK.dark && col ? '#000000' : INK.ink).map(c => c / 255), much = INK.dark && !col ? [-.09, .3] : col ? [.62, -.62] : [.42, -.42];
   gl.uniform3f(P.sun, ...sun.light); gl.uniform2f(P.much, ...much);
-  for (const a of [P.pos, P.col, P.nrm]) gl.enableVertexAttribArray(a);
+  gl.uniform1f(P.from, v.hillFrom()); for (const a of [P.pos, P.col, P.nrm, P.up]) gl.enableVertexAttribArray(a);
   // new models are made a few at a time, nearest first, and the rest join in over the next frames
   P.frame = (P.frame || 0) + 1; for (const [q] of show) { const B = P.kept.get(q.id); if (B) { P.kept.delete(q.id); P.kept.set(q.id, B); B.at = P.frame; } }   // everything in sight is spoken for before room is made for something new, or a large town throws out its own houses and flickers
   const t0 = performance.now(), sets = []; for (let i = show.length - 1; i >= 0; i--) { const [q, f] = show[i]; if (!P.kept.has(q.id) && performance.now() - t0 > 8) { v.dirty = true; continue; } sets.push([q, solidBuffers(t3, f(), q, v.world.T)]); } sets.reverse();
   // each layer sits a hair nearer than the last: ground, shadows, faces, then the ink on their edges
   const pass = (i, lift) => {
     gl.uniform4f(P.tilt, Math.sin(rad), Math.cos(rad), lift, 0);
-    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n || i === 1 && q.fine > v.s) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(P.col, 4, gl.UNSIGNED_BYTE, true, 24, 16); gl.vertexAttribPointer(P.nrm, 4, gl.BYTE, true, 24, 20); gl.drawArrays(i === 1 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
+    for (const [q, B] of sets) { const k = B.parts[i]; if (!k.n || i === 1 && q.fine > v.s) continue; gl.uniform3f(P.off, (q.x - v.x) * v.s, (q.y - v.y) * v.s, v.s); gl.bindBuffer(gl.ARRAY_BUFFER, k.b); gl.vertexAttribPointer(P.pos, 4, gl.FLOAT, false, 28, 0); gl.vertexAttribPointer(P.col, 4, gl.UNSIGNED_BYTE, true, 28, 16); gl.vertexAttribPointer(P.nrm, 4, gl.BYTE, true, 28, 20); gl.vertexAttribPointer(P.up, 1, gl.FLOAT, false, 28, 24); gl.drawArrays(i === 1 ? gl.LINES : gl.TRIANGLES, 0, k.n); }
   };
   if (sun.dark > .02) {                          // the same faces pressed flat, away from the sun. The stencil lets each spot darken only once
     const dim = INK.dark ? [0, 0, 0] : tone; gl.uniform4f(P.tone, ...dim, 1); gl.uniform4f(P.shade, sun.dx, sun.dy, shadowInk() * sun.dark, 1);
@@ -5591,7 +5675,7 @@ function drawSolidsGL(t3, v) {
     pass(0, 3 + .03 * v.s); gl.disable(gl.STENCIL_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
   }
   gl.uniform4f(P.tone, ...tone, 1); gl.uniform4f(P.shade, 0, 0, 0, 0); pass(3, -3); pass(0, 5); pass(1, 6.5); if (v.s >= 500) pass(2, 6);
-  gl.disableVertexAttribArray(P.nrm);
+  gl.disableVertexAttribArray(P.nrm); gl.disableVertexAttribArray(P.up);
 }
 
 // ---------- speed: long work in small slices, and lighter drawing on computers that struggle ----------
@@ -5791,7 +5875,7 @@ const houseLow = b => clamp(Math.sqrt(Math.abs(polyArea(b.p))) * .34, .0045, .01
 const houseTall = (b, st) => { const h = houseLow(b), k = st ? FOLK_TALL[st] : 1; return Math.max(h * k, .0073 + (h - .0036) * .62 * k); };
 const doorAt = l => { const n = Math.min(8, Math.floor(l / .0065)); return n < 1 ? null : l * (((n >> 1) + .5) / n); };
 function wallSolid(C, b, poi, theme, above) {   // above: seen on the flat map, where only the walls to the south show
-  const S = solidOf(...b.m), h = houseTall(b), T = TALL, z = curbOf(C, b) ? CURB_Z : 0, dark = DARK_MOOD.test(theme), plain = !folkStyle(poi.folk); S.bits = true; let done = 0;
+  const S = solidOf(...b.m), h = houseTall(b), T = TALL, z = curbOf(C, b) ? CURB_Z : 0, dark = DARK_MOOD.test(theme), plain = !folkStyle(poi.folk); S.bits = true; S.wall = h; let done = 0;
   const cloth = { pirate: 'blue', desert: 'violet', magi: 'violet', fey: 'teal', norse: 'blue', dark: 'iron', shadow: 'violet' }[theme] || ['crimson', 'blue', 'green'][Math.floor(hash01(43, Math.round(b.m[0] * 9999), 1) * 3)], F = frontsOf(C, b), best = F.reduce((m, f) => f[5] > m[5] ? f : m, F[0]);
   F.forEach((f, i) => {
     const [a, , u, n, l, room] = f, d = doorAt(l); if (d == null || room < .006 || above && n[1] < .2) return; const ang = Atan2(u[1], u[0]), P = (s, o) => [a[0] + u[0] * s + n[0] * o, a[1] + u[1] * s + n[1] * o], box = (s, o, w, e, z0, z1, c) => solidBlock(S, slab(...P(s, o), w, e, ang), z0, z1, c);
@@ -5804,7 +5888,7 @@ function wallSolid(C, b, poi, theme, above) {   // above: seen on the flat map, 
   }); return S.faces.length ? S : null;
 }
 function lineSolid(C, [x, y, u, v, z, k], theme) {   // from wall to wall: washing, or little flags
-  const S = solidOf((x + u) / 2, (y + v) / 2), l = dist(x, y, u, v), a = Atan2(v - y, u - x), n = Math.max(4, Math.floor(l / .0017)), sag = t => z - Sin(t * Math.PI) * .0005; S.bits = true; const at = t => [lerp(x, u, t), lerp(y, v, t)];
+  const S = solidOf((x + u) / 2, (y + v) / 2), l = dist(x, y, u, v), a = Atan2(v - y, u - x), n = Math.max(4, Math.floor(l / .0017)), sag = t => z - Sin(t * Math.PI) * .0005; S.bits = S.follow = true; const at = t => [lerp(x, u, t), lerp(y, v, t)];
   for (let i = 0; i < 6; i++) { const p = at(i / 6), q = at((i + 1) / 6), e = [-Sin(a) * .00004, Cos(a) * .00004]; S.faces.push({ p: [[p[0] - e[0], p[1] - e[1], sag(i / 6)], [q[0] - e[0], q[1] - e[1], sag((i + 1) / 6)], [q[0] + e[0], q[1] + e[1], sag((i + 1) / 6)], [p[0] + e[0], p[1] + e[1], sag(i / 6)]], c: 'rope', n: [0, 0, 1] }); }
   const cols = DARK_MOOD.test(theme) ? ['pale', 'iron', 'violet'] : k ? ['crimson', 'gold', 'blue', 'green'] : ['pale', 'blue', 'pale', 'crimson', 'sack']; for (let i = 0; i < n - 1; i++) { const t = (i + 1) / n, q = at(t), h = hash01(45, Math.round(x * 9999) + i, Math.round(y * 9999)), Z = sag(t); if (k) { const w = .0005, c = Cos(a) * w, s = Sin(a) * w; S.faces.push({ p: [[q[0] - c, q[1] - s, Z], [q[0] + c, q[1] + s, Z], [q[0], q[1], Z - .0011]], c: cols[i % cols.length], n: [-Sin(a), Cos(a), 0] }); } else if (h > .2) solidBlock(S, slab(q[0], q[1], .0011, .00006, a), Z - .0009 - h * .0007, Z, cols[Math.floor(h * 97) % cols.length]); }
   return S;
@@ -5858,7 +5942,7 @@ function townOut(v, C, poi) {
   }
   const th = C.things, theme = world.doc.params.theme, M = new Map(), l = [], put = (near, x, y, make) => {
     const i = Math.floor(x / OUT_BLOCK), j = Math.floor(y / OUT_BLOCK), id = [poi.id, 'out', near, i, j].join('|'); let c = M.get(id);
-    if (!c) { M.set(id, c = { id, x: poi.x, y: poi.y, folk: poi.folk, m: [(i + .5) * OUT_BLOCK, (j + .5) * OUT_BLOCK], r: OUT_BLOCK, from: near === 2 ? DRESS_FROM : near ? 2200 : OUT_FROM, fine: near ? 2600 : 1500, todo: [], made: null, list() { if (!this.made) this.made = this.todo.map(f => f()).filter(Boolean); return this.made; } }); l.push(c); } c.todo.push(make);
+    if (!c) { M.set(id, c = { id, x: poi.x, y: poi.y, folk: poi.folk, C, m: [(i + .5) * OUT_BLOCK, (j + .5) * OUT_BLOCK], r: OUT_BLOCK, from: near === 2 ? DRESS_FROM : near ? 2200 : OUT_FROM, fine: near ? 2600 : 1500, todo: [], made: null, list() { if (!this.made) this.made = this.todo.map(f => f()).filter(Boolean); return this.made; } }); l.push(c); } c.todo.push(make);
   };
   for (const q of th.l) put(BIG_OUT.has(q[5]) ? 0 : 1, q[0], q[1], () => thingSolid(q, null, q[6] ? 1.3 : 1));
   for (const q of th.lines) put(1, q[0], q[1], () => lineSolid(C, q, theme));
@@ -5907,7 +5991,7 @@ const roofUp = b => clamp(Math.sqrt(Math.abs(polyArea(b.p))) * .3, .004, .01);
 function trimSolid(C, b, poi, theme, much = 0, south) {
   const st = folkStyle(poi.folk), mark = b.t === undefined; if (poi.ruined) return null; const S = Object.assign(solidOf(...b.m), { late: lateOpen(b) }), H = q => hash01(q, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)), O = TRIM_FOLK[st], M = O ? [O[0], O[1], O[5]] : TRIM_MOOD[theme] || TRIM_MOOD.high, stony = /^(barracks|prison|arena)$/.test(b.kind || ''), cute = st === 'halfling' && !mark, rough = st === 'goblin' && !mark;
   const h = mark ? MARK_H[b.kind] || (b === C.temple ? MARK_H.temple : .026) : houseTall(b, st), top = st === 'orc' && !mark ? h * .8 : h, timber = !mark && (!st || O) && H(61) < M[0], cols = L(M[2]), shut = !stony && !mark && H(62) < M[1] ? cols[Math.floor(H(63) * cols.length)] : '', wood = O ? O[4] : theme === 'norse' || H(64) < .6 ? 'beam' : 'pdark', frame = mark ? 'quoin' : O ? O[3] : timber ? wood : H(65) < .55 ? 'ppale' : 'beam', dc = shut || (H(66) < .5 && st !== 'orc' ? 'plank' : cols[Math.floor(H(67) * cols.length)]), z = curbOf(C, b) ? CURB_Z : 0, stones = !timber && (mark || O && O[2] || H(68) < .55) && !cute && !rough; S.bits = true;
-  const Q = trimWalls(C, b, st, h), best = b.shop && Q.reduce((m, f) => f.room > m.room ? f : m, Q[0]);
+  S.wall = h; const Q = trimWalls(C, b, st, h), best = b.shop && Q.reduce((m, f) => f.room > m.room ? f : m, Q[0]);
   Q.forEach((f, i) => {
     const { a, u, n: N, l, room } = f; if (room < .0026 || l < .003 || south && N[1] < .2) return; const W = trimWall(S, f, much), n = Math.min(8, Math.floor(l / .0065)), dk = n >> 1, d = cute ? l / 2 : n ? l * (dk + .5) / n : -1, awning = f === best && h >= .0064 && !st, seed = k => hash01(5, Math.round(a[0] * 9999) + k, Math.round(a[1] * 9999));
     if (cute) {                                  // a round door in the middle, and round windows
@@ -5948,7 +6032,7 @@ function trimSolid(C, b, poi, theme, much = 0, south) {
 }
 // the roof comes out over the walls, and gable ends get boards along the slope. Seen from further off than the rest
 function eaveSolid(C, b, poi, theme) {
-  if (poi.ruined || b.t === undefined || folkStyle(poi.folk) || theme === 'desert' && hash01(69, Math.round(b.m[0] * 9999), 1) < .6) return null; const S = solidOf(...b.m), F = frontsOf(C, b), h = houseTall(b), up = roofUp(b), roof = b.shop ? 'shop' : 'R' + Math.floor(hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * 64), four = F.length === 4, hip = b.t > .5, long = four ? F[0][4] > F[1][4] ? 0 : 1 : -1, wood = 'beam'; S.bits = true;
+  if (poi.ruined || b.t === undefined || folkStyle(poi.folk) || theme === 'desert' && hash01(69, Math.round(b.m[0] * 9999), 1) < .6) return null; const S = solidOf(...b.m), F = frontsOf(C, b), h = houseTall(b), up = roofUp(b), roof = b.shop ? 'shop' : 'R' + Math.floor(hash01(22, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)) * 64), four = F.length === 4, hip = b.t > .5, long = four ? F[0][4] > F[1][4] ? 0 : 1 : -1, wood = 'beam'; S.bits = true; S.wall = h;
   F.forEach((f, i) => {
     const [, , , n, l, room] = f, W = trimWall(S, { a: f[0], u: f[2], n: f[3], l, h }), gable = four && !hip && i % 2 !== long, o = Math.min(.0011, room * .28); if (o < .0004) return;
     if (gable) { for (const e of [0, 1]) { const s0 = e ? l : 0, s1 = l / 2, q = .0007; W.poly([[s0, h - q], [s1, h + up - q], [s1, h + up + .0002], [s0, h + .0002]], 0, .0004, wood); } return; }
@@ -5963,7 +6047,7 @@ function chimneyAt(C, b, poi, theme) {
   if (poi.ruined || b.t === undefined || folkStyle(poi.folk) || theme === 'desert' || b.deco || b.p.length !== 4 || hash01(71, Math.round(b.m[0] * 9999), 2) > .62) return null; const p = wound(b.p), h = houseTall(b), up = roofUp(b), o = dist(...p[0], ...p[1]) > dist(...p[1], ...p[2]) ? 0 : 1, q = i => p[(o + i) % 4], m = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], m1 = m(q(0), q(3)), m2 = m(q(1), q(2)), e = hash01(72, Math.round(b.m[0] * 9999), 3) < .5 ? .3 : .7;
   return [lerp(m1[0], m2[0], e), lerp(m1[1], m2[1], e), Math.atan2(m2[1] - m1[1], m2[0] - m1[0]), h + up + .0021];
 }
-function chimneySolid(C, b, poi, theme) { const c = chimneyAt(C, b, poi, theme); if (!c) return null; const S = solidOf(b.m[0], b.m[1] + .00002); S.r = .04; S.bits = true; solidBlock(S, slab(c[0], c[1], .0022, .0018, c[2]), c[3] - .0062, c[3], 'brickred'); return S; }
+function chimneySolid(C, b, poi, theme) { const c = chimneyAt(C, b, poi, theme); if (!c) return null; const S = solidOf(b.m[0], b.m[1] + .00002); S.r = .04; S.bits = true; S.over = b.m; solidBlock(S, slab(c[0], c[1], .0022, .0018, c[2]), c[3] - .0062, c[3], 'brickred'); return S; }
 
 // ---------- hardware acceleration: noticing that the browser draws without the graphics card, and showing where to turn it on ----------
 // A page may not change that itself. The card stays out of the way of whatever else is open, and is not shown on phones, where there is no such switch
@@ -7282,7 +7366,7 @@ function elevGridOf(T) {
   for (let i = 0; i < N; i++) {
     if (T.water[i] || T.relief[i] === 2) continue; const x = i % GW, y = (i / GW) | 0;
     const kind = T.relief[i] === 1 ? .21 : lerp(.035, .15, smooth(-.34, .3, T.wob(x / 17 + 60.3, y / 17 - 41.7)));
-    roll[i] = kind * (T.biome[i] === B.SWAMP ? .2 : 1) * (dw[i] < 0 ? 1 : smooth(0, 5, dw[i])) * smooth(0, 4.5, dRiv[i]);
+    roll[i] = kind * (T.biome[i] === B.SWAMP ? .2 : 1) * (dw[i] < 0 ? 1 : eraOf(T) > 1 ? smooth(0, 2.4, dw[i]) * (1 + .7 * smooth(8, 2, dw[i])) : smooth(0, 5, dw[i])) * smooth(0, 4.5, dRiv[i]);
   }
   T.rollGrid = blur(roll, GW, GH, 1);
   // Carve smooth V-shaped valleys around rivers + subtle headwater creek depressions from T.flow
@@ -7460,7 +7544,8 @@ function* paintTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   // --- whole-map topographic contour lines: take over early from symbolic mountain icons,
   // with smooth octave fade-in of intermediate intervals as you zoom deeper
   if (!mode3d && s > 5.5 && anyL) {
-    const E = smoothField(n, M, Q / s, .09, (i, j) => elevAt(T, ox + i * Q / s, oy + j * Q / s));
+    const hills = world.towns.filter(q => { const R = TOWN_KINDS[q.kind].r, m = R * 1.7; return R * s > 16 && q.x + m > ox && q.y + m > oy && q.x - m < ox + span && q.y - m < oy + span; }).map(q => [q, getCity(world, q)]); yield;
+    const E = smoothField(n, M, Q / s, .09, (i, j) => { const x = ox + i * Q / s, y = oy + j * Q / s; let e = elevAt(T, x, y); for (const [q, C] of hills) e += hillAt(C, x - q.x, y - q.y) * HILL_LINE; return e; });
     let lo = 1e9, hi = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const idx = j * n + i, v = F[idx] <= 0 ? 0 : Math.max(0, E[idx]);
@@ -7672,7 +7757,7 @@ function* drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   // approach roads
   const ways = C.walled ? C.approach : C.approach.concat(C.mains.map(m => ({ pts: m, k: 'trail' })));
   for (const pass of [0, 1]) for (const a of ways) { g.lineCap = pass ? 'round' : 'butt'; const w = Math.max(a.k === 'road' ? 4.6 : 3.2, (a.k === 'road' ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; g.beginPath(); a.pts.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); }
-  yield* townGround(g, C, poi, cx, cy, s);
+  yield* townGround(g, C, poi, cx, cy, s); if (!mode3d) hillShade(g, C, cx, cy, s);
   if (C.avenue && s > 40 && s < 400) { g.lineCap = 'round'; for (const pass of [0, 1]) { const w = (C.wide - .012) * 2 * s; g.strokeStyle = pass ? INK.paper : INK.ink; g.globalAlpha = pass ? 1 : .8; g.lineWidth = pass ? w : w + clamp(s / 110, 1, 5); for (const l of C.avenue) { g.beginPath(); l.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); } } g.globalAlpha = 1; }
   g.strokeStyle = INK.ink;
   if (s <= SOLID_TOWN) for (const b of C.bridges) { const w = Math.max(3, (b[4] || .024) * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
@@ -7756,6 +7841,8 @@ class Tilt3D {
       attribute vec2 a_uv;
       attribute vec3 a_norm;
       attribute float a_clim;
+      attribute float a_up;
+      uniform vec2 u_hill;    // how many pixels a mile up is, and how high the middle of the view lies
       uniform vec4 u_view;
       uniform vec2 u_tilt;
       uniform float u_lift;
@@ -7764,12 +7851,13 @@ class Tilt3D {
       varying vec2 v_uv;
       varying vec3 v_norm;
       varying float v_elev;
+      varying float v_up;
       varying float v_ridge;
       varying float v_depth;
       varying float v_clim;
       void main() {
         float F = u_view.z;
-        float z = (a_pos.z + u_lift * (1.0 - exp(-a_pos.z / 0.32))) * u_view.w;
+        float z = (a_pos.z + u_lift * (1.0 - exp(-a_pos.z / 0.32))) * u_view.w + (a_up - u_hill.y) * u_hill.x;
         vec2 g = a_pos.xy * u_move.z + u_move.xy;
         vec2 q = vec2(g.x * u_turn.x - g.y * u_turn.y, g.x * u_turn.y + g.y * u_turn.x);
         float depth = max(F * 0.14, F - q.y * u_tilt.x - z * u_tilt.y);
@@ -7782,7 +7870,7 @@ class Tilt3D {
         gl_Position = vec4(xc * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), a * depth + b, depth);
         v_uv = a_uv;
         v_norm = a_norm;
-        v_elev = a_pos.z;
+        v_elev = a_pos.z; v_up = a_pos.z + a_up * ${HILL_LINE.toFixed(3)};
         v_ridge = a_pos.w;
         v_depth = depth;
         v_clim = a_clim;
@@ -7802,7 +7890,7 @@ class Tilt3D {
       uniform vec3 u_stone;   // palette-harmonised mountain stone
       varying vec2 v_uv;
       varying vec3 v_norm;
-      varying float v_elev;
+      varying float v_elev; varying float v_up;
       varying float v_ridge;
       varying float v_depth;
       varying float v_clim;
@@ -7867,13 +7955,13 @@ class Tilt3D {
         }
 
         // 3. Pixel-sharp topographic contour lines (major + octave-blended minor), kept visible across snow
-        float elevMask = smoothstep(elevLo, elevLo * 2.6, v_elev) * u_tiltFrac;
+        float elevMask = smoothstep(elevLo, elevLo * 2.6, v_up) * u_tiltFrac;
         if (elevMask > 0.005) {
           float stepSz = u_contour.x;
           float subFade = u_contour.y;
-          float maj = contourBand(v_elev, stepSz * 4.0, 0.72, 1.65);
-          float med = contourBand(v_elev, stepSz * 2.0, 0.52, 1.38);
-          float fin = subFade > 0.02 ? contourBand(v_elev, stepSz, 0.46, 1.28) * subFade : 0.0;
+          float maj = contourBand(v_up, stepSz * 4.0, 0.72, 1.65);
+          float med = contourBand(v_up, stepSz * 2.0, 0.52, 1.38);
+          float fin = subFade > 0.02 ? contourBand(v_up, stepSz, 0.46, 1.28) * subFade : 0.0;
           float cAlpha = max(maj * 0.46, max(med * 0.25, fin * 0.16)) * elevMask;
           cAlpha *= (0.72 + 0.42 * smoothstep(0.02, 0.22, slope));
           cAlpha *= 1.0 - snow * 0.30;
@@ -7929,7 +8017,7 @@ class Tilt3D {
       paper: gl.getUniformLocation(p, 'u_paper'),
       contour: gl.getUniformLocation(p, 'u_contour'),
       tex: gl.getUniformLocation(p, 'u_tex'),
-      clim: gl.getAttribLocation(p, 'a_clim'),
+      clim: gl.getAttribLocation(p, 'a_clim'), up: gl.getAttribLocation(p, 'a_up'), hill: gl.getUniformLocation(p, 'u_hill'),
       stone: gl.getUniformLocation(p, 'u_stone'),
     };
     this.vbo = gl.createBuffer();
@@ -7943,20 +8031,21 @@ class Tilt3D {
     if (this.anisoExt && this.maxAniso > 1) {
       gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
     }
+    this.maxCorners = gl.getExtension('OES_element_index_uint') || gl.UNSIGNED_INT && 'createVertexArray' in gl ? 150000 : 65000;   // turning needs more ground than resting, and it must not get coarser for it
     this.NX = this.NY = this.idxCount = 0; this.verts = new Float32Array(0); this.elevBuf = this.verts; this.land = new Map();
   }
   // the triangles between so many corners
   gridOf(NX, NY) {
-    if (NX === this.NX && NY === this.NY) return; const gl = this.gl, idx = new Uint16Array((NX - 1) * (NY - 1) * 6); this.NX = NX; this.NY = NY; let o = 0;
+    if (NX === this.NX && NY === this.NY) return; const gl = this.gl, big = NX * NY > 65535, idx = new (big ? Uint32Array : Uint16Array)((NX - 1) * (NY - 1) * 6); this.idxType = big ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT; this.NX = NX; this.NY = NY; let o = 0;
     for (let j = 0; j < NY - 1; j++) for (let i = 0; i < NX - 1; i++) { const a = j * NX + i, c = a + NX; idx[o++] = a; idx[o++] = c; idx[o++] = a + 1; idx[o++] = a + 1; idx[o++] = c; idx[o++] = c + 1; }
     this.idxCount = o; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    if (this.verts.length < NX * NY * 10) { this.verts = new Float32Array(NX * NY * 10); this.elevBuf = new Float32Array(NX * NY); this.rawBuf = new Float32Array(NX * NY); }   // x,y,elev,ridge, u,v, climate temp, nx,ny,nz
+    if (this.verts.length < NX * NY * 11) { this.verts = new Float32Array(NX * NY * 11); this.upBuf = new Float32Array(NX * NY); this.elevBuf = new Float32Array(NX * NY); this.rawBuf = new Float32Array(NX * NY); }   // x,y,elev,ridge, u,v, climate temp, nx,ny,nz, up the hill of a town
   }
   // The corners of the ground lie at fixed places in the land, a power of two miles apart. Were they tied to the window, every height between
   // them would come out a little different after each turn or drag, and the contour lines would jump about
   snapGround(v, b) {
     const s = v.s, least = this.least = Math.max(8, Math.sqrt(v.w * v.h) / 115) * (LITE ? 1.6 : 1); let step = this.step || 0; if (!(step * s >= least * .9 && step * s <= least * 2.2)) step = 2 ** Math.ceil(Math.log2(least / s));
-    for (;; step *= 2) { const i0 = Math.floor((v.x + b.uMin / s) / step), j0 = Math.floor((v.y + b.vMin / s) / step), nx = Math.ceil((Math.ceil((v.x + b.uMax / s) / step) - i0 + 1) / 16) * 16, ny = Math.ceil((Math.ceil((v.y + b.vMax / s) / step) - j0 + 1) / 16) * 16; if (nx * ny > 65000) continue;
+    for (;; step *= 2) { const i0 = Math.floor((v.x + b.uMin / s) / step), j0 = Math.floor((v.y + b.vMin / s) / step), nx = Math.ceil((Math.ceil((v.x + b.uMax / s) / step) - i0 + 1) / 16) * 16, ny = Math.ceil((Math.ceil((v.y + b.vMax / s) / step) - j0 + 1) / 16) * 16; if (nx * ny > this.maxCorners) continue;
       this.step = step; this.i0 = i0; this.j0 = j0; this.gridOf(nx, ny); b.uMin = (i0 * step - v.x) * s; b.vMin = (j0 * step - v.y) * s; b.uMax = b.uMin + (nx - 1) * step * s; b.vMax = b.vMin + (ny - 1) * step * s; return; }
   }
   // heights and warmth at 32 by 32 corners, kept for the next time they are in sight
@@ -7975,7 +8064,7 @@ class Tilt3D {
       return [(sx * F * ct) / denom, (sy * F) / denom];
     };
     const tl = unproj(-40, -30), tr = unproj(v.w + 40, -30), bl = unproj(-40, v.h + 30), br = unproj(v.w + 40, v.h + 30);
-    const botPad = Math.max(110, v.elevScale() * (3.4 + v.lowLift()) * st / Math.max(0.35, ct));
+    const botPad = Math.max(110, v.elevScale() * (3.4 + v.lowLift()) * st / Math.max(0.35, ct)) + (v.s > HILL_FROM ? Math.min(.13 * v.s, .16 * v.h) : 0);
     // the ground in sight, turned to face the way the view does; while turning, a little extra either side
     const see = [[tl[0] - 50, tl[1] - 50], [tr[0] + 50, tr[1] - 50], [bl[0] - 50, bl[1] + botPad], [br[0] + 50, br[1] + botPad]], us = [], vs = [];
     for (const d of extra ? [-extra, 0, extra] : [0]) { const c = Math.cos(v.turn + d), s = Math.sin(v.turn + d); for (const q of see) { us.push(q[0] * c + q[1] * s); vs.push(q[1] * c - q[0] * s); } }
@@ -7995,6 +8084,8 @@ class Tilt3D {
     // no finer tiles than this picture has room for, but never crossing the line where houses change from flat shapes to models
     const zs = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), room = Math.min(1, Math.max(sx, sy) / v.dpr); let z = clamp(Math.ceil(Math.log2(s * room / S0) - .38), 0, zs);
     for (const line of [SOLID_TOWN, SOLID_SITE]) if (S0 * 2 ** zs > line) while (S0 * 2 ** z <= line) z++;
+    // Coarser tiles have bolder lines and bigger signs. Turning needs more ground, so room for a moment gets scarce: stay with the tiles in use, or the whole land seems to jump
+    const Z = this.level; if (Z && Z.zs === zs && Z.world === v.world && z < Z.z && z > Z.z - 2) z = Z.z; if (paint) this.level = { zs, z, world: v.world };
     const ts = S0 * 2 ** z, k = s / ts, size = TILE * k;
     const lx0 = clamp(A.x + b.uMin / s, 0, WW), ly0 = clamp(A.y + b.vMin / s, 0, WH);
     const lx1 = clamp(A.x + b.uMax / s, 0, WW), ly1 = clamp(A.y + b.vMax / s, 0, WH);
@@ -8043,8 +8134,10 @@ class Tilt3D {
     const E = this.elevBuf, V = this.verts, i0 = this.i0, j0 = this.j0, known = PLAYER && misty() ? knownLand(v.world.doc) : null;
     for (let cj = j0 >> 5; cj <= (j0 + NY - 1) >> 5; cj++) for (let ci = i0 >> 5; ci <= (i0 + NX - 1) >> 5; ci++) {
       const q = this.landAt(v, ci, cj), jx = Math.min(NY, cj * 32 + 32 - j0), ix = Math.min(NX, ci * 32 + 32 - i0);
-      for (let j = Math.max(0, cj * 32 - j0); j < jx; j++) for (let i = Math.max(0, ci * 32 - i0); i < ix; i++) { const k = ((j + j0) & 31) * 32 + ((i + i0) & 31), n = j * NX + i; E[n] = q[k] * (known && q[k] ? known((i + i0) * this.step, (j + j0) * this.step) : 1); V[n * 10 + 6] = q[k + 1024]; }
+      for (let j = Math.max(0, cj * 32 - j0); j < jx; j++) for (let i = Math.max(0, ci * 32 - i0); i < ix; i++) { const k = ((j + j0) & 31) * 32 + ((i + i0) & 31), n = j * NX + i; E[n] = q[k] * (known && q[k] ? known((i + i0) * this.step, (j + j0) * this.step) : 1); V[n * 11 + 6] = q[k + 1024]; }
     }
+    // the hills that towns stand on
+    const Up = this.upBuf; Up.fill(0); let hilly = false; if (s > HILL_FROM) for (const [q, C] of hillTowns(v.world)) { const R = C.hill.R, st = this.step, a0 = Math.max(0, Math.ceil((q.x - R) / st) - i0), a1 = Math.min(NX - 1, Math.floor((q.x + R) / st) - i0), b0 = Math.max(0, Math.ceil((q.y - R) / st) - j0), b1 = Math.min(NY - 1, Math.floor((q.y + R) / st) - j0); for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) { const h = hillAt(C, (i + i0) * st - q.x, (j + j0) * st - q.y); if (h > Up[j * NX + i]) { Up[j * NX + i] = h; hilly = true; } } }
     // Right after the corners came closer together, the new ones still lie on the lines between the old ones, and take their own height as the view comes nearer
     const own = smooth(1.1, 1.75, this.step * s / this.least); if (own < 1) { const F = this.rawBuf; F.set(E.subarray(0, NX * NY)); for (let j = 1; j < NY - 1; j++) for (let i = 1; i < NX - 1; i++) { const a = (i + i0) & 1, c = (j + j0) & 1, n = j * NX + i; if (a || c) E[n] = lerp(a && c ? (F[n + 1 - NX] + F[n - 1 + NX]) / 2 : a ? (F[n - 1] + F[n + 1]) / 2 : (F[n - NX] + F[n + NX]) / 2, F[n], own); } }
     // Compute smooth vertex normals + 4-axis directional ridgeline curvature
@@ -8064,7 +8157,7 @@ class Tilt3D {
         const eUL = E[jm * NX + im], eUR = E[jm * NX + ip], eDL = E[jp * NX + im], eDR = E[jp * NX + ip];
         const dzdu = (eR - eL) * hScale * inv2du * (i === 0 || i === NX - 1 ? 2 : 1);
         const dzdv = (eD - eU) * hScale * inv2dv * (j === 0 || j === NY - 1 ? 2 : 1);
-        const up = 1 + low * Math.exp(-e / .32), nx = -dzdu * up, ny = -dzdv * up, nz = 1;
+        const up = 1 + low * Math.exp(-e / .32), hu = hilly ? (Up[j * NX + ip] - Up[j * NX + im]) * s * inv2du * 1.6 : 0, hv = hilly ? (Up[jp * NX + i] - Up[jm * NX + i]) * s * inv2dv * 1.6 : 0, nx = -dzdu * up - hu, ny = -dzdv * up - hv, nz = 1;
         const nl = Math.hypot(nx, ny, nz) || 1;
         // Max 1D directional convexity detects sharp mountain divides & radiating flank ribs
         let ridge = 0;
@@ -8077,7 +8170,7 @@ class Tilt3D {
         V[o++] = px; V[o++] = py; V[o++] = e; V[o++] = ridge;
         V[o++] = tu; V[o++] = tv;
         o++;                                     // how warm it is there: already in
-        V[o++] = nx / nl; V[o++] = ny / nl; V[o++] = nz / nl;
+        V[o++] = nx / nl; V[o++] = ny / nl; V[o++] = nz / nl; V[o++] = Up[j * NX + i];
       }
     }
     const gl = this.gl;
@@ -8086,7 +8179,7 @@ class Tilt3D {
   }
   // nothing on screen has changed and tiles are still on the way: draw some, without repainting the view
   waiting(v) {
-    const m = this.mesh, c = this.cache; if (!this.fresh || !this.left || !m || !c || m.world !== v.world || m.ver !== v.ver || c.ink !== INK || c.face !== v.face || this.made && performance.now() - this.paintedAt > this.wait) return false;
+    const m = this.mesh, c = this.cache; if (!this.fresh || !this.left || !m || !c || m.world !== v.world || m.ver !== v.ver || m.hills !== hillTowns(v.world) || c.ink !== INK || c.face !== v.face || this.made && performance.now() - this.paintedAt > this.wait) return false;
     this.renderSurface(v, m.b, m, false); return true;
   }
   // is the view being moved right now?
@@ -8098,14 +8191,14 @@ class Tilt3D {
     // the unexplored part grows smaller as the party moves: show that a few times a second
     if (misty()) seenOf(v.world.doc); const mist = misty() ? mistVer : -1, was = this.cache, late = !!was && was.mist !== mist, stale = late && now - this.paintedAt > 260; if (late && !stale) v.dirty = true;
     let m = this.mesh; const r = m ? v.s / m.s : 1, inA = (k, at, from) => (k / v.s + at - from) * m.s;
-    const fits = m && (this.gl || m.x === v.x && m.y === v.y && m.s === v.s) && m.world === v.world && m.ver === v.ver && !(stale && PLAYER) && r > .87 && r < 1.15 && !this.soft(v, now)
+    const fits = m && (this.gl || m.x === v.x && m.y === v.y && m.s === v.s) && m.world === v.world && m.ver === v.ver && m.hills === hillTowns(v.world) && !(stale && PLAYER) && r > .87 && r < 1.15 && !this.soft(v, now)
       // the ground reaches well past the edges, so a few pixels short is fine. Without that, rounding alone made it again every time
       && inA(reqB.uMin, v.x, m.x) >= m.b.uMin - 8 && inA(reqB.uMax, v.x, m.x) <= m.b.uMax + 8 && inA(reqB.vMin, v.y, m.y) >= m.b.vMin - 8 && inA(reqB.vMax, v.y, m.y) <= m.b.vMax + 8;
     if (!fits) {
-      const go = this.moving(v), needDeg = Math.max(v.tilt, v.tiltTo || 0, v._tilting ? TILT_MAX : 40), b = this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .2 : 0);
-      if (go) { const pu = (b.uMax - b.uMin) * .14, pv = (b.vMax - b.vMin) * .14; b.uMin -= pu; b.uMax += pu; b.vMin -= pv; b.vMax += pv; }
+      const go = this.moving(v), needDeg = Math.max(v.tilt, v.tiltTo || 0, v._tilting ? TILT_MAX : 40), b = this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .13 : 0);
+      if (go) { const pu = (b.uMax - b.uMin) * .09, pv = (b.vMax - b.vMin) * .09; b.uMin -= pu; b.uMax += pu; b.vMin -= pv; b.vMax += pv; }
       if (this.gl) this.buildMesh(v, b);
-      m = this.mesh = { world: v.world, ver: v.ver, x: v.x, y: v.y, s: v.s, b, loose: go };
+      m = this.mesh = { world: v.world, ver: v.ver, hills: hillTowns(v.world), x: v.x, y: v.y, s: v.s, b, loose: go };
     }
     const b = m.b, c = this.cache, same = fits && !stale && c && c.ink === INK && c.tint === v.show.tint && c.face === v.face;
     // handing the picture to the graphics card is slow, so show new tiles a few times a second rather than after each one
@@ -8158,15 +8251,16 @@ class Tilt3D {
       gl.uniform1i(this.loc.tex, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
       gl.enableVertexAttribArray(this.loc.pos);
-      gl.vertexAttribPointer(this.loc.pos, 4, gl.FLOAT, false, 40, 0);
+      gl.vertexAttribPointer(this.loc.pos, 4, gl.FLOAT, false, 44, 0);
+      gl.enableVertexAttribArray(this.loc.up); gl.vertexAttribPointer(this.loc.up, 1, gl.FLOAT, false, 44, 40); gl.uniform2f(this.loc.hill, v.s, v.hillFrom());
       gl.enableVertexAttribArray(this.loc.uv);
-      gl.vertexAttribPointer(this.loc.uv, 2, gl.FLOAT, false, 40, 16);
+      gl.vertexAttribPointer(this.loc.uv, 2, gl.FLOAT, false, 44, 16);
       gl.enableVertexAttribArray(this.loc.norm);
-      gl.vertexAttribPointer(this.loc.norm, 3, gl.FLOAT, false, 40, 28);
+      gl.vertexAttribPointer(this.loc.norm, 3, gl.FLOAT, false, 44, 28);
       gl.enableVertexAttribArray(this.loc.clim);
-      gl.vertexAttribPointer(this.loc.clim, 1, gl.FLOAT, false, 40, 24);
+      gl.vertexAttribPointer(this.loc.clim, 1, gl.FLOAT, false, 44, 24);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
-      gl.drawElements(gl.TRIANGLES, this.idxCount, gl.UNSIGNED_SHORT, 0);
+      gl.drawElements(gl.TRIANGLES, this.idxCount, this.idxType, 0);
       drawSolidsGL(this, v);
       g.setTransform(d, 0, 0, d, 0, 0);
       g.drawImage(this.glC, 0, 0, v.w, v.h);
@@ -8225,11 +8319,14 @@ class MapView {
   spin(u, v, back) { if (!this.turn) return [u, v]; const c = Math.cos(this.turn), s = back ? -Math.sin(this.turn) : Math.sin(this.turn); return [u * c - v * s, u * s + v * c]; }
   lean(a) { if (this.tilt <= .01 || !this.turn) return a; a += this.turn; return Math.atan(Math.tan(a)); }   // angle for writing that follows the land, never upside down
   toggleTilt() { const cur = this.tiltTo != null ? this.tiltTo : this.tilt; this.setTilt(cur > 1 ? 0 : TILT_DEFAULT, true); }
-  toScreen(x, y, elev) {
+  // the hill of a town, in pixels up from where the middle of the view stands: the view rides over it, so what it looks at stays in the middle
+  hillFrom() { if (!(this.s > HILL_FROM) || !this.world || !this.t3d || !this.t3d.gl) return 0; const K = this.hillK, l = hillTowns(this.world); if (K && K.x === this.x && K.y === this.y && K.l === l) return K.up; this.hillK = { x: this.x, y: this.y, l, up: hillUp(this.world, this.x, this.y) }; return this.hillK.up; }
+  hillPx(x, y) { return this.s > HILL_FROM && this.world && this.t3d && this.t3d.gl ? (hillUp(this.world, x, y) - this.hillFrom()) * this.s : 0; }
+  toScreen(x, y, elev, hill) {
     let u = (x - this.x) * this.s, v = (y - this.y) * this.s;
     if (this.tilt <= .01) return [u + this.w / 2, v + this.h / 2]; [u, v] = this.spin(u, v);
     const e = elev !== undefined ? elev : (this.world && x >= 0 && x <= WW && y >= 0 && y <= WH ? elevAt(this.world.T, x, y) : 0);
-    const z = this.rise(e), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
+    const z = this.rise(e) + (hill !== undefined ? hill : this.hillPx(x, y)), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
     const depth = Math.max(F * .14, F - v * st - z * ct), yc = v * ct - z * st;
     return [this.w / 2 + (u * F) / depth, this.h / 2 + (yc * F) / depth];
   }
@@ -8237,7 +8334,9 @@ class MapView {
     if (this.tilt <= .01) return [(px - this.w / 2) / this.s + this.x, (py - this.h / 2) / this.s + this.y];
     const sx = px - this.w / 2, sy = py - this.h / 2, rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
     const denom = Math.max(F * .14, F * ct + sy * st);
-    const q = this.spin(sx * F * ct / denom, sy * F / denom, true); return [this.x + q[0] / this.s, this.y + q[1] / this.s];
+    let q = this.spin(sx * F * ct / denom, sy * F / denom, true), at = [this.x + q[0] / this.s, this.y + q[1] / this.s]; if (!(this.s > HILL_FROM)) return at;
+    // on the hill of a town: guess, see how high it is there, and guess again
+    for (let i = 0; i < 5; i++) { const z = this.hillPx(at[0], at[1]); if (!z && !i) break; const g = (sy * F - sy * z * ct + F * z * st) / denom, d = Math.max(F * .14, F - g * st - z * ct); q = this.spin(sx * d / F, g, true); at = [this.x + q[0] / this.s, this.y + q[1] / this.s]; } return at;
   }
   limit() { this.s = clamp(this.s, this.smin, SMAX); const mx = this.w * .55 / this.s, my = this.h * .4 / this.s; this.x = clamp(this.x, Math.min(WW / 2, -mx + this.w / 2 / this.s), Math.max(WW / 2, WW + mx - this.w / 2 / this.s)); this.y = clamp(this.y, Math.min(WH / 2, -my + this.h / 2 / this.s), Math.max(WH / 2, WH + my - this.h / 2 / this.s)); }
   zoomAt(px, py, f) { const b = this.zoomTo ? this.zoomTo.s : this.s; this.autoHome = false; this.anim = null; this.zoomTo = { s: clamp(b * f, this.smin, SMAX), px, py }; }
@@ -10566,6 +10665,57 @@ function takeParty(p) { root.mist = p.mist; root.trek = p.trek; for (const q of 
 // take over a new picture of what is known, noting which part changed so only that is drawn again
 function mistFrom(d, s) { const a = seenOf(d), b = readClaims(s), on = [], off = []; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) (b[i] ? on : off).push(i); setSeen(d, on, 1); setSeen(d, off, 0); if (s) d.seen = s; else delete d.seen; seenCache.set(d, { s: s || '', a }); }
 
+// ---------- older worlds: see what has changed since they were made, take it on, and go back if it does not suit ----------
+// `era` says by which rules a world is drawn. A world without one stays exactly as it was, until its storyteller takes the update.
+// 2: towns stand on hills that follow the land, the ground rises behind the coast, and roads mind the hills of open country
+const ERA = 2, eraOf = T => T && T.base && T.base.era || 1, eraSet = (T, doc) => { const e = doc.era || 1; if (T.base && (T.base.era || 1) !== e) { T.base.era = e; T.elevGrid = T.rollGrid = null; T.roadLines = T.landCost = null; } };
+let upd = null;                                  // while a preview is on: the world as it is, the updated one, and which of them the map shows
+const UPD_LATER = 'realmwright.update.later', updId = () => hashStr([root.params.seed, root.params.theme, root.title].join('|')) + '';
+const updCan = () => !PLAYER && (root.era || 1) < ERA;
+// roads on land laid again between the same towns. Sea routes stay. The other realms share the roads of the main world
+function updRoads(world) {
+  const d = world.doc, sea = d.roads.filter(r => r.k === 'sea'); d.roads = []; world.roadEdges = null; buildRoads(world); d.roads = [...d.roads.filter(r => r.k !== 'sea'), ...sea]; world.roadEdges = null; for (const q of realmsOf(d)) q.roads = JSON.parse(JSON.stringify(d.roads)); refreshWorld(world);
+}
+const landRoads = w => w.roads.filter(r => r.k !== 'sea'), roadMiles = w => Math.round(landRoads(w).reduce((n, r) => n + r.len, 0));
+// places at the roadside that no longer have a road
+const updStray = w => { const on = (q, W) => landRoads(W).some(r => { for (let i = 1; i < r.x.length; i++) if (segDist(q.x, q.y, r.x[i - 1], r.y[i - 1], r.x[i], r.y[i]) < 1.2) return true; return false; }); return upd ? upd.old.doc.pois.filter(q => isRoad(q.kind) && on(q, upd.old) && !on(q, w)) : []; };
+function updDialog() {
+  if (upd) return; const old = root.older;
+  if (!updCan()) return void dialog(`<h2>World updates</h2><p>This world is up to date.</p>${old ? `<p>It was updated${old.day ? ` on ${esc(old.day)}` : ''}. If something looks wrong since then, you can go back. Places, people and notes you added afterwards stay. Only the land and the roads return to how they were.</p>` : ''}<div class="end"><button type="button" class="btn" data-cancel>Close</button>${old ? '<button class="btn solid" value="ok">Go back to before</button>' : ''}</div>`, () => { updRevert(); });
+  dialog(`<h2>This world can be updated</h2><p>It was made with an earlier version of Realmwright. You can look at the changes on your own map first. Nothing is changed until you accept, and players see nothing of the preview.</p><ul><li><b>Towns on hills.</b> Castles on the high ground, streets that climb, and harbors down by the water.</li><li><b>Coasts that rise.</b> The ground climbs behind the shore.</li><li><b>Roads laid again.</b> They go around the hills. Every town stays where it is.</li></ul>
+  <label class="check"><input type="checkbox" name="roads" checked> Lay the roads again too</label><div class="acts"><button type="button" class="btn small" id="upd-copy">${svg('save', 16)}Save a copy as it is now</button></div>${dlgEnd('Show me the changes')}`, v => { updStart(!!v.roads); });
+  $('#upd-copy').onclick = save;
+}
+function updStart(roads) {
+  if (building) return; const c = $('#updask'); if (c) c.remove(); closeInfo(); closeTerrain(true); closeFactions(true); if (partyOpen()) closeInfo(); if (!$('#dun').hidden) closeDungeon();
+  busy(() => {
+    const at = hereId(), doc = JSON.parse(JSON.stringify(root)); delete doc.older; doc.era = ERA; const main = openDoc(doc); if (roads) updRoads(main); const there = docOf(doc, at), next = there === doc ? main : finishWorld({ doc: there, T: main.T });
+    upd = { old: world, next, doc, roads, on: true, was: roadMiles(world), now: roadMiles(next) }; upd.stray = roads ? updStray(next) : []; updSee(true);
+    const e = document.createElement('section'); e.id = 'update'; e.setAttribute('role', 'region'); e.setAttribute('aria-label', 'Preview of the update'); document.body.append(e); document.body.classList.add('updating'); e.onclick = ev => { const b = ev.target.closest('[data-u]'); if (!b) return; const k = b.dataset.u; if (k === 'before' || k === 'after') { updSee(k === 'after'); updBar(); } if (k === 'town') updTown(); if (k === 'no') updEnd(false); if (k === 'yes') updEnd(true); }; updBar();
+  }, 'Drawing the updated world');
+}
+function updBar() {
+  const n = upd.stray.length; $('#update').innerHTML = `<p><b>${upd.on ? 'After the update' : 'As it is now'}</b> ${upd.roads ? `${upd.on ? upd.now : upd.was} miles of road.${n ? ` ${n} roadside place${n > 1 ? 's' : ''} would no longer be on a road.` : ''}` : 'Roads stay as they are.'}</p>
+  <div class="acts"><button class="btn" data-u="before" aria-pressed="${!upd.on}">Before</button><button class="btn" data-u="after" aria-pressed="${upd.on}">After</button><button class="btn" data-u="town">${svg('capital', 18)}Look at a town</button><span class="gap"></span><button class="btn" data-u="no">Leave it as it was</button><button class="btn solid" data-u="yes">Accept the update</button></div>`;
+}
+// only the map's picture changes. `world` and `root` stay the real ones, so what players do meanwhile is kept, and nobody else sees the preview
+function updSee(on) { upd.on = on; map.setWorld(on ? upd.next : world, true); map.invalidate(); }
+function updTown() { const l = world.towns.filter(q => !q.ruined).sort((a, b) => TOWN_KINDS[a.kind].rank - TOWN_KINDS[b.kind].rank).slice(0, 8); if (!l.length) return; upd.t = ((upd.t == null ? -1 : upd.t) + 1) % l.length; const q = l[upd.t]; if (map.tilt < 50) map.setTilt(TILT_MAX, true); map.flyTo(q.x, q.y, 260 / TOWN_KINDS[q.kind].r); }
+function updEnd(take) {
+  const U = upd; if (!U || building) return; upd = null; $('#update').remove(); document.body.classList.remove('updating');
+  if (!take) { map.setWorld(world, true); map.invalidate(); return toast('Nothing was changed'); }
+  // what happened while the preview was open, such as players walking about, is in root and not in the copy
+  snap(); const older = { era: root.era || 1, day: new Date().toLocaleDateString(), ...(U.roads ? { roads: root.roads, realms: realmsOf(root).map(q => [q.realm, q.roads]) } : {}) }; if (U.roads) { root.roads = U.doc.roads; for (const q of realmsOf(root)) q.roads = docOf(U.doc, q.realm).roads; } root.era = ERA; root.older = older; updLoad(); toast('The world is up to date. You can go back under More, World updates');
+}
+function updRevert() { const o = root.older; if (!o) return; snap(); if (o.roads) { root.roads = o.roads; for (const [id, roads] of o.realms || []) { const q = realmsOf(root).find(d => d.realm === id); if (q) q.roads = roads; } } if (o.era > 1) root.era = o.era; else delete root.era; delete root.older; updLoad(); toast('The world is as it was before the update'); }
+function updLoad() { const at = hereId(); busy(() => { world = openDoc(root); const there = docOf(root, at); if (there !== root) world = finishWorld({ doc: there, T: world.T }); show(true); stash(); }, 'Drawing the world'); }
+// a card, once for each older world. It can be found under More at any time
+function updAsk() {
+  const e = $('#updask'); if (e) e.remove(); if (!world || !updCan() || upd || MODE === 'player' || EMBED && EMBED.online && EMBED.online.role !== 'host') return; try { if ((localStorage.getItem(UPD_LATER) || '').split(' ').includes(updId())) return; } catch { /* storage blocked: ask */ }
+  const c = document.createElement('section'); c.id = 'updask'; c.setAttribute('role', 'region'); c.setAttribute('aria-label', 'World update'); c.innerHTML = `<p><b>This world can be updated.</b> Towns on hills, rising coasts and better roads. Look first, and go back whenever you like.</p><div class="end"><button class="btn" data-u="later">Not now</button><button class="btn solid" data-u="look">See the changes</button></div>`; document.body.append(c);
+  c.onclick = v => { const b = v.target.closest('[data-u]'); if (!b) return; try { localStorage.setItem(UPD_LATER, [...(localStorage.getItem(UPD_LATER) || '').split(' ').filter(Boolean).slice(-40), updId()].join(' ')); } catch { /* storage blocked: it asks again next time */ } c.remove(); if (b.dataset.u === 'look') updDialog(); };
+}
+
 // ---------- the opening of a fight: who stands against whom, across the whole screen ----------
 // Shown when initiative starts: here, on the players' second window, and on players' phones in an online room.
 // Foes the players cannot see are never named.
@@ -10620,7 +10770,7 @@ function build() {
     <div class="find" data-feat="search"><label>${svg('search', 18)}<input id="find" type="search" placeholder="Find a place" aria-label="Find a place" autocomplete="off"></label><ul id="found" hidden></ul></div>
     ${PLAYER ? '' : `<button class="btn" id="b-add" data-feat="adding">${svg('plus')}<span>Add place</span></button><button class="btn icon" id="b-undo" title="Undo last change" aria-label="Undo last change" disabled>${svg('undo')}</button><button class="btn" id="b-party" title="The party: where they are, and where they go next">${svg('banner')}<span>Party</span></button>
     <span class="gap"></span><button class="btn" id="b-present" data-feat="present" aria-pressed="false" title="Open a second window that shows only what players see. Put it on the other screen.">${svg('eye')}<span>Players' screen</span></button><button class="btn solid" id="b-share">${svg('share')}<span>Share</span></button>
-    ${dropMenu('More', 'more', `<button class="btn" id="b-save">${svg('save')}<span>Save to a file</span></button><button class="btn" id="b-open">${svg('open')}<span>Open a file</span></button><button class="btn" id="b-png">${svg('image')}<span>Save picture</span></button><button class="btn sound-btn" id="b-sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button><button class="btn" id="b-plan" aria-haspopup="dialog">${svg('checks')}<span>Tonight's plan</span></button><button class="btn" id="b-set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button>`)}`}
+    ${dropMenu('More', 'more', `<button class="btn" id="b-save">${svg('save')}<span>Save to a file</span></button><button class="btn" id="b-open">${svg('open')}<span>Open a file</span></button><button class="btn" id="b-png">${svg('image')}<span>Save picture</span></button><button class="btn sound-btn" id="b-sound" data-feat="sound" aria-pressed="false" aria-haspopup="dialog">${svg('sound')}<span>Sound</span></button><button class="btn" id="b-plan" aria-haspopup="dialog">${svg('checks')}<span>Tonight's plan</span></button><button class="btn" id="b-set" aria-haspopup="dialog">${svg('gear')}<span>Settings</span></button><button class="btn" id="b-upd" aria-haspopup="dialog">${svg('globe')}<span>World updates</span></button>`)}`}
   </header>
   ${PLAYER ? '' : `<aside id="forge" class="panel left" aria-label="Shape the world" hidden></aside>`}
   <aside id="info" class="panel right" aria-label="Details" hidden></aside>
@@ -10644,8 +10794,8 @@ function start() {
     if (in_) { if (before > 1000) return false; map.flyTo(q.x + in_[0], q.y + in_[1], 1200); return true; }
     if (before > (isTown(q.kind) ? 90 / TOWN_KINDS[q.kind].r : 900)) return false; isTown(q.kind) ? visit(q) : map.flyTo(q.x, q.y, 1100); return true;
   };
-  map.on.pick = h => { if (h && h.party) openParty(); else if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) { if (h.label.kind === 'nation') { const k = world.doc.nations.findIndex((n, i) => factionLabel(world.doc, i) === h.label); k < 0 ? renameLabel(h.label) : openFactions(k); } else renameLabel(h.label); } else closeInfo(); };
-  if (!PLAYER) map.on.menu = mapMenu;
+  map.on.pick = h => { if (upd) return; if (h && h.party) openParty(); else if (h && h.memo) { if (!PLAYER) editMemo(h.memo); } else if (h && h.home) openTown(h.poi, null, true, h.home.id); else if (h && h.mark) openTown(h.poi, null, true, h.mark.id); else if (h && h.shop) openTown(h.poi, h.shop.id); else if (h && h.poi) openPoi(h.poi); else if (h && h.label && !PLAYER) { if (h.label.kind === 'nation') { const k = world.doc.nations.findIndex((n, i) => factionLabel(world.doc, i) === h.label); k < 0 ? renameLabel(h.label) : openFactions(k); } else renameLabel(h.label); } else closeInfo(); };
+  if (!PLAYER) map.on.menu = (...a) => upd || mapMenu(...a);
   map.on.place = (x, y) => placeAt && placeAt(x, y);
   wire();
   let doc = EMBED && EMBED.doc, fresh = false;
@@ -10655,7 +10805,7 @@ function start() {
 }
 function show(keepView) {
   showTime(root.time); showSeason(root.season); showSky(root.sky);
-  useIcons(world.doc.params.theme); map.setWorld(world, keepView); syncTitle(); drawRealms(); if (!PLAYER) drawForge(); closeInfo();
+  useIcons(world.doc.params.theme); map.setWorld(world, keepView); syncTitle(); drawRealms(); if (!PLAYER) { drawForge(); updAsk(); } closeInfo();
 }
 function syncTitle() { const t = $('.title'); if (PLAYER) t.textContent = world.doc.title; else t.value = world.doc.title; document.title = world.doc.title + (PLAYER ? '' : ' · Realmwright'); }
 function busy(fn, msg) {
@@ -10674,7 +10824,7 @@ function change(fn, opt = {}) {
   fn(world.doc); if (!opt.soft) world.doc.touched = true; refreshWorld(world); if (!opt.light) map.invalidate(); map.dirty = true; stash();
 }
 function undo() {
-  const u = undoStack.pop(), was = partyOpen(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), land = JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel, dug = land && JSON.stringify(next.land || 0) !== JSON.stringify(root.land || 0); if (root.fights) next.fights = root.fights; root = next;
+  if (upd) return; const u = undoStack.pop(), was = partyOpen(); if (!u) return; $('#b-undo').disabled = !undoStack.length; const next = JSON.parse(u.s), doc = docOf(next, u.at), aged = (next.era || 1) !== (root.era || 1), land = !aged && JSON.stringify(next.params) === JSON.stringify(root.params), same = land && (doc.realm || '') === hereId() && JSON.stringify(doc.params) === JSON.stringify(world.doc.params), sel = map.sel, dug = land && JSON.stringify(next.land || 0) !== JSON.stringify(root.land || 0); if (root.fights) next.fights = root.fights; root = next;
   if (dug) { world.T = finishTerrain(world.T.base, next.land); world.landStamp = world.homeStamp = null; }
   if (same) { world.doc = doc; if (!$('#forge').hidden) drawForge(); drawRealms(); world.cities.clear(); world.roadEdges = null; refreshWorld(world); guildsChanged(); map.invalidate(); syncTitle(); setInk(doc.ink || 'white'); const p = world.byId.get(sel); p ? openPoi(p, true) : closeInfo(); if (!$('#dun').hidden) { const q = dun.poi.inside ? world.byId.get(dun.poi.of.id) && siteOf(world, world.byId.get(dun.poi.of.id), dun.poi.ref) : world.byId.get(dun.poi.id); q ? openDungeon(q, dun.level) : closeDungeon(); } if (!p && was) openParty(); booksChanged(); stash(); toast('Undone'); }
   else busy(() => { world = land ? finishWorld({ doc, T: world.T }) : openDoc(doc, next.land); setInk(doc.ink || 'white'); show(true); stash(); toast('Undone'); });
@@ -11465,7 +11615,7 @@ function playerDoc(doc, dungeons, dangers = true, live) {
   for (const p of d.pois) { delete p.notes; delete p.user; delete p.extras; delete p.quests; if (p.insides) for (const q of Object.values(p.insides)) { delete q.extras; delete q.quests; if (q.plan) delete q.plan.trouble; } if (p.homes) p.homes.forEach(h => { if (h.who) strip(h.who); }); if (p.extraShops) p.extraShops.forEach(strip); if (p.shopEdits) Object.values(p.shopEdits).forEach(strip); }
   // a road ending in empty wilderness would give a hidden town away
   d.roads = d.roads.filter(r => !bye.some(p => [r.pts[0], r.pts[r.pts.length - 1]].some(q => dist(q[0], q[1], p.x, p.y) < .01)));
-  d.params = { ...d.params, names: [] }; delete d.party; delete d.memos; delete d.fights; hideJobs(d, doc.party && doc.party.level); hideLedger(d); hideGuilds(d); const rs = playerRealms(doc, dungeons, dangers, live); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
+  d.params = { ...d.params, names: [] }; delete d.party; delete d.older; delete d.memos; delete d.fights; hideJobs(d, doc.party && doc.party.level); hideLedger(d); hideGuilds(d); const rs = playerRealms(doc, dungeons, dangers, live); if (rs.length) d.realms = rs; if (!dungeons) d.noDungeons = true; return d;
 }
 function shareHtml(doc, mode) {
   const css = $('#app-css').textContent, js = APP_JS, data = JSON.stringify({ mode, doc, off: OFF.size ? [...OFF] : undefined }).replace(/</g, '\\u003c');
@@ -11517,7 +11667,7 @@ function wire() {
   if (e.key === 'Escape' && !$('#dlg').open && dropsShut()) return;
   if (e.key === 'Escape' && !$('#dlg').open) { if (!$('#dun').hidden) { if (dun && dun.aim) { dun.sel.clear(); aimStop(); } else if (dun && (dun.held || dun.sel && dun.sel.size)) { dun.held = null; dun.sel.clear(); dunDraw(); } else closeDungeon(); } else if (map.brush) { map.brush.cancel(); mistTool ? setMistTool(null) : terr ? setPaint('move') : setTool('move'); } else if (map.mode || map.trip) endPick(); else if (!$('#info').hidden) closeInfo(); } if ((e.ctrlKey || e.metaKey) && !PLAYER) { if (e.key === 's') { e.preventDefault(); save(); } if (e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); undo(); } } });
   if (PLAYER) return;
-  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-party', 'click', () => partyOpen() ? closeInfo() : openParty()); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-plan', 'click', planOpen); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());
+  on('#b-world', 'click', () => toggleForge()); on('#b-add', 'click', addPlace); on('#b-party', 'click', () => partyOpen() ? closeInfo() : openParty()); on('#b-undo', 'click', undo); on('#b-save', 'click', save); on('#b-upd', 'click', updDialog); on('#b-share', 'click', share); on('#b-present', 'click', openPresenter); on('#b-plan', 'click', planOpen); on('#b-set', 'click', openSettings); on('#b-open', 'click', () => $('#file').click());
   on('#file', 'change', e => { const f = e.target.files[0]; if (f) f.text().then(openText); e.target.value = ''; });
   addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) f.text().then(openText); });
   on('#title', 'change', e => change(d => { d.title = e.target.value.trim() || d.title; d.titled = true; syncTitle(); drawRealms(); if (d.realm) drawForge(); }, { light: true, soft: true }));

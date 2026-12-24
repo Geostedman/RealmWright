@@ -25,20 +25,22 @@ function lampSeen(B, own, p, n, dx, dy) {
 const behindView = (v, x, y) => v.tilt > .01 && v.tiltFocal() * .75 < v.spin((x - v.x) * v.s, (y - v.y) * v.s)[1] * Math.sin(v.tilt * Math.PI / 180);
 // how much smaller things look over there on the tilted map
 const farOff = (v, x, y) => { const F = v.tiltFocal(); return F / Math.max(F * .14, F - v.spin((x - v.x) * v.s, (y - v.y) * v.s)[1] * Math.sin(v.tilt * Math.PI / 180)); };
+// a window on the slope its house stands on
+function paneUp(C, S, p) { const up = hillLift(C, S), b = up ? hillAt(C, S.x, S.y) : 0; return up ? p.map(q => [q[0], q[1], q[2] + up(q[0], q[1], q[2]) - b]) : p; }
 function drawLamps(v, g, n, h) {
   const s = v.s; if (s < LAMP_FROM || n < .03) return; const t0 = performance.now(), tilt = v.tilt > .01 ? v.tilt * Math.PI / 180 : 0, theme = v.world.doc.params.theme, steep = tilt ? Math.sin(tilt) / Math.max(.2, Math.cos(tilt)) : SOLID_LEAN, [dx, dy] = tilt ? v.spin(0, steep, true) : [0, steep], way = [dx, dy].map(k => Math.round(k * 9)).join(), px = .0022 * s, rows = [0, 1, 2].map(() => ({ n: 0, p: new Path2D(), bars: px > 6 ? new Path2D() : null })), much = Math.min(1, n * 1.7), E = .01; let more = false;
   for (const t of v.world.doc.pois) {
     if (!TOWN_KINDS[t.kind] || t.ruined || gone(t) || t.secret && v.viewer || veiled(t) || !v.show.towns || dist(t.x, t.y, v.x, v.y) * s > Math.max(v.w, v.h) * (tilt ? 1.4 : .75) + TOWN_KINDS[t.kind].r * s * 1.5) continue; const C = cityIf(v, v.world, t); if (!C) { more = true; continue; }
     const B = lampTown(C, t, theme), T = v.world.T, ground = tilt ? v.elevScale() : 1; if (B.T !== T) { B.T = T; for (const o of B.l) o.up = null; }
     for (const o of B.l) {
-      const X = o.x0, Y = o.y0; if (tilt && behindView(v, t.x + X, t.y + Y)) continue; if (tilt && o.up == null) o.up = elevAt(T, t.x + o.b.m[0], t.y + o.b.m[1]);
-      const m = tilt ? v.toScreen(t.x + X, t.y + Y, o.up) : v.toScreen(t.x + X, t.y + Y), wide = Math.max(o.x1 - X, o.y1 - Y) * s * 1.6 + 30; if (m[0] < -wide || m[1] < -wide || m[0] > v.w + wide || m[1] > v.h + wide) continue; if ((!o.panes || o.seen !== way) && performance.now() - t0 > 5) { more = true; continue; }
-      if (!o.panes) { const S = trimSolid(C, o.b, t, theme, 2); o.panes = S ? S.faces.filter(f => f.c === 'pane').map(f => ({ p: f.p, n: f.n, w: (lampWindow(f) + .5) / 4, m: [0, 1, 2].map(k => f.p.reduce((q, p) => q + p[k], 0) / f.p.length) })) : []; o.seen = ''; }
+      const X = o.x0, Y = o.y0; if (tilt && behindView(v, t.x + X, t.y + Y)) continue; if (tilt && o.up == null) o.up = elevAt(T, t.x + o.b.m[0], t.y + o.b.m[1]); const hill = tilt ? v.hillPx(t.x + o.b.m[0], t.y + o.b.m[1]) : 0;
+      const m = tilt ? v.toScreen(t.x + X, t.y + Y, o.up, hill) : v.toScreen(t.x + X, t.y + Y), wide = Math.max(o.x1 - X, o.y1 - Y) * s * 1.6 + 30; if (m[0] < -wide || m[1] < -wide || m[0] > v.w + wide || m[1] > v.h + wide) continue; if ((!o.panes || o.seen !== way) && performance.now() - t0 > 5) { more = true; continue; }
+      if (!o.panes) { const S = trimSolid(C, o.b, t, theme, 2); o.panes = S ? S.faces.filter(f => f.c === 'pane').map(f => ({ p: f.p, q: paneUp(C, S, f.p), n: f.n, w: (lampWindow(f) + .5) / 4, m: [0, 1, 2].map(k => f.p.reduce((q, p) => q + p[k], 0) / f.p.length) })) : []; o.seen = ''; }
       if (o.seen !== way) { o.seen = way; o.vis = o.panes.filter(f => f.n[0] * dx + f.n[1] * dy > .12 && lampSeen(B, o, f.m, f.n, dx, dy)); }
       if (!o.vis.length) continue; const [ox, oy] = m; let ax = s, ay = 0, bx = 0, by = s, cx = 0, cy = -SOLID_LEAN * s;
-      if (tilt) { const a = v.toScreen(t.x + X + E, t.y + Y, o.up), b = v.toScreen(t.x + X, t.y + Y + E, o.up), c = v.toScreen(t.x + X, t.y + Y, o.up + E * s / ground); ax = (a[0] - ox) / E; ay = (a[1] - oy) / E; bx = (b[0] - ox) / E; by = (b[1] - oy) / E; cx = (c[0] - ox) / E; cy = (c[1] - oy) / E; }
+      if (tilt) { const a = v.toScreen(t.x + X + E, t.y + Y, o.up, hill), b = v.toScreen(t.x + X, t.y + Y + E, o.up, hill), c = v.toScreen(t.x + X, t.y + Y, o.up, hill + E * s); ax = (a[0] - ox) / E; ay = (a[1] - oy) / E; bx = (b[0] - ox) / E; by = (b[1] - oy) / E; cx = (c[0] - ox) / E; cy = (c[1] - oy) / E; }
       for (const f of o.vis) {
-        const k = lampAt(h, o.a, f.w, o.late) * much; if (k <= .05) continue; const R = rows[Math.min(2, Math.floor(k * 3))], P = f.p, x = p => ox + (p[0] - X) * ax + (p[1] - Y) * bx + p[2] * cx, y = p => oy + (p[0] - X) * ay + (p[1] - Y) * by + p[2] * cy; R.n++; for (let i = 0; i < P.length; i++) i ? R.p.lineTo(x(P[i]), y(P[i])) : R.p.moveTo(x(P[i]), y(P[i])); R.p.closePath();
+        const k = lampAt(h, o.a, f.w, o.late) * much; if (k <= .05) continue; const R = rows[Math.min(2, Math.floor(k * 3))], P = tilt ? f.q : f.p, x = p => ox + (p[0] - X) * ax + (p[1] - Y) * bx + p[2] * cx, y = p => oy + (p[0] - X) * ay + (p[1] - Y) * by + p[2] * cy; R.n++; for (let i = 0; i < P.length; i++) i ? R.p.lineTo(x(P[i]), y(P[i])) : R.p.moveTo(x(P[i]), y(P[i])); R.p.closePath();
         if (R.bars && P.length === 4) { const l = P.map(p => [x(p), y(p)]); for (const [a, b, c, d] of [[0, 1, 2, 3], [0, 3, 1, 2]]) { R.bars.moveTo((l[a][0] + l[b][0]) / 2, (l[a][1] + l[b][1]) / 2); R.bars.lineTo((l[c][0] + l[d][0]) / 2, (l[c][1] + l[d][1]) / 2); } }
       }
     }

@@ -3,9 +3,9 @@
 
 const HW = GW / 2, HH = GH / 2, HC = CELL * 2;   // half-resolution grid for realms and naming
 
-function newDoc(params, keep, land) {
+function newDoc(params, keep, land, era = ERA) {
   const p = { ...DEFAULT_PARAMS, ...params }, T = genTerrain(p, land), r = makeRng('people:' + p.seed + ':' + p.theme), theme = p.theme;
-  const doc = { format: 'realmwright', version: 1, params: p, title: worldName(theme, makeRng('title:' + p.seed + p.theme)), pois: [], nations: [], roads: [], labels: [], party: { level: 3, size: 4 }, nextId: 1 }; if (land) doc.land = land;
+  const doc = { format: 'realmwright', version: 1, params: p, title: worldName(theme, makeRng('title:' + p.seed + p.theme)), pois: [], nations: [], roads: [], labels: [], party: { level: 3, size: 4 }, nextId: 1 }; if (land) doc.land = land; if (era > 1) doc.era = era; eraSet(T, doc);
   const used = new Set(), world = { doc, T };
   const given = (p.names || []).map(s => s.trim()).filter(Boolean);
   given.forEach(n => used.add(n));
@@ -74,6 +74,7 @@ function newDoc(params, keep, land) {
 // Rebuild everything derivable after loading or editing a doc
 function openDoc(doc, land = doc.land) { return finishWorld({ doc, T: genTerrain({ ...DEFAULT_PARAMS, ...doc.params }, land) }); }
 function finishWorld(world) {
+  if (!world.doc.realm) eraSet(world.T, world.doc);
   if (!world.doc.lit && !PLAYER) addLighthouses(world);
   if (!world.doc.ferried && !PLAYER) addSeaRoutes(world);
   refreshWorld(world);
@@ -163,7 +164,7 @@ function switchbacks(T, l, towns) {
   const n = l.x.length, most = CLIMB[l.k] || .1, UP = ELEV_FT / FT_PER_MI, out = { x: [], y: [], src: [] };
   const put = (x, y, s) => { out.x.push(x); out.y.push(y); out.src.push(s); };
   const pos = m => { let a = 0, b = n - 1; while (b - a > 1) { const c = (a + b) >> 1; l.d[c] <= m ? a = c : b = c; } const t = clamp((m - l.d[a]) / (l.d[b] - l.d[a] || 1), 0, 1); return [lerp(l.x[a], l.x[b], t), lerp(l.y[a], l.y[b], t), lerp(l.src[a], l.src[b], t)]; };
-  const up = (x, y) => elevHere(T, x, y, true), slope = (x, y, h) => [(up(x + h, y) - up(x - h, y)) / (2 * h) * UP, (up(x, y + h) - up(x, y - h)) / (2 * h) * UP];   // without the hills of open country, which came later: roads of old worlds stay as they were
+  const up = (x, y) => elevHere(T, x, y, eraOf(T) < 2), slope = (x, y, h) => [(up(x + h, y) - up(x - h, y)) / (2 * h) * UP, (up(x, y + h) - up(x, y - h)) / (2 * h) * UP];   // without the hills of open country, which came later: roads of old worlds stay as they were
   const clear = (x, y) => shoreAt(T, x, y, .05) > .012 && !towns.some(q => dist(x, y, q.x, q.y) < TOWN_KINDS[q.kind].r * 2 + .5);
   let k = 1, bends = 0; put(l.x[0], l.y[0], l.src[0]);
   const plainTo = m => { for (; k < n && l.d[k] <= m + 1e-9; k++) if (l.src[k] > out.src[out.src.length - 1]) put(l.x[k], l.y[k], l.src[k]); };
@@ -224,6 +225,8 @@ function buildRoads(world, r) {
 }
 // Cheapest path over the grid, reusing roads that exist. Adds only the new stretches.
 let roadGrid = null;
+// how high each square lies, with the hills of open country. Worlds made before those hills lay their roads without
+function roadHeights(T) { const E = elevGridOf(T); if (eraOf(T) < 2) return E; if (T.roadHigh && T.roadHigh.E === E) return T.roadHigh; const H = Float32Array.from(E); for (let i = 0; i < H.length; i++) if (T.rollGrid[i] > .02) H[i] = Math.max(0, elevAt(T, (i % GW + .5) * CELL, (((i / GW) | 0) + .5) * CELL)); H.E = E; return T.roadHigh = H; }
 function layRoad(world, a, b, kind) {
   const { doc, T } = world, s = cellAt(a.x, a.y), g = cellAt(b.x, b.y), sea = kind === 'sea';
   if (!world.roadEdges) {
@@ -231,7 +234,7 @@ function layRoad(world, a, b, kind) {
     for (const rd of doc.roads) if (rd.k !== 'sea') for (let k = 1; k < rd.pts.length; k++) { const p = rd.pts[k - 1], q = rd.pts[k]; addEdge(world.roadEdges, cellAt(p[0], p[1]), cellAt(q[0], q[1])); }
   }
   if (s === g) return false;
-  const ES = world.roadEdges, gx = g % GW, gy = (g / GW) | 0, E = sea ? null : elevGridOf(T);
+  const ES = world.roadEdges, gx = g % GW, gy = (g / GW) | 0, E = sea ? null : roadHeights(T);
   // plain arrays for the whole grid, wiped by moving on to the next stamp. What a square costs by itself is worked out once
   const R = roadGrid || (roadGrid = { cost: new Float64Array(GW * GH), from: new Int32Array(GW * GH), seen: new Int32Array(GW * GH), shut: new Int32Array(GW * GH), n: 0 }), { cost, from, seen, shut } = R, now = ++R.n, heap = new Heap(4096), OLD = ES.at;
   const own = sea ? T.seaCost || (T.seaCost = new Float64Array(GW * GH)) : T.landCost || (T.landCost = new Float64Array(GW * GH)); cost[s] = 0; seen[s] = now;

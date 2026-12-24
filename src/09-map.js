@@ -117,7 +117,7 @@ function elevGridOf(T) {
   for (let i = 0; i < N; i++) {
     if (T.water[i] || T.relief[i] === 2) continue; const x = i % GW, y = (i / GW) | 0;
     const kind = T.relief[i] === 1 ? .21 : lerp(.035, .15, smooth(-.34, .3, T.wob(x / 17 + 60.3, y / 17 - 41.7)));
-    roll[i] = kind * (T.biome[i] === B.SWAMP ? .2 : 1) * (dw[i] < 0 ? 1 : smooth(0, 5, dw[i])) * smooth(0, 4.5, dRiv[i]);
+    roll[i] = kind * (T.biome[i] === B.SWAMP ? .2 : 1) * (dw[i] < 0 ? 1 : eraOf(T) > 1 ? smooth(0, 2.4, dw[i]) * (1 + .7 * smooth(8, 2, dw[i])) : smooth(0, 5, dw[i])) * smooth(0, 4.5, dRiv[i]);
   }
   T.rollGrid = blur(roll, GW, GH, 1);
   // Carve smooth V-shaped valleys around rivers + subtle headwater creek depressions from T.flow
@@ -295,7 +295,8 @@ function* paintTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   // --- whole-map topographic contour lines: take over early from symbolic mountain icons,
   // with smooth octave fade-in of intermediate intervals as you zoom deeper
   if (!mode3d && s > 5.5 && anyL) {
-    const E = smoothField(n, M, Q / s, .09, (i, j) => elevAt(T, ox + i * Q / s, oy + j * Q / s));
+    const hills = world.towns.filter(q => { const R = TOWN_KINDS[q.kind].r, m = R * 1.7; return R * s > 16 && q.x + m > ox && q.y + m > oy && q.x - m < ox + span && q.y - m < oy + span; }).map(q => [q, getCity(world, q)]); yield;
+    const E = smoothField(n, M, Q / s, .09, (i, j) => { const x = ox + i * Q / s, y = oy + j * Q / s; let e = elevAt(T, x, y); for (const [q, C] of hills) e += hillAt(C, x - q.x, y - q.y) * HILL_LINE; return e; });
     let lo = 1e9, hi = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const idx = j * n + i, v = F[idx] <= 0 ? 0 : Math.max(0, E[idx]);
@@ -507,7 +508,7 @@ function* drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
   // approach roads
   const ways = C.walled ? C.approach : C.approach.concat(C.mains.map(m => ({ pts: m, k: 'trail' })));
   for (const pass of [0, 1]) for (const a of ways) { g.lineCap = pass ? 'round' : 'butt'; const w = Math.max(a.k === 'road' ? 4.6 : 3.2, (a.k === 'road' ? .024 : .015) * s); g.strokeStyle = pass ? INK.paper : INK.ink; g.lineWidth = pass ? w - 2 : w; g.beginPath(); a.pts.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); }
-  yield* townGround(g, C, poi, cx, cy, s);
+  yield* townGround(g, C, poi, cx, cy, s); if (!mode3d) hillShade(g, C, cx, cy, s);
   if (C.avenue && s > 40 && s < 400) { g.lineCap = 'round'; for (const pass of [0, 1]) { const w = (C.wide - .012) * 2 * s; g.strokeStyle = pass ? INK.paper : INK.ink; g.globalAlpha = pass ? 1 : .8; g.lineWidth = pass ? w : w + clamp(s / 110, 1, 5); for (const l of C.avenue) { g.beginPath(); l.forEach((q, i) => i ? g.lineTo(cx + q[0] * s, cy + q[1] * s) : g.moveTo(cx + q[0] * s, cy + q[1] * s)); g.stroke(); } } g.globalAlpha = 1; }
   g.strokeStyle = INK.ink;
   if (s <= SOLID_TOWN) for (const b of C.bridges) { const w = Math.max(3, (b[4] || .024) * s); for (const p of [[INK.ink, w], [INK.paper, w - Math.max(1.6, .004 * s)]]) { g.strokeStyle = p[0]; g.lineWidth = p[1]; g.lineCap = 'butt'; g.beginPath(); g.moveTo(cx + b[0] * s, cy + b[1] * s); g.lineTo(cx + b[2] * s, cy + b[3] * s); g.stroke(); } if (s > 250) { g.strokeStyle = INK.ink; g.lineWidth = 1; const l = dist(b[0], b[1], b[2], b[3]), k = Math.round(l / .006), dx = (b[2] - b[0]) / l, dy = (b[3] - b[1]) / l; g.beginPath(); for (let i = 1; i < k; i++) { const x = cx + lerp(b[0], b[2], i / k) * s, y = cy + lerp(b[1], b[3], i / k) * s; g.moveTo(x + dy * w * .4, y - dx * w * .4); g.lineTo(x - dy * w * .4, y + dx * w * .4); } g.stroke(); } }
@@ -591,6 +592,8 @@ class Tilt3D {
       attribute vec2 a_uv;
       attribute vec3 a_norm;
       attribute float a_clim;
+      attribute float a_up;
+      uniform vec2 u_hill;    // how many pixels a mile up is, and how high the middle of the view lies
       uniform vec4 u_view;
       uniform vec2 u_tilt;
       uniform float u_lift;
@@ -599,12 +602,13 @@ class Tilt3D {
       varying vec2 v_uv;
       varying vec3 v_norm;
       varying float v_elev;
+      varying float v_up;
       varying float v_ridge;
       varying float v_depth;
       varying float v_clim;
       void main() {
         float F = u_view.z;
-        float z = (a_pos.z + u_lift * (1.0 - exp(-a_pos.z / 0.32))) * u_view.w;
+        float z = (a_pos.z + u_lift * (1.0 - exp(-a_pos.z / 0.32))) * u_view.w + (a_up - u_hill.y) * u_hill.x;
         vec2 g = a_pos.xy * u_move.z + u_move.xy;
         vec2 q = vec2(g.x * u_turn.x - g.y * u_turn.y, g.x * u_turn.y + g.y * u_turn.x);
         float depth = max(F * 0.14, F - q.y * u_tilt.x - z * u_tilt.y);
@@ -617,7 +621,7 @@ class Tilt3D {
         gl_Position = vec4(xc * F / (u_view.x * 0.5), -yc * F / (u_view.y * 0.5), a * depth + b, depth);
         v_uv = a_uv;
         v_norm = a_norm;
-        v_elev = a_pos.z;
+        v_elev = a_pos.z; v_up = a_pos.z + a_up * ${HILL_LINE.toFixed(3)};
         v_ridge = a_pos.w;
         v_depth = depth;
         v_clim = a_clim;
@@ -637,7 +641,7 @@ class Tilt3D {
       uniform vec3 u_stone;   // palette-harmonised mountain stone
       varying vec2 v_uv;
       varying vec3 v_norm;
-      varying float v_elev;
+      varying float v_elev; varying float v_up;
       varying float v_ridge;
       varying float v_depth;
       varying float v_clim;
@@ -702,13 +706,13 @@ class Tilt3D {
         }
 
         // 3. Pixel-sharp topographic contour lines (major + octave-blended minor), kept visible across snow
-        float elevMask = smoothstep(elevLo, elevLo * 2.6, v_elev) * u_tiltFrac;
+        float elevMask = smoothstep(elevLo, elevLo * 2.6, v_up) * u_tiltFrac;
         if (elevMask > 0.005) {
           float stepSz = u_contour.x;
           float subFade = u_contour.y;
-          float maj = contourBand(v_elev, stepSz * 4.0, 0.72, 1.65);
-          float med = contourBand(v_elev, stepSz * 2.0, 0.52, 1.38);
-          float fin = subFade > 0.02 ? contourBand(v_elev, stepSz, 0.46, 1.28) * subFade : 0.0;
+          float maj = contourBand(v_up, stepSz * 4.0, 0.72, 1.65);
+          float med = contourBand(v_up, stepSz * 2.0, 0.52, 1.38);
+          float fin = subFade > 0.02 ? contourBand(v_up, stepSz, 0.46, 1.28) * subFade : 0.0;
           float cAlpha = max(maj * 0.46, max(med * 0.25, fin * 0.16)) * elevMask;
           cAlpha *= (0.72 + 0.42 * smoothstep(0.02, 0.22, slope));
           cAlpha *= 1.0 - snow * 0.30;
@@ -764,7 +768,7 @@ class Tilt3D {
       paper: gl.getUniformLocation(p, 'u_paper'),
       contour: gl.getUniformLocation(p, 'u_contour'),
       tex: gl.getUniformLocation(p, 'u_tex'),
-      clim: gl.getAttribLocation(p, 'a_clim'),
+      clim: gl.getAttribLocation(p, 'a_clim'), up: gl.getAttribLocation(p, 'a_up'), hill: gl.getUniformLocation(p, 'u_hill'),
       stone: gl.getUniformLocation(p, 'u_stone'),
     };
     this.vbo = gl.createBuffer();
@@ -778,20 +782,21 @@ class Tilt3D {
     if (this.anisoExt && this.maxAniso > 1) {
       gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.maxAniso);
     }
+    this.maxCorners = gl.getExtension('OES_element_index_uint') || gl.UNSIGNED_INT && 'createVertexArray' in gl ? 150000 : 65000;   // turning needs more ground than resting, and it must not get coarser for it
     this.NX = this.NY = this.idxCount = 0; this.verts = new Float32Array(0); this.elevBuf = this.verts; this.land = new Map();
   }
   // the triangles between so many corners
   gridOf(NX, NY) {
-    if (NX === this.NX && NY === this.NY) return; const gl = this.gl, idx = new Uint16Array((NX - 1) * (NY - 1) * 6); this.NX = NX; this.NY = NY; let o = 0;
+    if (NX === this.NX && NY === this.NY) return; const gl = this.gl, big = NX * NY > 65535, idx = new (big ? Uint32Array : Uint16Array)((NX - 1) * (NY - 1) * 6); this.idxType = big ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT; this.NX = NX; this.NY = NY; let o = 0;
     for (let j = 0; j < NY - 1; j++) for (let i = 0; i < NX - 1; i++) { const a = j * NX + i, c = a + NX; idx[o++] = a; idx[o++] = c; idx[o++] = a + 1; idx[o++] = a + 1; idx[o++] = c; idx[o++] = c + 1; }
     this.idxCount = o; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
-    if (this.verts.length < NX * NY * 10) { this.verts = new Float32Array(NX * NY * 10); this.elevBuf = new Float32Array(NX * NY); this.rawBuf = new Float32Array(NX * NY); }   // x,y,elev,ridge, u,v, climate temp, nx,ny,nz
+    if (this.verts.length < NX * NY * 11) { this.verts = new Float32Array(NX * NY * 11); this.upBuf = new Float32Array(NX * NY); this.elevBuf = new Float32Array(NX * NY); this.rawBuf = new Float32Array(NX * NY); }   // x,y,elev,ridge, u,v, climate temp, nx,ny,nz, up the hill of a town
   }
   // The corners of the ground lie at fixed places in the land, a power of two miles apart. Were they tied to the window, every height between
   // them would come out a little different after each turn or drag, and the contour lines would jump about
   snapGround(v, b) {
     const s = v.s, least = this.least = Math.max(8, Math.sqrt(v.w * v.h) / 115) * (LITE ? 1.6 : 1); let step = this.step || 0; if (!(step * s >= least * .9 && step * s <= least * 2.2)) step = 2 ** Math.ceil(Math.log2(least / s));
-    for (;; step *= 2) { const i0 = Math.floor((v.x + b.uMin / s) / step), j0 = Math.floor((v.y + b.vMin / s) / step), nx = Math.ceil((Math.ceil((v.x + b.uMax / s) / step) - i0 + 1) / 16) * 16, ny = Math.ceil((Math.ceil((v.y + b.vMax / s) / step) - j0 + 1) / 16) * 16; if (nx * ny > 65000) continue;
+    for (;; step *= 2) { const i0 = Math.floor((v.x + b.uMin / s) / step), j0 = Math.floor((v.y + b.vMin / s) / step), nx = Math.ceil((Math.ceil((v.x + b.uMax / s) / step) - i0 + 1) / 16) * 16, ny = Math.ceil((Math.ceil((v.y + b.vMax / s) / step) - j0 + 1) / 16) * 16; if (nx * ny > this.maxCorners) continue;
       this.step = step; this.i0 = i0; this.j0 = j0; this.gridOf(nx, ny); b.uMin = (i0 * step - v.x) * s; b.vMin = (j0 * step - v.y) * s; b.uMax = b.uMin + (nx - 1) * step * s; b.vMax = b.vMin + (ny - 1) * step * s; return; }
   }
   // heights and warmth at 32 by 32 corners, kept for the next time they are in sight
@@ -810,7 +815,7 @@ class Tilt3D {
       return [(sx * F * ct) / denom, (sy * F) / denom];
     };
     const tl = unproj(-40, -30), tr = unproj(v.w + 40, -30), bl = unproj(-40, v.h + 30), br = unproj(v.w + 40, v.h + 30);
-    const botPad = Math.max(110, v.elevScale() * (3.4 + v.lowLift()) * st / Math.max(0.35, ct));
+    const botPad = Math.max(110, v.elevScale() * (3.4 + v.lowLift()) * st / Math.max(0.35, ct)) + (v.s > HILL_FROM ? Math.min(.13 * v.s, .16 * v.h) : 0);
     // the ground in sight, turned to face the way the view does; while turning, a little extra either side
     const see = [[tl[0] - 50, tl[1] - 50], [tr[0] + 50, tr[1] - 50], [bl[0] - 50, bl[1] + botPad], [br[0] + 50, br[1] + botPad]], us = [], vs = [];
     for (const d of extra ? [-extra, 0, extra] : [0]) { const c = Math.cos(v.turn + d), s = Math.sin(v.turn + d); for (const q of see) { us.push(q[0] * c + q[1] * s); vs.push(q[1] * c - q[0] * s); } }
@@ -830,6 +835,8 @@ class Tilt3D {
     // no finer tiles than this picture has room for, but never crossing the line where houses change from flat shapes to models
     const zs = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), room = Math.min(1, Math.max(sx, sy) / v.dpr); let z = clamp(Math.ceil(Math.log2(s * room / S0) - .38), 0, zs);
     for (const line of [SOLID_TOWN, SOLID_SITE]) if (S0 * 2 ** zs > line) while (S0 * 2 ** z <= line) z++;
+    // Coarser tiles have bolder lines and bigger signs. Turning needs more ground, so room for a moment gets scarce: stay with the tiles in use, or the whole land seems to jump
+    const Z = this.level; if (Z && Z.zs === zs && Z.world === v.world && z < Z.z && z > Z.z - 2) z = Z.z; if (paint) this.level = { zs, z, world: v.world };
     const ts = S0 * 2 ** z, k = s / ts, size = TILE * k;
     const lx0 = clamp(A.x + b.uMin / s, 0, WW), ly0 = clamp(A.y + b.vMin / s, 0, WH);
     const lx1 = clamp(A.x + b.uMax / s, 0, WW), ly1 = clamp(A.y + b.vMax / s, 0, WH);
@@ -878,8 +885,10 @@ class Tilt3D {
     const E = this.elevBuf, V = this.verts, i0 = this.i0, j0 = this.j0, known = PLAYER && misty() ? knownLand(v.world.doc) : null;
     for (let cj = j0 >> 5; cj <= (j0 + NY - 1) >> 5; cj++) for (let ci = i0 >> 5; ci <= (i0 + NX - 1) >> 5; ci++) {
       const q = this.landAt(v, ci, cj), jx = Math.min(NY, cj * 32 + 32 - j0), ix = Math.min(NX, ci * 32 + 32 - i0);
-      for (let j = Math.max(0, cj * 32 - j0); j < jx; j++) for (let i = Math.max(0, ci * 32 - i0); i < ix; i++) { const k = ((j + j0) & 31) * 32 + ((i + i0) & 31), n = j * NX + i; E[n] = q[k] * (known && q[k] ? known((i + i0) * this.step, (j + j0) * this.step) : 1); V[n * 10 + 6] = q[k + 1024]; }
+      for (let j = Math.max(0, cj * 32 - j0); j < jx; j++) for (let i = Math.max(0, ci * 32 - i0); i < ix; i++) { const k = ((j + j0) & 31) * 32 + ((i + i0) & 31), n = j * NX + i; E[n] = q[k] * (known && q[k] ? known((i + i0) * this.step, (j + j0) * this.step) : 1); V[n * 11 + 6] = q[k + 1024]; }
     }
+    // the hills that towns stand on
+    const Up = this.upBuf; Up.fill(0); let hilly = false; if (s > HILL_FROM) for (const [q, C] of hillTowns(v.world)) { const R = C.hill.R, st = this.step, a0 = Math.max(0, Math.ceil((q.x - R) / st) - i0), a1 = Math.min(NX - 1, Math.floor((q.x + R) / st) - i0), b0 = Math.max(0, Math.ceil((q.y - R) / st) - j0), b1 = Math.min(NY - 1, Math.floor((q.y + R) / st) - j0); for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) { const h = hillAt(C, (i + i0) * st - q.x, (j + j0) * st - q.y); if (h > Up[j * NX + i]) { Up[j * NX + i] = h; hilly = true; } } }
     // Right after the corners came closer together, the new ones still lie on the lines between the old ones, and take their own height as the view comes nearer
     const own = smooth(1.1, 1.75, this.step * s / this.least); if (own < 1) { const F = this.rawBuf; F.set(E.subarray(0, NX * NY)); for (let j = 1; j < NY - 1; j++) for (let i = 1; i < NX - 1; i++) { const a = (i + i0) & 1, c = (j + j0) & 1, n = j * NX + i; if (a || c) E[n] = lerp(a && c ? (F[n + 1 - NX] + F[n - 1 + NX]) / 2 : a ? (F[n - 1] + F[n + 1]) / 2 : (F[n - NX] + F[n + NX]) / 2, F[n], own); } }
     // Compute smooth vertex normals + 4-axis directional ridgeline curvature
@@ -899,7 +908,7 @@ class Tilt3D {
         const eUL = E[jm * NX + im], eUR = E[jm * NX + ip], eDL = E[jp * NX + im], eDR = E[jp * NX + ip];
         const dzdu = (eR - eL) * hScale * inv2du * (i === 0 || i === NX - 1 ? 2 : 1);
         const dzdv = (eD - eU) * hScale * inv2dv * (j === 0 || j === NY - 1 ? 2 : 1);
-        const up = 1 + low * Math.exp(-e / .32), nx = -dzdu * up, ny = -dzdv * up, nz = 1;
+        const up = 1 + low * Math.exp(-e / .32), hu = hilly ? (Up[j * NX + ip] - Up[j * NX + im]) * s * inv2du * 1.6 : 0, hv = hilly ? (Up[jp * NX + i] - Up[jm * NX + i]) * s * inv2dv * 1.6 : 0, nx = -dzdu * up - hu, ny = -dzdv * up - hv, nz = 1;
         const nl = Math.hypot(nx, ny, nz) || 1;
         // Max 1D directional convexity detects sharp mountain divides & radiating flank ribs
         let ridge = 0;
@@ -912,7 +921,7 @@ class Tilt3D {
         V[o++] = px; V[o++] = py; V[o++] = e; V[o++] = ridge;
         V[o++] = tu; V[o++] = tv;
         o++;                                     // how warm it is there: already in
-        V[o++] = nx / nl; V[o++] = ny / nl; V[o++] = nz / nl;
+        V[o++] = nx / nl; V[o++] = ny / nl; V[o++] = nz / nl; V[o++] = Up[j * NX + i];
       }
     }
     const gl = this.gl;
@@ -921,7 +930,7 @@ class Tilt3D {
   }
   // nothing on screen has changed and tiles are still on the way: draw some, without repainting the view
   waiting(v) {
-    const m = this.mesh, c = this.cache; if (!this.fresh || !this.left || !m || !c || m.world !== v.world || m.ver !== v.ver || c.ink !== INK || c.face !== v.face || this.made && performance.now() - this.paintedAt > this.wait) return false;
+    const m = this.mesh, c = this.cache; if (!this.fresh || !this.left || !m || !c || m.world !== v.world || m.ver !== v.ver || m.hills !== hillTowns(v.world) || c.ink !== INK || c.face !== v.face || this.made && performance.now() - this.paintedAt > this.wait) return false;
     this.renderSurface(v, m.b, m, false); return true;
   }
   // is the view being moved right now?
@@ -933,14 +942,14 @@ class Tilt3D {
     // the unexplored part grows smaller as the party moves: show that a few times a second
     if (misty()) seenOf(v.world.doc); const mist = misty() ? mistVer : -1, was = this.cache, late = !!was && was.mist !== mist, stale = late && now - this.paintedAt > 260; if (late && !stale) v.dirty = true;
     let m = this.mesh; const r = m ? v.s / m.s : 1, inA = (k, at, from) => (k / v.s + at - from) * m.s;
-    const fits = m && (this.gl || m.x === v.x && m.y === v.y && m.s === v.s) && m.world === v.world && m.ver === v.ver && !(stale && PLAYER) && r > .87 && r < 1.15 && !this.soft(v, now)
+    const fits = m && (this.gl || m.x === v.x && m.y === v.y && m.s === v.s) && m.world === v.world && m.ver === v.ver && m.hills === hillTowns(v.world) && !(stale && PLAYER) && r > .87 && r < 1.15 && !this.soft(v, now)
       // the ground reaches well past the edges, so a few pixels short is fine. Without that, rounding alone made it again every time
       && inA(reqB.uMin, v.x, m.x) >= m.b.uMin - 8 && inA(reqB.uMax, v.x, m.x) <= m.b.uMax + 8 && inA(reqB.vMin, v.y, m.y) >= m.b.vMin - 8 && inA(reqB.vMax, v.y, m.y) <= m.b.vMax + 8;
     if (!fits) {
-      const go = this.moving(v), needDeg = Math.max(v.tilt, v.tiltTo || 0, v._tilting ? TILT_MAX : 40), b = this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .2 : 0);
-      if (go) { const pu = (b.uMax - b.uMin) * .14, pv = (b.vMax - b.vMin) * .14; b.uMin -= pu; b.uMax += pu; b.vMin -= pv; b.vMax += pv; }
+      const go = this.moving(v), needDeg = Math.max(v.tilt, v.tiltTo || 0, v._tilting ? TILT_MAX : 40), b = this.boundsFor(v, clamp(needDeg, v.tilt, TILT_MAX), v._tilting || v.turnTo != null ? .13 : 0);
+      if (go) { const pu = (b.uMax - b.uMin) * .09, pv = (b.vMax - b.vMin) * .09; b.uMin -= pu; b.uMax += pu; b.vMin -= pv; b.vMax += pv; }
       if (this.gl) this.buildMesh(v, b);
-      m = this.mesh = { world: v.world, ver: v.ver, x: v.x, y: v.y, s: v.s, b, loose: go };
+      m = this.mesh = { world: v.world, ver: v.ver, hills: hillTowns(v.world), x: v.x, y: v.y, s: v.s, b, loose: go };
     }
     const b = m.b, c = this.cache, same = fits && !stale && c && c.ink === INK && c.tint === v.show.tint && c.face === v.face;
     // handing the picture to the graphics card is slow, so show new tiles a few times a second rather than after each one
@@ -993,15 +1002,16 @@ class Tilt3D {
       gl.uniform1i(this.loc.tex, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
       gl.enableVertexAttribArray(this.loc.pos);
-      gl.vertexAttribPointer(this.loc.pos, 4, gl.FLOAT, false, 40, 0);
+      gl.vertexAttribPointer(this.loc.pos, 4, gl.FLOAT, false, 44, 0);
+      gl.enableVertexAttribArray(this.loc.up); gl.vertexAttribPointer(this.loc.up, 1, gl.FLOAT, false, 44, 40); gl.uniform2f(this.loc.hill, v.s, v.hillFrom());
       gl.enableVertexAttribArray(this.loc.uv);
-      gl.vertexAttribPointer(this.loc.uv, 2, gl.FLOAT, false, 40, 16);
+      gl.vertexAttribPointer(this.loc.uv, 2, gl.FLOAT, false, 44, 16);
       gl.enableVertexAttribArray(this.loc.norm);
-      gl.vertexAttribPointer(this.loc.norm, 3, gl.FLOAT, false, 40, 28);
+      gl.vertexAttribPointer(this.loc.norm, 3, gl.FLOAT, false, 44, 28);
       gl.enableVertexAttribArray(this.loc.clim);
-      gl.vertexAttribPointer(this.loc.clim, 1, gl.FLOAT, false, 40, 24);
+      gl.vertexAttribPointer(this.loc.clim, 1, gl.FLOAT, false, 44, 24);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
-      gl.drawElements(gl.TRIANGLES, this.idxCount, gl.UNSIGNED_SHORT, 0);
+      gl.drawElements(gl.TRIANGLES, this.idxCount, this.idxType, 0);
       drawSolidsGL(this, v);
       g.setTransform(d, 0, 0, d, 0, 0);
       g.drawImage(this.glC, 0, 0, v.w, v.h);
@@ -1060,11 +1070,14 @@ class MapView {
   spin(u, v, back) { if (!this.turn) return [u, v]; const c = Math.cos(this.turn), s = back ? -Math.sin(this.turn) : Math.sin(this.turn); return [u * c - v * s, u * s + v * c]; }
   lean(a) { if (this.tilt <= .01 || !this.turn) return a; a += this.turn; return Math.atan(Math.tan(a)); }   // angle for writing that follows the land, never upside down
   toggleTilt() { const cur = this.tiltTo != null ? this.tiltTo : this.tilt; this.setTilt(cur > 1 ? 0 : TILT_DEFAULT, true); }
-  toScreen(x, y, elev) {
+  // the hill of a town, in pixels up from where the middle of the view stands: the view rides over it, so what it looks at stays in the middle
+  hillFrom() { if (!(this.s > HILL_FROM) || !this.world || !this.t3d || !this.t3d.gl) return 0; const K = this.hillK, l = hillTowns(this.world); if (K && K.x === this.x && K.y === this.y && K.l === l) return K.up; this.hillK = { x: this.x, y: this.y, l, up: hillUp(this.world, this.x, this.y) }; return this.hillK.up; }
+  hillPx(x, y) { return this.s > HILL_FROM && this.world && this.t3d && this.t3d.gl ? (hillUp(this.world, x, y) - this.hillFrom()) * this.s : 0; }
+  toScreen(x, y, elev, hill) {
     let u = (x - this.x) * this.s, v = (y - this.y) * this.s;
     if (this.tilt <= .01) return [u + this.w / 2, v + this.h / 2]; [u, v] = this.spin(u, v);
     const e = elev !== undefined ? elev : (this.world && x >= 0 && x <= WW && y >= 0 && y <= WH ? elevAt(this.world.T, x, y) : 0);
-    const z = this.rise(e), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
+    const z = this.rise(e) + (hill !== undefined ? hill : this.hillPx(x, y)), rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
     const depth = Math.max(F * .14, F - v * st - z * ct), yc = v * ct - z * st;
     return [this.w / 2 + (u * F) / depth, this.h / 2 + (yc * F) / depth];
   }
@@ -1072,7 +1085,9 @@ class MapView {
     if (this.tilt <= .01) return [(px - this.w / 2) / this.s + this.x, (py - this.h / 2) / this.s + this.y];
     const sx = px - this.w / 2, sy = py - this.h / 2, rad = this.tilt * Math.PI / 180, st = Math.sin(rad), ct = Math.cos(rad), F = this.tiltFocal();
     const denom = Math.max(F * .14, F * ct + sy * st);
-    const q = this.spin(sx * F * ct / denom, sy * F / denom, true); return [this.x + q[0] / this.s, this.y + q[1] / this.s];
+    let q = this.spin(sx * F * ct / denom, sy * F / denom, true), at = [this.x + q[0] / this.s, this.y + q[1] / this.s]; if (!(this.s > HILL_FROM)) return at;
+    // on the hill of a town: guess, see how high it is there, and guess again
+    for (let i = 0; i < 5; i++) { const z = this.hillPx(at[0], at[1]); if (!z && !i) break; const g = (sy * F - sy * z * ct + F * z * st) / denom, d = Math.max(F * .14, F - g * st - z * ct); q = this.spin(sx * d / F, g, true); at = [this.x + q[0] / this.s, this.y + q[1] / this.s]; } return at;
   }
   limit() { this.s = clamp(this.s, this.smin, SMAX); const mx = this.w * .55 / this.s, my = this.h * .4 / this.s; this.x = clamp(this.x, Math.min(WW / 2, -mx + this.w / 2 / this.s), Math.max(WW / 2, WW + mx - this.w / 2 / this.s)); this.y = clamp(this.y, Math.min(WH / 2, -my + this.h / 2 / this.s), Math.max(WH / 2, WH + my - this.h / 2 / this.s)); }
   zoomAt(px, py, f) { const b = this.zoomTo ? this.zoomTo.s : this.s; this.autoHome = false; this.anim = null; this.zoomTo = { s: clamp(b * f, this.smin, SMAX), px, py }; }

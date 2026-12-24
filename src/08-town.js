@@ -164,7 +164,7 @@ const houseLow = b => clamp(Math.sqrt(Math.abs(polyArea(b.p))) * .34, .0045, .01
 const houseTall = (b, st) => { const h = houseLow(b), k = st ? FOLK_TALL[st] : 1; return Math.max(h * k, .0073 + (h - .0036) * .62 * k); };
 const doorAt = l => { const n = Math.min(8, Math.floor(l / .0065)); return n < 1 ? null : l * (((n >> 1) + .5) / n); };
 function wallSolid(C, b, poi, theme, above) {   // above: seen on the flat map, where only the walls to the south show
-  const S = solidOf(...b.m), h = houseTall(b), T = TALL, z = curbOf(C, b) ? CURB_Z : 0, dark = DARK_MOOD.test(theme), plain = !folkStyle(poi.folk); S.bits = true; let done = 0;
+  const S = solidOf(...b.m), h = houseTall(b), T = TALL, z = curbOf(C, b) ? CURB_Z : 0, dark = DARK_MOOD.test(theme), plain = !folkStyle(poi.folk); S.bits = true; S.wall = h; let done = 0;
   const cloth = { pirate: 'blue', desert: 'violet', magi: 'violet', fey: 'teal', norse: 'blue', dark: 'iron', shadow: 'violet' }[theme] || ['crimson', 'blue', 'green'][Math.floor(hash01(43, Math.round(b.m[0] * 9999), 1) * 3)], F = frontsOf(C, b), best = F.reduce((m, f) => f[5] > m[5] ? f : m, F[0]);
   F.forEach((f, i) => {
     const [a, , u, n, l, room] = f, d = doorAt(l); if (d == null || room < .006 || above && n[1] < .2) return; const ang = Atan2(u[1], u[0]), P = (s, o) => [a[0] + u[0] * s + n[0] * o, a[1] + u[1] * s + n[1] * o], box = (s, o, w, e, z0, z1, c) => solidBlock(S, slab(...P(s, o), w, e, ang), z0, z1, c);
@@ -177,7 +177,7 @@ function wallSolid(C, b, poi, theme, above) {   // above: seen on the flat map, 
   }); return S.faces.length ? S : null;
 }
 function lineSolid(C, [x, y, u, v, z, k], theme) {   // from wall to wall: washing, or little flags
-  const S = solidOf((x + u) / 2, (y + v) / 2), l = dist(x, y, u, v), a = Atan2(v - y, u - x), n = Math.max(4, Math.floor(l / .0017)), sag = t => z - Sin(t * Math.PI) * .0005; S.bits = true; const at = t => [lerp(x, u, t), lerp(y, v, t)];
+  const S = solidOf((x + u) / 2, (y + v) / 2), l = dist(x, y, u, v), a = Atan2(v - y, u - x), n = Math.max(4, Math.floor(l / .0017)), sag = t => z - Sin(t * Math.PI) * .0005; S.bits = S.follow = true; const at = t => [lerp(x, u, t), lerp(y, v, t)];
   for (let i = 0; i < 6; i++) { const p = at(i / 6), q = at((i + 1) / 6), e = [-Sin(a) * .00004, Cos(a) * .00004]; S.faces.push({ p: [[p[0] - e[0], p[1] - e[1], sag(i / 6)], [q[0] - e[0], q[1] - e[1], sag((i + 1) / 6)], [q[0] + e[0], q[1] + e[1], sag((i + 1) / 6)], [p[0] + e[0], p[1] + e[1], sag(i / 6)]], c: 'rope', n: [0, 0, 1] }); }
   const cols = DARK_MOOD.test(theme) ? ['pale', 'iron', 'violet'] : k ? ['crimson', 'gold', 'blue', 'green'] : ['pale', 'blue', 'pale', 'crimson', 'sack']; for (let i = 0; i < n - 1; i++) { const t = (i + 1) / n, q = at(t), h = hash01(45, Math.round(x * 9999) + i, Math.round(y * 9999)), Z = sag(t); if (k) { const w = .0005, c = Cos(a) * w, s = Sin(a) * w; S.faces.push({ p: [[q[0] - c, q[1] - s, Z], [q[0] + c, q[1] + s, Z], [q[0], q[1], Z - .0011]], c: cols[i % cols.length], n: [-Sin(a), Cos(a), 0] }); } else if (h > .2) solidBlock(S, slab(q[0], q[1], .0011, .00006, a), Z - .0009 - h * .0007, Z, cols[Math.floor(h * 97) % cols.length]); }
   return S;
@@ -231,7 +231,7 @@ function townOut(v, C, poi) {
   }
   const th = C.things, theme = world.doc.params.theme, M = new Map(), l = [], put = (near, x, y, make) => {
     const i = Math.floor(x / OUT_BLOCK), j = Math.floor(y / OUT_BLOCK), id = [poi.id, 'out', near, i, j].join('|'); let c = M.get(id);
-    if (!c) { M.set(id, c = { id, x: poi.x, y: poi.y, folk: poi.folk, m: [(i + .5) * OUT_BLOCK, (j + .5) * OUT_BLOCK], r: OUT_BLOCK, from: near === 2 ? DRESS_FROM : near ? 2200 : OUT_FROM, fine: near ? 2600 : 1500, todo: [], made: null, list() { if (!this.made) this.made = this.todo.map(f => f()).filter(Boolean); return this.made; } }); l.push(c); } c.todo.push(make);
+    if (!c) { M.set(id, c = { id, x: poi.x, y: poi.y, folk: poi.folk, C, m: [(i + .5) * OUT_BLOCK, (j + .5) * OUT_BLOCK], r: OUT_BLOCK, from: near === 2 ? DRESS_FROM : near ? 2200 : OUT_FROM, fine: near ? 2600 : 1500, todo: [], made: null, list() { if (!this.made) this.made = this.todo.map(f => f()).filter(Boolean); return this.made; } }); l.push(c); } c.todo.push(make);
   };
   for (const q of th.l) put(BIG_OUT.has(q[5]) ? 0 : 1, q[0], q[1], () => thingSolid(q, null, q[6] ? 1.3 : 1));
   for (const q of th.lines) put(1, q[0], q[1], () => lineSolid(C, q, theme));
