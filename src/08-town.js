@@ -228,10 +228,11 @@ function townOut(v, C, poi) {
   }
   const th = C.things, theme = world.doc.params.theme, M = new Map(), l = [], put = (near, x, y, make) => {
     const i = Math.floor(x / OUT_BLOCK), j = Math.floor(y / OUT_BLOCK), id = [poi.id, 'out', near, i, j].join('|'); let c = M.get(id);
-    if (!c) { M.set(id, c = { id, x: poi.x, y: poi.y, folk: poi.folk, m: [(i + .5) * OUT_BLOCK, (j + .5) * OUT_BLOCK], r: OUT_BLOCK, from: near ? 2200 : OUT_FROM, fine: near ? 2600 : 1500, todo: [], made: null, list() { if (!this.made) this.made = this.todo.map(f => f()).filter(Boolean); return this.made; } }); l.push(c); } c.todo.push(make);
+    if (!c) { M.set(id, c = { id, x: poi.x, y: poi.y, folk: poi.folk, m: [(i + .5) * OUT_BLOCK, (j + .5) * OUT_BLOCK], r: OUT_BLOCK, from: near === 2 ? DRESS_FROM : near ? 2200 : OUT_FROM, fine: near ? 2600 : 1500, todo: [], made: null, list() { if (!this.made) this.made = this.todo.map(f => f()).filter(Boolean); return this.made; } }); l.push(c); } c.todo.push(make);
   };
   for (const q of th.l) put(BIG_OUT.has(q[5]) ? 0 : 1, q[0], q[1], () => thingSolid(q, null, q[6] ? 1.3 : 1));
   for (const q of th.lines) put(1, q[0], q[1], () => lineSolid(C, q, theme));
   if (!poi.ruined) for (const b of C.buildings) if (b.t !== undefined) put(b.shop ? 0 : 1, b.m[0], b.m[1], () => wallSolid(C, b, poi, theme));
+  if (!poi.ruined) for (const S of citySolids(C, poi, theme, world.T)) if (S.house) put(2, S.x, S.y, () => trimSolid(C, S.house, poi, theme, 2));
   C.out = { key, l }; return l;
 }

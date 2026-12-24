@@ -23,6 +23,7 @@ const SOLID_LEAN = .62;                          // how far up the page a mile o
 let SOLID_TOWN = 150, SOLID_SITE = 60;           // tile scale at which models take over from flat shapes
 
 const solidOf = (x, y) => ({ x, y, sort: y, faces: [], base: null, h: 0 });
+const DRESS_FROM = 1400;                         // the scale from which houses show their shutters and beams
 let TINY = false;                                // while set, new faces are details too small to draw from far off
 const tiny = f => { const was = TINY; TINY = true; f(); TINY = was; };
 function solidFace(S, pts, c, n, win) {
@@ -83,6 +84,10 @@ function solidColor(c, k, poi) {              // without k: the color before lig
   v = k == null || unlit(c) ? b : INK.dark && !col ? mixCol(b, INK.ink, (k - .3) * .3) : mixCol(b, INK.dark ? '#000000' : INK.ink, (1 - k) * (col ? .62 : .42));
   solidCols.set(key, v); return v;
 }
+// a place on a wall with these four corners, u along and v up
+const onWall = (a, b, B, A, u, v) => [0, 1, 2].map(i => lerp(lerp(a[i], b[i], u), lerp(A[i], B[i], u), v));
+// a house with its windows, shutters and beams, which go behind the edge of its roof
+function dressed(S) { if (S.full) return S.full; const t = S.dress(), F = S.faces; return S.full = t ? [...F.slice(0, S.eave).map(f => ({ ...f, win: 0 })), ...t.faces, ...F.slice(S.eave)] : F; }
 // at(x, y, z, S) gives the place on screen; eye is the direction to the viewer
 function drawSolids(...a) { for (const _ of solidSteps(...a)); }
 // flat: [cx, cy, s] on the untilted map, where the sums are simple enough to do without `at`
@@ -103,14 +108,14 @@ function* solidSteps(g, list, at, eye, s, poi, flat) {
     if (a < 0) p.reverse(); p.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]));
   } }
   g.fillStyle = INK.dark ? '#000' : INK.ink; g.globalAlpha = shadowInk() * SUN.dark; g.fill(); g.globalAlpha = 1; g.strokeStyle = INK.ink; const lw = clamp(s / 620, .55, 2);
-  for (const S of list) { if (++nth % 25 === 0) yield; let round = false; for (const f of S.faces) {
+  for (const S of list) { if (++nth % 25 === 0) yield; let round = false; for (const f of S.dress && s > DRESS_FROM ? dressed(S) : S.faces) {
     // rounded things: one line around the whole, then the faces without lines between them
     if (f.soft && !round) { round = true; g.beginPath(); for (const q of S.faces) if (q.soft && q.n[0] * eye[0] + q.n[1] * eye[1] + q.n[2] * eye[2] > .001) { q.p.forEach((v, i) => { const w = at(v[0], v[1], v[2] || 0, S); i ? g.lineTo(w[0], w[1]) : g.moveTo(w[0], w[1]); }); g.closePath(); } g.lineWidth = lw * 2.2; g.stroke(); }
     if (f.tiny && !fine || f.n[0] * eye[0] + f.n[1] * eye[1] + f.n[2] * eye[2] <= .001) continue;
-    path(f.p, S); if (f.ink !== INK || f.sun !== SUN || f.folk !== (poi && poi.folk)) { f.ink = INK; f.sun = SUN; f.folk = poi && poi.folk; f.col = S.bits && BITS[f.c] ? bitLit(f.c, litBy(f.n, L)) : solidColor(f.c, litBy(f.n, L), poi); } g.fillStyle = f.col; g.fill(); if (f.soft) { g.strokeStyle = f.col; g.lineWidth = .7; g.stroke(); g.strokeStyle = INK.ink; continue; } g.lineWidth = S.bits ? lw * .4 : lw; g.stroke();
+    path(f.p, S); if (f.ink !== INK || f.sun !== SUN || f.folk !== (poi && poi.folk)) { f.ink = INK; f.sun = SUN; f.folk = poi && poi.folk; f.col = (S.bits || f.over) && BITS[f.c] ? bitLit(f.c, litBy(f.n, L)) : solidColor(f.c, litBy(f.n, L), poi); } g.fillStyle = f.col; g.fill(); if (f.soft) { g.strokeStyle = f.col; g.lineWidth = .7; g.stroke(); g.strokeStyle = INK.ink; continue; } if (f.over && s < DRESS_FROM * 3) continue; g.lineWidth = S.bits || f.over ? lw * .4 : lw; g.stroke();
     if (f.win && s > 700 && f.n[1] > .25) {       // windows, and a door in the longest wall
-      const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l;
-      for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), e = (u, v) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u), z0 + h * v]; path([e(t - w, door ? 0 : .4), e(t + w, door ? 0 : .4), e(t + w, door ? .62 : .75), e(t - w, door ? .62 : .75)], S); g.fillStyle = door ? solidColor('wood', .5) : INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink; g.fill(); }
+      const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0011 / l, [, , B2, D2] = f.p;
+      for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), e = (u, z) => onWall(a, b, B2, D2, u, z / h); const [z1, z2] = door ? [0, Math.min(.0055, h * .72)] : [Math.min(.0026, h * .4), Math.min(.0046, h * .72)]; path([e(t - w, z1), e(t + w, z1), e(t + w, z2), e(t - w, z2)], S); g.fillStyle = door ? solidColor('wood', .5) : INK.ground ? mixCol(INK.ink, INK.sea, .35) : INK.ink; g.fill(); }
     }
   } }
   g.restore();
@@ -126,21 +131,22 @@ function citySolids(C, poi, theme, T) {
   const gatehouse = (x, y, u, half, r, h) => { for (const d of [-half, half]) tower([x + u[0] * d, y + u[1] * d], r, h, true); if (!ruined) solidBlock(add(x, y, .05), slab(x, y, half * 2, r * 1.3, Math.atan2(u[1], u[0])), h * .55, h * .82, 'stone'); };
   for (const b of C.buildings) {
     if (ruined && b.t < .4) continue; const S = add(b.m[0], b.m[1], .04), k = hue(b.m), size = Math.sqrt(Math.abs(polyArea(b.p))), h = clamp(size * .34, .0045, .011) * (.8 + k * .5), roof = b.shop ? 'shop' : 'R' + Math.floor(k * 64);
-    if (!st) solidBlock(S, b.p, 0, ruined ? h * .7 : h, 'wall', ruined ? 'gone' : null, !ruined); if (ruined) continue;
+    if (!st) solidBlock(S, b.p, 0, ruined ? h * .7 : h, 'wall', ruined ? 'gone' : null, !ruined); if (ruined) continue; S.house = b; S.eave = S.faces.length;
     if (st) folkHouse(S, b, h, size, k, roof, st); else solidRoof(S, b.p, h, h + clamp(size * .3, .004, .01), roof, 'wall', b.t > .5 ? .22 : 0);
     if (b.deco && theme === 'steam') { const x = b.m[0] + size * .15, y = b.m[1]; solidBlock(S, slab(x, y, .004, .004), h, h + .022, 'stone', 'dark'); }
+    const top = chimneySolid(C, b, poi, theme); if (top) out.push(top);
     if (b.deco && theme === 'magi') solidSpire(S, ngon(b.m[0], b.m[1], .004, 5), h + .004, h + .026, 'rift');
   }
   const H = k => (MARK_H[k] || .026) * (ruined ? .55 : 1);
   for (const k of C.marks) if (!k.own) {
-    const S = add(k.m[0], k.m[1], .16), h = H(k.kind), i = Math.floor(hue(k.m) * 64); solidBlock(S, k.p, 0, h, k.kind === 'barracks' || k.kind === 'prison' || k.kind === 'arena' ? 'stone' : st ? FOLK_WALL[st] : 'wall', 'stone', !ruined); if (ruined) continue;
+    const S = add(k.m[0], k.m[1], .16), h = H(k.kind), i = Math.floor(hue(k.m) * 64); solidBlock(S, k.p, 0, h, k.kind === 'barracks' || k.kind === 'prison' || k.kind === 'arena' ? 'stone' : st ? FOLK_WALL[st] : 'wall', 'stone', !ruined); if (ruined) continue; S.house = k; S.eave = S.faces.length;
     if (k.court) { solidFace(S, k.court.map(q => [q[0], q[1], h + .0008]), 'cloth', [0, 0, 1]); continue; }
-    if (st && k.kind !== 'prison') { folkRoof(S, k.p, h, .014, 'R' + i, st, hue(k.m), true); if (k.kind === 'academy' || k.kind === 'chapel' || k.kind === 'civic') { const r = k.kind === 'chapel' ? .006 : .009; folkTower(S, k.m[0], k.m[1], r, h, h + (k.kind === 'chapel' ? .026 : .036), 'R' + i, st); } continue; }
+    if (st && k.kind !== 'prison') { folkRoofs(S, k.p, h, .014, 'R' + i, st, hue(k.m), true); if (k.kind === 'academy' || k.kind === 'chapel' || k.kind === 'civic') { const r = k.kind === 'chapel' ? .006 : .009; folkTower(S, k.m[0], k.m[1], r, h, h + (k.kind === 'chapel' ? .026 : .036), 'R' + i, st); } continue; }
     if (k.kind === 'academy') { let r = Math.sqrt(Math.abs(polyArea(k.p))) * .36; solidBlock(S, ngon(k.m[0], k.m[1], r, 12), h, h + .008, 'wall'); for (let j = 0; j < 4; j++) { const a = j / 4 * 1.571, b = (j + 1) / 4 * 1.571; solidRise(S, ngon(k.m[0], k.m[1], r * Math.cos(a), 12), h + .008 + r * .8 * Math.sin(a), ngon(k.m[0], k.m[1], Math.max(.0005, r * Math.cos(b)), 12), h + .008 + r * .8 * Math.sin(b), 'R' + i, null); } }
     else if (k.kind === 'chapel') { solidRoof(S, k.p, h, h + .012, 'R' + i, 'wall'); const p = slab(k.m[0], k.m[1], .008, .008); solidBlock(S, p, h, h + .022, 'wall'); solidSpire(S, p, h + .022, h + .042, 'R' + i); }
     else if (k.kind !== 'prison') { k.p.length === 4 ? solidRoof(S, k.p, h, h + .014, 'R' + i, 'wall', .25) : solidRise(S, k.p, h, shrink(k.p, .55, k.m), h + .012, 'R' + i, 'R' + i); if (k.kind === 'civic') { const p = slab(k.m[0], k.m[1], .013, .013); solidBlock(S, p, h, h + .034, 'wall'); solidSpire(S, p, h + .034, h + .052, 'R' + i); } }
   }
-  if (C.temple) { const S = add(C.temple.m[0], C.temple.m[1], .2), h = H('temple'), m = polyMid(C.temple.p); solidBlock(S, C.temple.p, 0, h, st ? FOLK_WALL[st] : 'wall', ruined ? 'gone' : 'R1', !ruined); if (st) { folkRoof(S, C.temple.p, h, .016, 'R1', st, .6, true); folkTower(S, m[0], m[1], .014, h, h + .044, 'R1', st); } else if (!ruined) { solidRise(S, C.temple.p, h, shrink(C.temple.p, .5, m), h + .012, 'R1', 'R1'); const p = ngon(m[0], m[1], .014); solidBlock(S, p, h, h + .036, 'wall'); solidSpire(S, ngon(m[0], m[1], .016), h + .036, h + .08, 'R1'); } }
+  if (C.temple) { const S = add(C.temple.m[0], C.temple.m[1], .2), h = H('temple'), m = polyMid(C.temple.p); solidBlock(S, C.temple.p, 0, h, st ? FOLK_WALL[st] : 'wall', ruined ? 'gone' : 'R1', !ruined); if (!ruined) { S.house = C.temple; S.eave = S.faces.length; } if (st) { folkRoofs(S, C.temple.p, h, .016, 'R1', st, .6, true); folkTower(S, m[0], m[1], .014, h, h + .044, 'R1', st); } else if (!ruined) { solidRise(S, C.temple.p, h, shrink(C.temple.p, .5, m), h + .012, 'R1', 'R1'); const p = ngon(m[0], m[1], .014); solidBlock(S, p, h, h + .036, 'wall'); solidSpire(S, ngon(m[0], m[1], .016), h + .036, h + .08, 'R1'); } }
   if (C.castle) {
     const K = { wall: C.castle.wall, keep: shrink(C.castle.keep, .7) }; const G = C.castle.gate; K.wall.forEach((q, i) => { const to = K.wall[(i + 1) % K.wall.length]; if (!G || G.k !== i) return wall(q, to, .008, .032); wall(q, [G.x - G.u[0] * .02, G.y - G.u[1] * .02], .008, .032); wall([G.x + G.u[0] * .02, G.y + G.u[1] * .02], to, .008, .032); gatehouse(G.x, G.y, G.u, .023, .009, .04); }); for (const q of K.wall) tower(q, .012, .046, true);
     const m = polyMid(K.keep), S = add(m[0], m[1], .2); solidBlock(S, K.keep, 0, ruined ? .03 : .062, 'stone', ruined ? 'gone' : 'stone', !ruined); if (!ruined) { const p = shrink(K.keep, .55); solidBlock(S, p, .062, .078, 'wall', null); solidRise(S, p, .078, shrink(p, .3), .1, 'R0', 'R0'); }
@@ -150,6 +156,7 @@ function citySolids(C, poi, theme, T) {
     for (const q of C.wall) wall([q[0], q[1]], [q[2], q[3]], .009, .022); for (const q of C.towers) tower(q, .011, .032, true);
     for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1; if (q === C.front) { gatehouse(q[0], q[1], [-q[1] / l, q[0] / l], .031, .012, .044); continue; } for (const d of [-.015, .015]) tower([q[0] - q[1] / l * d, q[1] + q[0] / l * d], .009, .038, false); }
   }
+  for (const S of out) if (S.house) { const b = S.house; S.dress = () => trimSolid(C, b, poi, theme, 2, true); }
   for (const b of C.bridges) bridgeSolids(add, b, poi);
   townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add); portSolids(C, poi, theme, add);
   return out;
@@ -352,11 +359,12 @@ function solidBuffers(t3, list, q, T) {
   for (const S of q.make ? q.make() : list) {    // a grove is modelled only for this, and not kept
     const e = elevAt(T, q.x + (S.g ? S.g[0] : S.x), q.y + (S.g ? S.g[1] : S.y)), put = (A, p, c, n) => A.add(p, e, c, n);
     for (const f of S.faces) {
+      if (f.over) { const c = rgbOf(BITS[f.c] ? bitLit(f.c, 1) : solidColor(f.c, null, q)), nn = [...f.n.map(v => Math.round(v * 127)), 127]; for (const t of cutPoly(f.p)) for (const v of t) put(win, v, c, nn); continue; }
       const bit = S.bits && BITS[f.c], c = bit ? rgbOf(bitLit(f.c, 1)) : base(f.c), edge = S.bits ? c.map((k, i) => lerp(k, ink[i], .6)) : ink, nn = [...f.n.map(v => Math.round(v * 127)), unlit(f.c) ? 0 : 127]; for (const t of f.cut || (f.cut = cutPoly(f.p))) for (const v of t) put(face, v, c, nn);
       if (f.soft) { for (const t of f.cut) for (const p of t) { const m = S.mid, d = Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2]) || 1, k = 1 + S.rim / d; put(rim, p.map((c, i) => m[i] + (c - m[i]) * k), ink, none); } continue; }   // a slightly bigger shape in ink, set just behind, shows as an outline
       for (let i = 0; i < f.p.length; i++) { put(line, f.p[i], edge, none); put(line, f.p[(i + 1) % f.p.length], edge, none); }
-      if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0022 / l, o = .00012;
-        for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, v) => [lerp(a[0], b[0], u) + f.n[0] * o, lerp(a[1], b[1], u) + f.n[1] * o, z0 + h * v], k = [at(t - w, door ? 0 : .4), at(t + w, door ? 0 : .4), at(t + w, door ? .62 : .75), at(t - w, door ? .62 : .75)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
+      if (f.win) { const [a, b, , d] = f.p, l = dist(a[0], a[1], b[0], b[1]), n = Math.min(8, Math.floor(l / .0065)), z0 = a[2], h = (d ? d[2] : z0) - z0; if (n < 1 || h <= 0) continue; const w = .0011 / l, o = .00012, [, , B2, D2] = f.p;
+        for (let i = 0; i < n; i++) { const t = (i + .5) / n, door = i === (n >> 1), at = (u, z) => { const p = onWall(a, b, B2, D2, u, z / h); return [p[0] + f.n[0] * o, p[1] + f.n[1] * o, p[2]]; }, [z1, z2] = door ? [0, Math.min(.0055, h * .72)] : [Math.min(.0026, h * .4), Math.min(.0046, h * .72)], k = [at(t - w, z1), at(t + w, z1), at(t + w, z2), at(t - w, z2)]; for (const j of [0, 1, 2, 0, 2, 3]) put(win, k[j], door ? wood : dark, none); } }
     }
   }
   B = { at: P.frame, list, ink: INK, T, x: q.x, y: q.y, folk: q.folk, corners: face.n + line.n + win.n + rim.n, parts: [face, line, win, rim].map(A => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, A.data, gl.STATIC_DRAW); return { b, n: A.n }; }) };
