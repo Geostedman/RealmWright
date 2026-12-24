@@ -4635,7 +4635,7 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
     const isBoss = tok.role === 'boss';
     const npc = tok.role === 'npc', r = P * (isBoss ? .52 : npc ? .43 : .44);
     const active = tok.id === hoverId || tok.id === dragId || opt && opt.held === tok.id, hero = tok.role === 'hero', picked = opt && opt.sel && opt.sel.has(tok.id);
-    g.save();
+    g.save(); if (tok.veil) g.globalAlpha = .5;
     if (tok.dead) g.globalAlpha = .48;
     // Soft tabletop drop shadow
     g.fillStyle = 'rgba(0,0,0,0.26)';
@@ -7645,7 +7645,7 @@ function stashDialog() {
 }
 
 // ----- buying and selling. The shop window itself is in 09-shops.js -----
-const dayNow = () => (root.trek || {}).day || 0, soldKey = (poi, s, w) => [hereId(), poi.id, s.id, w.name].join('|');
+const dayNow = () => (root.trek || {}).day || 0, soldKey = (poi, s, w) => [hereId(), (s.hails || poi).id, s.id, w.name].join('|');
 const soldCount = k => { const q = (root.sold || {})[k]; return q && dayNow() - q[1] < 14 ? q[0] : 0; };
 const wareLeft = (poi, s, w) => w.left ? Math.max(0, w.left - soldCount(soldKey(poi, s, w))) : Infinity;
 const SERVED = ['supper', 'drink', 'rooms', 'hot', 'body', 'bank'], SERVICE = /\bper (day|night|week|month|hundred|head|mile|crate|cartload)\b|\bread\b|\btuning\b|\brepair|for tonight|\bfuneral|mourners|\bdrawn\b|\bmending\b|\bmended\b|\btar a hull|\bpatch a hole|grave guard|appraisal|\bticket\b|table for|porters|dealt with|written for you|question answered|omen explained/i;
@@ -7772,7 +7772,7 @@ function ledgerClick(b) {
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-book],[data-hand],[data-fame],[data-loot],[data-chat]'); if (b && !PLAYER) ledgerClick(b); });
 // for player copies: the score that sets prices and pay, and nothing else
 function hideLedger(d) {
-  for (const k of ['pack', 'sold', 'looted', 'fameWhy', 'deeds', 'tale', 'session', 'recaps', 'handouts', 'folk', 'checklist']) delete d[k]; if (!d.fame) return; const hid = new Set((d.guilds || []).filter(g => g.secret).map(g => 'g:' + g.id)); d.fame = Object.fromEntries(Object.entries(d.fame).filter(q => !hid.has(q[0]))); if (!feat('fame')) delete d.fame;
+  for (const k of ['pack', 'sold', 'looted', 'fameWhy', 'deeds', 'tale', 'session', 'recaps', 'handouts', 'folk', 'checklist', 'troupe', 'placed']) delete d[k]; if (!d.fame) return; const hid = new Set((d.guilds || []).filter(g => g.secret).map(g => 'g:' + g.id)); d.fame = Object.fromEntries(Object.entries(d.fame).filter(q => !hid.has(q[0]))); if (!feat('fame')) delete d.fame;
 }
 ICONS.bag = 'M8 8c-5 4-6 13-2 13h12c4 0 3-9-2-13z M8 8L6 3h12l-2 5z';
 ICONS.book = 'M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1z M12 6v14';
@@ -9118,8 +9118,8 @@ function talkDialog(w) {
     <section><h3>A rumor</h3><p>“${esc(S.rumor.text)}”</p><p class="secret"><b>Only you know:</b> ${esc(S.rumor.truth)}${S.rumor.at ? ` ${esc(cap1(where(S.rumor.at)))}.` : ''}</p><div class="acts">${k.r ? '<span class="tag">The party has heard this</span>' : `<button type="button" class="btn small solid" data-t="r">Tell the party</button>`}${map_(S.rumor.at)}</div></section>
     ${S.want.at ? `<section><h3>A want: ${esc(S.want.title.replace(/^./, c => c.toLowerCase()))}</h3><p>“${esc(S.want.text)}”</p><p class="note">${esc(cap1(where(S.want.at)))}. Offers ${esc(S.want.pay)}.</p><div class="acts">${on === 'taken' ? '<span class="tag">The party is on it</span><button type="button" class="btn small solid" data-t="done">Mark as done</button>' : on === 'done' ? '<span class="tag">Done, with thanks</span>' : feat('jobs') ? '<button type="button" class="btn small solid" data-t="w">Party agrees to help</button>' : ''}${map_(S.want.at)}</div></section>` : ''}
     <section><h3>A secret</h3><p class="secret">${esc(S.secret.text)}${S.secret.at ? ` ${esc(cap1(where(S.secret.at)))}.` : ''}</p><div class="acts">${k.s ? '<span class="tag">The party knows</span>' : `<button type="button" class="btn small" data-t="s">${S.secret.hidden ? 'They find out, and it goes on the map' : 'They find out'}</button>`}${map_(S.secret.at)}</div></section>
-    <div class="end">${w.tok ? '<button type="button" class="btn" data-t="move">Move them</button>' : ''}${w.tok && sellerOf(dun.tokens.find(t => t.id === w.tok)) ? '<button type="button" class="btn" data-t="shop">See what they sell</button>' : ''}<button class="btn solid">Done</button></div></form>`;
-    const c = $('canvas', d), t = w.tok && dun.tokens.find(q => q.id === w.tok); drawFace(c.getContext('2d'), 56, 56, 54, w.folk, t && t.face || hashStr(w.name)); $('.talk', d).onclick = act;
+    <div class="end">${typeof castBtns === 'function' ? castBtns(w) : ''}${w.tok ? '<button type="button" class="btn" data-t="move">Move them</button>' : ''}${w.tok && sellerOf(dun.tokens.find(t => t.id === w.tok)) ? '<button type="button" class="btn" data-t="shop">See what they sell</button>' : ''}<button class="btn solid">Done</button></div></form>`;
+    const c = $('canvas', d), t = w.tok && dun.tokens.find(q => q.id === w.tok); drawFace(c.getContext('2d'), 56, 56, 54, w.folk, t && t.face || (w.face != null ? w.face : hashStr(w.name))); $('.talk', d).onclick = act;
   };
   const act = e => {
     const b = e.target.closest('[data-t]'); if (!b) return; const a = b.dataset.t; if (a === 'r') { know({ r: 1 }); draw(); } if (a === 's') { know({ s: 1 }); draw(); }
@@ -11722,9 +11722,9 @@ function fogLayer() {
 // ---------- the adventurers: kept on the world, so their hit points carry from one encounter to the next ----------
 // up to two letters for a marker: 'Brakka' gives BR, 'Ilsa Vane' gives IV
 const initials = n => { const w = n.trim().split(/\s+/).filter(Boolean); return (w.length > 1 ? w[0][0] + w[w.length - 1][0] : (w[0] || '?').slice(0, 2)).toUpperCase(); };
-const visTokens = () => dun && dun.tokens ? dun.tokens.filter(t => t.role === 'hero' || dun.showEnemies && dun.gm || t.role === 'npc' && npcSeen(t)) : [];
+const visTokens = () => dun && dun.tokens ? dun.tokens.filter(t => t.role === 'hero' || dun.showEnemies && dun.gm || t.role === 'npc' && (npcSeen(t) || t.veil && dun.gm && !PLAYER)) : [];
 // players see townsfolk wherever there is no fog
-const npcSeen = t => (PLAYER || dun.showEnemies) && (!dun.fog || fogClear(t));
+const npcSeen = t => !t.veil && (PLAYER || dun.showEnemies) && (!dun.fog || fogClear(t));
 // the floor a flight of stairs leads to. Towers climb as the numbers rise, dungeons go down
 const stairTo = (D, s) => s.dir === 'in' ? null : s.to != null ? s.to : D.level + ((s.dir === 'up') === (D.layout === 'tower') ? 1 : -1);
 function heroTokens(D, taken, from) {

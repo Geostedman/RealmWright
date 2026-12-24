@@ -446,9 +446,9 @@ function fogLayer() {
 // ---------- the adventurers: kept on the world, so their hit points carry from one encounter to the next ----------
 // up to two letters for a marker: 'Brakka' gives BR, 'Ilsa Vane' gives IV
 const initials = n => { const w = n.trim().split(/\s+/).filter(Boolean); return (w.length > 1 ? w[0][0] + w[w.length - 1][0] : (w[0] || '?').slice(0, 2)).toUpperCase(); };
-const visTokens = () => dun && dun.tokens ? dun.tokens.filter(t => t.role === 'hero' || dun.showEnemies && dun.gm || t.role === 'npc' && npcSeen(t)) : [];
+const visTokens = () => dun && dun.tokens ? dun.tokens.filter(t => t.role === 'hero' || dun.showEnemies && dun.gm || t.role === 'npc' && (npcSeen(t) || t.veil && dun.gm && !PLAYER)) : [];
 // players see townsfolk wherever there is no fog
-const npcSeen = t => (PLAYER || dun.showEnemies) && (!dun.fog || fogClear(t));
+const npcSeen = t => !t.veil && (PLAYER || dun.showEnemies) && (!dun.fog || fogClear(t));
 // the floor a flight of stairs leads to. Towers climb as the numbers rise, dungeons go down
 const stairTo = (D, s) => s.dir === 'in' ? null : s.to != null ? s.to : D.level + ((s.dir === 'up') === (D.layout === 'tower') ? 1 : -1);
 function heroTokens(D, taken, from) {

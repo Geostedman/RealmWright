@@ -88,7 +88,7 @@ function stashDialog() {
 }
 
 // ----- buying and selling. The shop window itself is in 09-shops.js -----
-const dayNow = () => (root.trek || {}).day || 0, soldKey = (poi, s, w) => [hereId(), poi.id, s.id, w.name].join('|');
+const dayNow = () => (root.trek || {}).day || 0, soldKey = (poi, s, w) => [hereId(), (s.hails || poi).id, s.id, w.name].join('|');
 const soldCount = k => { const q = (root.sold || {})[k]; return q && dayNow() - q[1] < 14 ? q[0] : 0; };
 const wareLeft = (poi, s, w) => w.left ? Math.max(0, w.left - soldCount(soldKey(poi, s, w))) : Infinity;
 const SERVED = ['supper', 'drink', 'rooms', 'hot', 'body', 'bank'], SERVICE = /\bper (day|night|week|month|hundred|head|mile|crate|cartload)\b|\bread\b|\btuning\b|\brepair|for tonight|\bfuneral|mourners|\bdrawn\b|\bmending\b|\bmended\b|\btar a hull|\bpatch a hole|grave guard|appraisal|\bticket\b|table for|porters|dealt with|written for you|question answered|omen explained/i;
@@ -215,7 +215,7 @@ function ledgerClick(b) {
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-book],[data-hand],[data-fame],[data-loot],[data-chat]'); if (b && !PLAYER) ledgerClick(b); });
 // for player copies: the score that sets prices and pay, and nothing else
 function hideLedger(d) {
-  for (const k of ['pack', 'sold', 'looted', 'fameWhy', 'deeds', 'tale', 'session', 'recaps', 'handouts', 'folk', 'checklist']) delete d[k]; if (!d.fame) return; const hid = new Set((d.guilds || []).filter(g => g.secret).map(g => 'g:' + g.id)); d.fame = Object.fromEntries(Object.entries(d.fame).filter(q => !hid.has(q[0]))); if (!feat('fame')) delete d.fame;
+  for (const k of ['pack', 'sold', 'looted', 'fameWhy', 'deeds', 'tale', 'session', 'recaps', 'handouts', 'folk', 'checklist', 'troupe', 'placed']) delete d[k]; if (!d.fame) return; const hid = new Set((d.guilds || []).filter(g => g.secret).map(g => 'g:' + g.id)); d.fame = Object.fromEntries(Object.entries(d.fame).filter(q => !hid.has(q[0]))); if (!feat('fame')) delete d.fame;
 }
 ICONS.bag = 'M8 8c-5 4-6 13-2 13h12c4 0 3-9-2-13z M8 8L6 3h12l-2 5z';
 ICONS.book = 'M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1z M12 6v14';

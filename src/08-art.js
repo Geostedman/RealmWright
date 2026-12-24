@@ -742,7 +742,7 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
     const isBoss = tok.role === 'boss';
     const npc = tok.role === 'npc', r = P * (isBoss ? .52 : npc ? .43 : .44);
     const active = tok.id === hoverId || tok.id === dragId || opt && opt.held === tok.id, hero = tok.role === 'hero', picked = opt && opt.sel && opt.sel.has(tok.id);
-    g.save();
+    g.save(); if (tok.veil) g.globalAlpha = .5;
     if (tok.dead) g.globalAlpha = .48;
     // Soft tabletop drop shadow
     g.fillStyle = 'rgba(0,0,0,0.26)';
