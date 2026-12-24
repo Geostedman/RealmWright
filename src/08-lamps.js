@@ -6,9 +6,14 @@ function lampAt(h, a, w, late) {
   const t = h < 12 ? h + 24 : h, on = 17.7 + w * 1.4, bed = 21.3 + a * 3.1 + (w - .5) * .5, owl = late || a * 7.3 % 1 > .93, wake = 28.5 + (a * 3.7 % 1) * 2, soft = (x, y) => clamp((x - y) * 5, 0, 1);
   return Math.max(Math.min(soft(t, on), owl ? w < (late ? .85 : .4) ? 1 : soft(bed, t) : soft(bed, t)), (a * 5.1 % 1) < .5 && w < .6 ? soft(t, wake) : 0) * soft(30.9, t);
 }
+// Every window is one of 36: eight kinds of house (the last stays up all night) and the taverns, with four kinds of window each. The streets in 3D use the same ones
+const LAMP_HOUSE = [.071, .214, .357, .5, .643, .786, .929, .41], lateOpen = b => b.shop ? LATE_OPEN.test(`${b.shop.type || ''} ${b.shop.name || ''}`) : false;
+const lampHouse = (x, y) => { const a = hash01(31, Math.round(x * 9999), Math.round(y * 9999)); return a > .93 ? 7 : Math.floor(a / .93 * 7); };
+// which kind a window is: by its place along the wall and its height, so that it is the same from near, from far and on the maps
+function lampWindow(f) { let x = 0, y = 0, z = 0; for (const p of f.p) { x += p[0]; y += p[1]; z += p[2]; } const n = f.p.length, [u, v] = f.n; return Math.floor(hash01(77, Math.round((y * u - x * v) / n * 4000), Math.round(z / n * 4000)) * 4); }
 // the houses of a town in squares, so that one finds what stands near
 function lampTown(C, poi, theme) {
-  const key = (poi.folk || '') + '|' + theme; let B = lampBook.get(C); if (B && B.key === key) return B; const Z = .03, cells = new Map(), st = folkStyle(poi.folk), l = [...C.buildings, ...C.marks.filter(k => k.p), ...C.temple ? [C.temple] : []].map(b => { const mark = b.t === undefined, x = b.p.map(p => p[0]), y = b.p.map(p => p[1]); return { b, x0: Math.min(...x), y0: Math.min(...y), x1: Math.max(...x), y1: Math.max(...y), top: mark ? MARK_H[b.kind] || (b === C.temple ? MARK_H.temple : .026) : houseTall(b) * (st ? FOLK_TALL[st] : 1) + roofUp(b) * .55, a: hash01(31, Math.round(b.m[0] * 9999), Math.round(b.m[1] * 9999)), late: b.shop ? LATE_OPEN.test(`${b.shop.type || ''} ${b.shop.name || ''}`) : false, panes: null, seen: '' }; });
+  const key = (poi.folk || '') + '|' + theme; let B = lampBook.get(C); if (B && B.key === key) return B; const Z = .03, cells = new Map(), st = folkStyle(poi.folk), l = [...C.buildings, ...C.marks.filter(k => k.p), ...C.temple ? [C.temple] : []].map(b => { const mark = b.t === undefined, x = b.p.map(p => p[0]), y = b.p.map(p => p[1]); return { b, x0: Math.min(...x), y0: Math.min(...y), x1: Math.max(...x), y1: Math.max(...y), top: mark ? MARK_H[b.kind] || (b === C.temple ? MARK_H.temple : .026) : houseTall(b) * (st ? FOLK_TALL[st] : 1) + roofUp(b) * .55, a: LAMP_HOUSE[lampHouse(b.m[0], b.m[1])], late: lateOpen(b), panes: null, seen: '' }; });
   for (const o of l) for (let i = Math.floor(o.x0 / Z); i <= Math.floor(o.x1 / Z); i++) for (let j = Math.floor(o.y0 / Z); j <= Math.floor(o.y1 / Z); j++) { const k = i + ',' + j; cells.has(k) ? cells.get(k).push(o) : cells.set(k, [o]); }
   lampBook.set(C, B = { key, l, high: Math.max(.01, ...l.map(o => o.top)), near: (x, y) => cells.get(Math.floor(x / Z) + ',' + Math.floor(y / Z)) }); return B;
 }
@@ -28,7 +33,7 @@ function drawLamps(v, g, n, h) {
     for (const o of B.l) {
       const X = o.x0, Y = o.y0; if (tilt && behindView(v, t.x + X, t.y + Y)) continue; if (tilt && o.up == null) o.up = elevAt(T, t.x + o.b.m[0], t.y + o.b.m[1]);
       const m = tilt ? v.toScreen(t.x + X, t.y + Y, o.up) : v.toScreen(t.x + X, t.y + Y), wide = Math.max(o.x1 - X, o.y1 - Y) * s * 1.6 + 30; if (m[0] < -wide || m[1] < -wide || m[0] > v.w + wide || m[1] > v.h + wide) continue; if ((!o.panes || o.seen !== way) && performance.now() - t0 > 5) { more = true; continue; }
-      if (!o.panes) { const S = trimSolid(C, o.b, t, theme, 2); o.panes = S ? S.faces.filter(f => f.c === 'pane').map((f, i) => ({ p: f.p, n: f.n, w: hash01(i, Math.round(f.p[0][0] * 9999), Math.round(f.p[0][1] * 9999)), m: [0, 1, 2].map(k => f.p.reduce((q, p) => q + p[k], 0) / f.p.length) })) : []; o.seen = ''; }
+      if (!o.panes) { const S = trimSolid(C, o.b, t, theme, 2); o.panes = S ? S.faces.filter(f => f.c === 'pane').map(f => ({ p: f.p, n: f.n, w: (lampWindow(f) + .5) / 4, m: [0, 1, 2].map(k => f.p.reduce((q, p) => q + p[k], 0) / f.p.length) })) : []; o.seen = ''; }
       if (o.seen !== way) { o.seen = way; o.vis = o.panes.filter(f => f.n[0] * dx + f.n[1] * dy > .12 && lampSeen(B, o, f.m, f.n, dx, dy)); }
       if (!o.vis.length) continue; const [ox, oy] = m; let ax = s, ay = 0, bx = 0, by = s, cx = 0, cy = -SOLID_LEAN * s;
       if (tilt) { const a = v.toScreen(t.x + X + E, t.y + Y, o.up), b = v.toScreen(t.x + X, t.y + Y + E, o.up), c = v.toScreen(t.x + X, t.y + Y, o.up + E * s / ground); ax = (a[0] - ox) / E; ay = (a[1] - oy) / E; bx = (b[0] - ox) / E; by = (b[1] - oy) / E; cx = (c[0] - ox) / E; cy = (c[1] - oy) / E; }
