@@ -218,10 +218,15 @@ function* townGround(g, C, poi, cx, cy, s) {
 }
 // what stands in the streets of one tile, as models: the big things first, the rest from closer by
 const BIG_OUT = new Set(L('cart|haycart|barrow|well|statue|treebed|deadbed|wreck|board|table|cloths|fish|spices|furs|nets|boiler|crystals|sled|planter|stack|logs|crates|runestone|rugs|cushions|graves|brazier'));
+// what stands behind a big building goes on the page before it, however far south its own middle is
+function behindBig(C, poi, theme, S) {
+  if (!S) return; const l = C.bigs && C.bigs.key === hillVer ? C.bigs.l : (C.bigs = { key: hillVer, l: C.marks.filter(k => k.p).map(k => ({ p: k.p, x0: Math.min(...k.p.map(v => v[0])), x1: Math.max(...k.p.map(v => v[0])), y0: Math.min(...k.p.map(v => v[1])), y1: Math.max(...k.p.map(v => v[1])), y: Math.min(...citySolids(C, poi, theme, world.T).filter(B => B.h > .025 && inPoly(k.p, B.x, B.y)).map(B => B.y), 9) })).filter(k => k.y < 9) }).l;
+  for (const k of l) { if (S.y <= k.y || S.x < k.x0 || S.x > k.x1 || S.y > k.y1 || S.y < k.y0) continue; let low = -9; k.p.forEach((a, i) => { const b = k.p[(i + 1) % k.p.length]; if ((a[0] <= S.x) !== (b[0] <= S.x)) low = Math.max(low, a[1] + (b[1] - a[1]) * (S.x - a[0]) / (b[0] - a[0])); }); if (low > S.y) { S.y = k.y - .0001; S.r = Math.max(S.r || .1, k.y1 - k.y0 + .1); } }
+}
 function* townClutter(C, poi, cx, cy, s) {
   const out = []; if (s < 800) return out; if (!C.things || C.things.key !== thingsKey(C, poi)) yield* thingsWork(C, poi); const th = C.things, theme = world.doc.params.theme, near = (x, y, r) => { const X = cx + x * s, Y = cy + y * s, d = r * s; return X > -d && Y > -d && X < TILE + d && Y < TILE + d; }, all = s > 1600; let n = 0;
   for (const q of th.l) if ((all || BIG_OUT.has(q[5])) && near(q[0], q[1], .009)) { out.push(thingSolid(q, null, q[6] ? s < 1600 ? 2 : s < 3000 ? 1.6 : 1.2 : 1)); if (++n % 30 === 0) yield; } if (s > 3000) for (const q of th.bits) if (near(q[0], q[1], .003)) out.push(thingSolid(q));
-  if (all) for (const q of th.lines) if (near(q[0], q[1], .03)) out.push(lineSolid(C, q, theme)); for (const b of C.buildings) if ((all || b.shop) && b.t !== undefined && !poi.ruined && near(b.m[0], b.m[1], .045)) { const S = wallSolid(C, b, poi, theme, true); if (++n % 30 === 0) yield; if (S) { S.y += .00001; S.r = .04; out.push(S); } } return out;
+  if (all) for (const q of th.lines) if (near(q[0], q[1], .03)) out.push(lineSolid(C, q, theme)); for (const S of out) behindBig(C, poi, theme, S); for (const b of C.buildings) if ((all || b.shop) && b.t !== undefined && !poi.ruined && near(b.m[0], b.m[1], .045)) { const S = wallSolid(C, b, poi, theme, true); if (++n % 30 === 0) yield; if (S) { S.y += .00001; S.r = .04; out.push(S); } } return out;
 }
 
 // ----- the tilted map: the same things in blocks, so only those in view are made. They are worked out a little each frame -----
