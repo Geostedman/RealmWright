@@ -54,6 +54,7 @@ const FEATURES = [
     ['spells', 'Spell areas', 'Circles and cones that select everyone inside', 'maps'],
     ['casts', 'Spell effects', 'Fire, frost and light when a spell is cast', 'spells'],
     ['conditions', 'Conditions', 'Poisoned, prone and so on, with rounds left', 'maps'],
+    ['saves', 'Death saves', 'Three successes or three failures at 0 hit points', 'heroes'],
     ['fog', 'Fog of war', 'Off shows players the whole map', 'maps'],
     ['stats', 'Stat blocks', 'For monsters and guards', 'maps'],
     ['traps', 'Traps', 'On the map and in the notes', 'maps'],

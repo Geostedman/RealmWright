@@ -41,6 +41,7 @@ Or download `Realmwright.html` and open it in any modern browser. There is nothi
 - **Spells show when they are cast**: Fireball bursts, Lightning bolt flashes, and Web, Wall of fire or Spirit guardians stay and move while they last. The players' screen shows it too. Turn it off with Spell effects in Settings
 - **Roll initiative** opens a fight with a VS banner: the party on one side, the foes on the other, on your screen and the players' screen. Foes hidden by the fog of war are not named there
 - **Players see HP bars**, under View on an encounter map and in Settings: turn it off and players no longer see how hurt anybody is. You still do, on your own map
+- **Death saves**: when an adventurer is at 0 hit points, tick off three successes or three failures beside their name. They keep their turn while they roll, and a hit counts as a failure
 - **Conditions**, such as poisoned or prone, show as badges on markers. Right-click a marker to add them, with rounds that count down as you step through initiative
 - **Sound**, the speaker button, plays background sound that follows the map: tavern chatter, rain, dripping caves, and drums in a fight. Blows, healing, spells and coins have sounds of their own
 - **Party stash** counts the money and goods the party owns. There is a shared pool and a purse for each adventurer, and you pick whose money pays. Items are shared or carried by one adventurer. Chests, jobs and shops add to it and take from it, and shops buy things back. Boats, charters and sea passage are paid from it too

@@ -461,11 +461,11 @@ function heroTokens(D, taken, from) {
 // copy adventurers' hit points back onto the world, so they are saved
 function heroSave(list) {
   const hs = list.filter(t => t.role === 'hero'); if (!hs.length) return;
-  change(() => { for (const t of hs) { const h = (root.heroes || []).find(q => q.id === t.hero); if (h) { h.hp = t.dead && t.hp > 0 ? 0 : t.hp; if (t.cond && t.cond.length) h.cond = t.cond.map(c => ({ ...c })); else delete h.cond; } } }, { light: true, soft: true }); heroPanel();
+  change(() => { for (const t of hs) { const h = (root.heroes || []).find(q => q.id === t.hero); if (h) { h.hp = t.dead && t.hp > 0 ? 0 : t.hp; if (t.cond && t.cond.length) h.cond = t.cond.map(c => ({ ...c })); else delete h.cond; if (h.hp > 0) delete h.saves; } } }, { light: true, soft: true }); heroPanel(); initPanel();
 }
 function heroesHtml() {
   const hs = root.heroes || [];
-  return `<div class="heroes" data-feat="heroes"><h3>Adventurers</h3>${hs.length ? hs.map((h, i) => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><b>${esc(h.name)}</b><span>AC ${h.ac}</span><span>HP ${h.hp}/${h.max}</span><button class="btn small" data-hedit="${h.id}" aria-label="Edit ${esc(h.name)}">Edit</button></div>`).join('') : '<p>Add the party to put their markers on the map. Their hit points carry over between encounters.</p>'}<div class="row"><button class="btn small" data-d="hadd">Add adventurer</button>${hs.length ? '<button class="btn small" data-d="hrest">Long rest</button>' : ''}</div></div>`;
+  return `<div class="heroes" data-feat="heroes"><h3>Adventurers</h3>${hs.length ? hs.map((h, i) => `<div class="hero ${h.hp <= 0 ? 'down' : ''}"><span class="hnum">${esc(initials(h.name))}</span><b>${esc(h.name)}</b><span>AC ${h.ac}</span><span>HP ${h.hp}/${h.max}</span><button class="btn small" data-hedit="${h.id}" aria-label="Edit ${esc(h.name)}">Edit</button></div>${savesHtml(h)}`).join('') : '<p>Add the party to put their markers on the map. Their hit points carry over between encounters.</p>'}<div class="row"><button class="btn small" data-d="hadd">Add adventurer</button>${hs.length ? '<button class="btn small" data-d="hrest">Long rest</button>' : ''}</div></div>`;
 }
 function heroPanel() { const e = $('#dun .heroes'); if (e) e.outerHTML = heroesHtml(); }
 // after the party changes: keep markers where they stand, add newcomers by the way in, drop those who left
@@ -474,12 +474,12 @@ function heroRefresh() {
   const fresh = heroTokens(dun.D, enemies).map(t => { const o = old.get(t.hero); return o ? { ...t, x: o.x, y: o.y } : t; });
   dun.tokens = [...enemies, ...fresh]; heroPanel(); dunDraw();
 }
-const heroRest = () => { change(() => { for (const h of root.heroes || []) { h.hp = h.max; delete h.cond; } }, { light: true, soft: true }); heroRefresh(); toast('The party is rested and back to full health'); };
+const heroRest = () => { change(() => { for (const h of root.heroes || []) { h.hp = h.max; delete h.cond; delete h.saves; } }, { light: true, soft: true }); heroRefresh(); toast('The party is rested and back to full health'); };
 function heroEdit(id, called, then) {       // called and then: a suggested name, and what to do with a newcomer's id
   const h = id && (root.heroes || []).find(q => q.id === id), n = (root.heroes || []).length;
   dialog(`<h2>${h ? 'Edit adventurer' : 'Add adventurer'}</h2><label>Name<input name="name" value="${esc(h ? h.name : called || '')}" required maxlength="40" placeholder="Who are they?"></label><label>What they are<input name="about" value="${esc(h && h.about || '')}" maxlength="60" placeholder="Such as: dwarf cleric, level 3"></label><div class="row"><label>Armour class<input name="ac" type="number" min="1" max="40" value="${h ? h.ac : 14}" required></label><label>Most hit points<input name="max" type="number" min="1" max="999" value="${h ? h.max : 24}" required></label>${h ? `<label>Hit points now<input name="hp" type="number" min="0" max="999" value="${h.hp}" required></label>` : ''}</div>${h ? '' : '<p class="note">Their marker shows their initials, with their name underneath.</p>'}<div class="end">${h ? '<button type="button" class="btn" data-del>Remove from party</button><span class="gap"></span>' : ''}<button type="button" class="btn" data-cancel>Cancel</button><button class="btn solid" value="ok">${h ? 'Save' : 'Add'}</button></div>`, v => {
     const ac = clamp(parseInt(v.ac) || 10, 1, 40), max = clamp(parseInt(v.max) || 1, 1, 999), name = v.name.trim() || 'Adventurer', about = v.about.trim() || undefined, made = 'h' + Date.now().toString(36);
-    change(() => { root.heroes = root.heroes || []; if (h) Object.assign(h, { name, about, ac, max, hp: clamp(parseInt(v.hp) || 0, 0, max) }); else root.heroes.push({ id: made, name, about, ac, max, hp: max }); }, { light: true, soft: true });
+    change(() => { root.heroes = root.heroes || []; if (h) Object.assign(h, { name, about, ac, max, hp: clamp(parseInt(v.hp) || 0, 0, max) }), h.hp > 0 && delete h.saves; else root.heroes.push({ id: made, name, about, ac, max, hp: max }); }, { light: true, soft: true });
     heroRefresh(); if (!h && then) then(made);
   });
   const d = $('#dlg [data-del]'); if (d) d.onclick = () => { $('#dlg').close(); change(() => { const own = purseOf(h.id); if (own) { setPurse('', purseOf('') + own); setPurse(h.id, 0); } if (root.pack) for (const [, k] of byCarrier().filter(g => g.id === h.id).flatMap(g => g.list).reverse()) giveItem(k, '', Infinity); root.heroes = root.heroes.filter(q => q !== h); }, { light: true, soft: true }); heroRefresh(); };
@@ -488,13 +488,13 @@ function heroEdit(id, called, then) {       // called and then: a suggested name
 function hpDialog(list, then) {
   const names = list.length > 1 ? `${list.length} markers: ${list.slice(0, 6).map(t => esc(t.name) + (t.num ? ' #' + t.num : '')).join(', ')}${list.length > 6 ? '…' : ''}` : esc(list[0].name) + ` (${list[0].hp}/${list[0].maxHp} HP)`;
   dialog(`<h2>Damage or heal</h2><p>${names}</p><label>How much<input name="n" type="number" min="0" max="999" required autofocus inputmode="numeric"></label>${list.length > 1 ? '<label class="check"><input type="checkbox" name="half"> Half damage, because they made their saving throw</label>' : ''}<div class="end"><button class="btn solid" value="dmg" style="order:9">Damage</button><button type="button" class="btn" data-cancel>Cancel</button><button class="btn" value="heal">Heal</button></div>`, (v, which) => {
-    const n = clamp(parseInt(v.n) || 0, 0, 999), half = v.half ? Math.floor(n / 2) : n, hits = [];
+    const n = clamp(parseInt(v.n) || 0, 0, 999), half = v.half ? Math.floor(n / 2) : n, hits = [], downed = which === 'heal' || !half ? [] : list.filter(t => t.role === 'hero' && t.dead).map(t => heroBy(t.hero)).filter(Boolean);
     for (const t of list) {
       if (which === 'heal') { t.hp = Math.min(t.maxHp, t.hp + n); if (t.hp > 0) t.dead = false; }
       else { t.hp = Math.max(0, t.hp - half); if (t.hp === 0) t.dead = true; hits.push([t, half]); }
     }
     soundAct(which === 'heal' ? 'heal' : 'hit'); if (hits.some(([t]) => t.dead)) setTimeout(() => soundAct('fall'), 260);
-    const held = condHurt(hits);
+    const held = [condHurt(hits), savesHurt(downed)].filter(Boolean).join('. ');
     heroSave(list); foeSave(); dunDraw();
     toast(`${which === 'heal' ? 'Healed' : 'Dealt'} ${which === 'heal' ? n : half} ${list.length > 1 ? `to ${list.length} markers` : ''}`.trim() + (held ? '. ' + held : '')); if (then) then(); areaPanel();
   });
@@ -518,7 +518,7 @@ function drawRulers(g, D, img, k, s, ox, oy, hot) {
 // ---------- initiative: who acts when ----------
 // same kind of foe in the same room acts together, as most tables run it
 const d20 = () => 1 + Math.floor(Math.random() * 20);
-const initAlive = e => e.ids.some(id => { const t = dun.tokens.find(q => q.id === id); return t && !t.dead; });
+const initAlive = e => e.ids.some(id => { const t = dun.tokens.find(q => q.id === id); return t && (!t.dead || isDying(t)); });
 const turnIds = () => { const I = dun && dun.init; if (!I || !I.list[I.turn] || !feat('initiative')) return null; return new Set(I.list[I.turn].ids); };
 function initSort(keep) { const I = dun.init; I.list.sort((a, b) => b.roll - a.roll || b.bonus - a.bonus || (a.hero ? -1 : 1)); if (keep) I.turn = Math.max(0, I.list.indexOf(keep)); }
 function initStart() {
@@ -545,7 +545,7 @@ function initHtml() {
   const I = dun && dun.init;
   if (!I) return `<h3>Initiative</h3><p>Roll for the enemies and type in the party's rolls, then step through the turns.</p><button class="btn small" data-d="istart">Roll initiative</button>`;
   return `<h3>Initiative <span class="round">Round ${I.round}</span></h3><ol>${I.list.map((e, i) => { const ts = e.ids.map(id => dun.tokens.find(q => q.id === id)).filter(Boolean), hp = ts.reduce((s, t) => s + t.hp, 0), max = ts.reduce((s, t) => s + t.maxHp, 0), out = !initAlive(e);
-    return `<li class="${i === I.turn ? 'now' : ''} ${out ? 'out' : ''} ${e.hero ? 'pc' : ''}"><button class="iroll" data-iroll="${i}" title="Change this roll">${e.roll}</button><button class="iname" data-iturn="${i}" title="Make it their turn">${esc(e.name)}${!e.hero && ts[0] && ts[0].room != null ? ` <small>room ${ts[0].room + 1}</small>` : ''}</button><span>${hp}/${max}</span>${feat('conditions') ? ts.filter(t => !t.dead && condText(t)).map(t => `<button class="icond" data-icond="${t.id}" title="Change conditions">${ts.length > 1 ? '#' + t.num + ': ' : ''}${esc(condText(t))}</button>`).join('') : ''}</li>`; }).join('')}</ol><div class="row"><button class="btn small" data-d="iprev">Back</button><button class="btn small solid" data-d="inext">Next turn</button><button class="btn small" data-d="iend">End combat</button></div><p class="note">Press N for the next turn.</p>`;
+    return `<li class="${i === I.turn ? 'now' : ''} ${out ? 'out' : ''} ${e.hero ? 'pc' : ''}"><button class="iroll" data-iroll="${i}" title="Change this roll">${e.roll}</button><button class="iname" data-iturn="${i}" title="Make it their turn">${esc(e.name)}${!e.hero && ts[0] && ts[0].room != null ? ` <small>room ${ts[0].room + 1}</small>` : ''}</button><span>${hp}/${max}</span>${feat('conditions') ? ts.filter(t => !t.dead && condText(t)).map(t => `<button class="icond" data-icond="${t.id}" title="Change conditions">${ts.length > 1 ? '#' + t.num + ': ' : ''}${esc(condText(t))}</button>`).join('') : ''}${e.hero && ts[0] ? savesHtml(heroBy(ts[0].hero)) : ''}</li>`; }).join('')}</ol><div class="row"><button class="btn small" data-d="iprev">Back</button><button class="btn small solid" data-d="inext">Next turn</button><button class="btn small" data-d="iend">End combat</button></div><p class="note">Press N for the next turn.</p>`;
 }
 function initPanel(force) { const e = $('#dun .initiative'); if (!e) return; const h = initHtml(); if (force || h !== initPanel.last) { initPanel.last = h; e.innerHTML = h; } }
 // the turn order on the players' screen, leaving out foes they have not seen
