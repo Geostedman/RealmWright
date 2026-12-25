@@ -1174,7 +1174,7 @@ class MapView {
     if (this.zoomTo) { const z = this.zoomTo, w = this.toWorld(z.px, z.py), k = 1 - Math.exp(-dt * 16); this.s = Math.exp(lerp(Math.log(this.s), Math.log(z.s), k)); if (Math.abs(this.s / z.s - 1) < .003) { this.s = z.s; this.zoomTo = null; } const w2 = this.toWorld(z.px, z.py); this.x += w[0] - w2[0]; this.y += w[1] - w2[1]; this.dirty = true; }
     if (this.vel && !this.c.classList.contains('drag')) { this.x -= this.vel[0] / this.s; this.y -= this.vel[1] / this.s; const f = Math.exp(-dt * 7); this.vel[0] *= f; this.vel[1] *= f; if (Math.abs(this.vel[0]) + Math.abs(this.vel[1]) < .4) this.vel = null; this.dirty = true; }
     if (this.dirtyHover && this.mouse) { this.dirtyHover = false; const h = this.hitAt(this.mouse) || this.houseAt(this.toWorld(this.mouse[0], this.mouse[1])), id = h && (h.party ? 'party' : h.memo ? h.memo.id : h.home ? h.poi.id + h.home.id : h.mark ? h.poi.id + h.mark.id : h.shop ? h.shop.id : h.poi ? h.poi.id : h.label && h.label.id); if (id !== this.hover) { this.hover = id; this.dirty = true; } this.c.style.cursor = this.mode || this.brush ? 'crosshair' : h && (h.poi || h.party || h.memo || (h.label && !this.viewer)) ? 'pointer' : ''; }
-    const busy = this.dirty || this.pending; watchPace(now - (this.lastAt || now), busy && this.wasBusy); this.wasBusy = this.dirty; this.lastAt = now; if (busy) return this.draw();
+    const busy = this.dirty || this.pending; watchPace(now - (this.lastAt || now), busy && this.wasBusy); this.wasBusy = this.dirty; this.lastAt = now; if (busy) return this.draw(); plumeStep(this, now);
     // nothing else to do: measure how long new places take to play, then show their clocks together
     if (this.unclocked && this.unclocked.length) { const t0 = performance.now(); while (this.unclocked.length && performance.now() - t0 < 6) placeClocks(this.world.doc, this.unclocked.pop()); if (!this.unclocked.length) this.dirty = true; }
   }
@@ -1188,7 +1188,7 @@ class MapView {
     if (!this.dirty && this.tilt <= .01 && this.pending && !this.flatWork(12)) return;
     if (!this.dirty && this.tilt > .01 && this.t3d && this.t3d.waiting(this)) return;
     this.dirty = false; this.limit();
-    if (this.tilt > .01) { if (!this.t3d) this.t3d = new Tilt3D(); this.t3d.render(this); if (!this.t3d.gl) drawSolidsTilted(this); this.overlay(this.g, true); return; }
+    if (this.tilt > .01) { if (!this.t3d) this.t3d = new Tilt3D(); this.t3d.render(this); if (!this.t3d.gl) drawSolidsTilted(this); plumeDraw(this, this.g, performance.now()); this.overlay(this.g, true); return; }
     const g = this.g, d = this.dpr, s = this.s; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = INK.sea; g.fillRect(0, 0, this.w, this.h);
     const z = clamp(Math.ceil(Math.log2(s / S0) - .38), 0, ZMAX), ts = S0 * 2 ** z, k = s / ts, size = TILE * k, [lx, ly] = this.toWorld(0, 0), x0 = Math.floor(lx * ts / TILE), y0 = Math.floor(ly * ts / TILE), x1 = Math.floor((lx + this.w / s) * ts / TILE), y1 = Math.floor((ly + this.h / s) * ts / TILE);
     const need = []; this.tick = (this.tick || 0) + 1; g.imageSmoothingQuality = 'high'; SUN = sunAt(this.hour); const sun = ts > SOLID_SITE ? SUN.id : '';

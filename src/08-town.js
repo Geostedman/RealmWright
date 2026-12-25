@@ -173,7 +173,7 @@ function wallSolid(C, b, poi, theme, above) {   // above: seen on the flat map, 
     const [a, , u, n, l, room] = f, d = doorAt(l); if (d == null || room < .006 || above && n[1] < .2) return; const ang = Atan2(u[1], u[0]), P = (s, o) => [a[0] + u[0] * s + n[0] * o, a[1] + u[1] * s + n[1] * o], box = (s, o, w, e, z0, z1, c) => solidBlock(S, slab(...P(s, o), w, e, ang), z0, z1, c);
     if (plain && !above) box(d, .0005, .0036, .0011, 0, z + .0003, 'slab');
     if (!plain || h < .0064) return; const top = Math.min(h - .0004, .0078);
-    if (b.shop && f === best) {                  // the awning, in stripes, on two rods
+    if (b.shop && f === best && tradeHangs(C, b)) {                  // the awning, in stripes, on two rods
       const w = Math.min(.0095, l * .5), k = 6, low = top - .0011, out = .0034; for (let j = 0; j < k; j++) { const s0 = d - w / 2 + w * j / k, s1 = s0 + w / k, p = [[...P(s0, .0001), top], [...P(s1, .0001), top], [...P(s1, out), low], [...P(s0, out), low]], c = j % 2 ? 'pale' : cloth; S.faces.push({ p, c, n: [n[0] * .3, n[1] * .3, .95] }, { p: [[...P(s0, out), low], [...P(s1, out), low], [...P(s1, out), low - .00055], [...P(s0, out), low - .00055]], c, n: [n[0], n[1], 0] }); } done = 1;
     }
     if (dark || theme === 'steam') return; const N2 = Math.min(8, Math.floor(l / .0065)); for (let j = 0; j < N2; j++) { if (j === N2 >> 1 || hash01(44, Math.round(a[0] * 9999) + j, Math.round(a[1] * 9999)) > .34) continue; const s = l * (j + .5) / N2; box(s, .0004, .0029, .0007, .00195, .0025, 'plank'); for (let q = 0; q < 4; q++) { const c = P(s - .00105 + q * .0007, .00045); solidBlock(S, ngon(c[0], c[1], .00036, 5), .0025, .0029 + (q % 2) * .00016, q % 2 ? 'bush' : ['pink', 'gold', 'crimson'][(j + i) % 3]); } }

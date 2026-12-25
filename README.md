@@ -69,6 +69,7 @@ It is made for the storyteller. Every town has people with names, rumors and sec
 - **Hardware acceleration**: if the browser is drawing without the graphics card, a card says so and shows where to turn it on. Settings shows whether it is on
 - **Save / Open**: `.realm` files are your project files. The app also remembers your last world in the browser
 - **City and castle walls** have stairs, battlements and a walk along the top. Older worlds get them with a world update, which you can look at first and undo
+- **Shops look like what they are**: an open forge with a big chimney, a bank with columns, a barn for horses, and a sign by every door. On the tilted map, smoke rises from the chimneys. Older worlds get both with a world update too.
 - **Share a copy**, under Players: writes one `.html` file with the world inside
   - *For players*: view only. Notes, secrets and hidden places are removed from the file
   - *For another storyteller*: everything, with the editing tools
@@ -124,6 +125,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `08-green.js` | fountains, wells, market stalls and trees |
 | `08-plaza.js`, `08-unique.js` | the paving, paths and grass of the square, and landmarks, flags and banners in the town's colors |
 | `08-walls.js` | Stairs, battlements and walks on city and castle walls, from era 4 |
+| `08-trades.js` | shops built for what they sell: the shape of the roof and front, what stands in the window, and the sign (from era 5) |
+| `09-plume.js` | Smoke from the chimneys on the tilted map, from era 5 |
 | `08-hill.js` | The hills that towns stand on, shaped from the land around them. Only drawn: streets and houses are laid out as if it were level |
 | `08-docks.js` | docks, trading ports, shipyards and the ships tied up at them |
 | `08-faces.js` | portraits of townsfolk, by race |

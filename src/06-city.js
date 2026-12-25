@@ -287,7 +287,7 @@ function* genCity(world, poi) {
     const l = dist(b[0], b[1], b[2], b[3]); if (l < .004) continue; const u = [(b[2] - b[0]) / l, (b[3] - b[1]) / l], m = b[4] ? 0 : .014, q = [b[0] - u[0] * m, b[1] - u[1] * m, b[2] + u[0] * m, b[3] + u[1] * m, b[5] || .027];
     if (!spans.some(o => Math.min(dist(o[0], o[1], q[0], q[1]) + dist(o[2], o[3], q[2], q[3]), dist(o[0], o[1], q[2], q[3]) + dist(o[2], o[3], q[0], q[1])) < .05)) spans.push(q);
   }
-  C.bridges = spans; yield; squareBridges(C, wet, river, poi.insides || {}); yield; addPort(world, poi, C, wet, river); yield; addShipyard(world, poi, C, wet, river); yield; portRoad(poi, C, wet, river); yield; yield* narrowStreets(C, poi); yield; C.hill = eraOf(T) > 1 ? townHill(world, C, poi, river) : null; yield; yield* placeOwn(world, poi, C, river); if (eraOf(T) > 3) wallWork(C, poi); return C;
+  C.bridges = spans; yield; squareBridges(C, wet, river, poi.insides || {}); yield; addPort(world, poi, C, wet, river); yield; addShipyard(world, poi, C, wet, river); yield; portRoad(poi, C, wet, river); yield; yield* narrowStreets(C, poi); yield; C.hill = eraOf(T) > 1 ? townHill(world, C, poi, river) : null; yield; yield* placeOwn(world, poi, C, river); if (eraOf(T) > 3) wallWork(C, poi); C.trades = eraOf(T) > 4; return C;
 }
 // turns each dock to face straight out from the shore where it stands, and drops those in a river mouth, across a wall,
 // in water too narrow for a boat, or too close to the next one. Tight: a cramped port makes do with a short dock

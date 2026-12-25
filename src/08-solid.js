@@ -131,10 +131,10 @@ function citySolids(C, poi, theme, T) {
   const gatehouse = (x, y, u, half, r, h) => { for (const d of [-half, half]) tower([x + u[0] * d, y + u[1] * d], r, h, true); if (!ruined) solidBlock(add(x, y, .05), slab(x, y, half * 2, r * 1.3, Math.atan2(u[1], u[0])), h * .55, h * .82, 'stone'); };
   for (const b of C.buildings) {
     if (ruined && b.t < .4) continue; const S = add(b.m[0], b.m[1], .04), k = hue(b.m), size = Math.sqrt(Math.abs(polyArea(b.p))), h = houseTall(b, st), roof = b.shop ? 'shop' : 'R' + Math.floor(k * 64);
-    if (!st) solidBlock(S, b.p, 0, ruined ? h * .7 : h, wall1, ruined ? 'gone' : null, !ruined); if (ruined) continue; S.house = b; S.eave = S.faces.length;
-    if (st) folkHouse(S, b, h, size, k, roof, st, C.own && k * 7 % 1 < .4 ? wall1 : ''); else solidRoof(S, b.p, h, h + clamp(size * .3, .004, .01), roof, wall1, b.t > .5 ? .22 : 0); raised(S, lift);
+    const kind = ruined ? '' : tradeLook(C, b), wallT = TRADE_WALL[kind] || wall1; if (!st) solidBlock(S, b.p, 0, ruined ? h * .7 : h, wallT, ruined ? 'gone' : null, !ruined); if (ruined) continue; S.house = b; S.eave = S.faces.length;
+    if (st) folkHouse(S, b, h, size, k, roof, st, C.own && k * 7 % 1 < .4 ? wall1 : ''); else solidRoof(S, b.p, h, h + clamp(size * .3, .004, .01), roof, wallT, b.t > .5 ? .22 : 0); raised(S, lift);
     if (b.deco && theme === 'steam') { const x = b.m[0] + size * .15, y = b.m[1]; solidBlock(S, slab(x, y, .004, .004), h, h + .022, 'stone', 'dark'); }
-    const top = raised(chimneySolid(C, b, poi, theme), lift); if (top) out.push(top);
+    for (const top of [chimneySolid(C, b, poi, theme), kind && tradeTop(C, b, poi, theme, S.h - lift)]) if (top) out.push(raised(top, lift));
     if (b.deco && theme === 'magi') solidSpire(S, ngon(b.m[0], b.m[1], .004, 5), h + .004, h + .026, 'rift');
   }
   const H = k => (MARK_H[k] || .026) * (ruined ? .55 : 1);

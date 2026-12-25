@@ -18,17 +18,17 @@ const roundOn = (S, W, d, z, r, c, n = 8) => solidFace(S, Array.from({ length: n
 
 // a roof over the outline p, from height z, about `up` high. k is a number from 0 to 1 that belongs to the building
 function folkRoofs(S, p, z, up, c, st, k, big) {
-  const small = f => big ? f() : tiny(f);
+  const small = f => big ? f() : tiny(f), smokes = (x, y, z) => { if (!big) S.smoke = [x, y, z + .0006, 1, 'home']; };   // where its chimney ends (09-plume.js)
   up *= { elf: 2, dwarf: 1.35, halfling: 1.35, gnome: 1.9, orc: 1.5, goblin: 1.4, dragonkin: 1.6 }[st]; const m = polyMid(p), size = Math.sqrt(Math.abs(polyArea(p))), at = (f, z0) => [m[0] + size * f, z0];
   if (st === 'elf') { const eave = shrink(p, 1.07, m), a = shrink(p, .56, m); solidRise(S, eave, z, a, z + up * .55, c, null); solidSpire(S, a, z + up * .55, z + up * 2, c); }
   else if (st === 'dwarf') {
     const a = shrink(p, .84, m); solidRise(S, shrink(p, 1.03, m), z, shrink(p, 1.03, m), z + up * .22, 'stone', 'stone'); solidRise(S, a, z + up * .22, shrink(p, .6, m), z + up * .75, c, c);
-    if (big || k > .45) { const w = size * (big ? .15 : .24), q = slab(at(.17)[0], m[1] + size * .1, w, w, Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0])); small(() => solidBlock(S, q, z + up * .3, z + up * 1.5, 'stone', 'dark')); }
+    if (big || k > .45) { const w = size * (big ? .15 : .24), q = slab(at(.17)[0], m[1] + size * .1, w, w, Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0])); small(() => solidBlock(S, q, z + up * .3, z + up * 1.5, 'stone', 'dark')); smokes(...polyMid(q), z + up * 1.5); }
   }
-  else if (st === 'halfling') { const e = p.length === 4 ? rounded(p, .24) : p, s = [1.08, .84, .4], h = [0, .62, .95]; solidRise(S, shrink(e, s[0], m), z, shrink(e, s[1], m), z + up * h[1], c, c); small(() => solidRise(S, shrink(e, s[1], m), z + up * h[1], shrink(e, s[2], m), z + up * h[2], c, c)); if (k > .6 || big) { const x = m[0] + size * .16; small(() => solidBlock(S, ngon(x, m[1], size * .055, 5), z + up * .7, z + up * 1.3, 'red', 'dark')); } }
+  else if (st === 'halfling') { const e = p.length === 4 ? rounded(p, .24) : p, s = [1.08, .84, .4], h = [0, .62, .95]; solidRise(S, shrink(e, s[0], m), z, shrink(e, s[1], m), z + up * h[1], c, c); small(() => solidRise(S, shrink(e, s[1], m), z + up * h[1], shrink(e, s[2], m), z + up * h[2], c, c)); if (k > .6 || big) { const x = m[0] + size * .16; small(() => solidBlock(S, ngon(x, m[1], size * .055, 5), z + up * .7, z + up * 1.3, 'red', 'dark')); smokes(x, m[1], z + up * 1.3); } }
   else if (st === 'gnome') {                       // a tall hat with a bent tip, and a chimney that gave up on straight
     const s = (k - .5) * size, a = moved(shrink(p, .42, m), s * .22, -size * .03), t = [m[0] + s * .85, m[1] - size * .08]; solidRise(S, shrink(p, 1.1, m), z, a, z + up * 1.05, c, null); solidRise(S, a, z + up * 1.05, a.map(() => t), z + up * 1.9, c, null);
-    if (k > .55 || big) { const w = size * .11, x = m[0] - Math.sign(s || 1) * size * .22, y = m[1] + size * .16, q = slab(x, y, w, w), b = moved(q, s * .2, 0), d = moved(b, -s * .3, 0); small(() => { solidRise(S, q, z + up * .3, b, z + up * .9, 'stone', null); solidRise(S, b, z + up * .9, d, z + up * 1.5, 'stone', 'dark'); }); }
+    if (k > .55 || big) { const w = size * .11, x = m[0] - Math.sign(s || 1) * size * .22, y = m[1] + size * .16, q = slab(x, y, w, w), b = moved(q, s * .2, 0), d = moved(b, -s * .3, 0); small(() => { solidRise(S, q, z + up * .3, b, z + up * .9, 'stone', null); solidRise(S, b, z + up * .9, d, z + up * 1.5, 'stone', 'dark'); }); smokes(...polyMid(d), z + up * 1.5); }
     if (k < .1 || big) { const x = t[0], y = t[1]; small(() => solidBlock(S, ngon(x, y, size * .05, 6), z + up * 1.86, z + up * 2.05, 'glow')); }
   }
   else if (st === 'orc') {
@@ -38,7 +38,7 @@ function folkRoofs(S, p, z, up, c, st, k, big) {
   else if (st === 'goblin') {                      // whatever fits goes on top, at whatever angle
     let q = p, z0 = z, n = big ? 3 : k > .35 ? 2 : 1;
     for (let i = 0; i < n; i++) { const h = hash01(31 + i, Math.round(k * 9999), n), lid = shrink(q, 1.12), w = wound(lid), d = up * .3 * (h > .5 ? 1 : -1), top = w.map((v, j) => [v[0], v[1], z0 + up * .34 + (j < w.length / 2 ? d : -d)]), kind = ['wood', c, 'cloth', 'stone'][Math.floor(h * 4)]; for (let j = 0; j < w.length; j++) { const e = (j + 1) % w.length; solidFace(S, [[w[j][0], w[j][1], z0], [w[e][0], w[e][1], z0], top[e], top[j]], 'wood', [w[e][1] - w[j][1], w[j][0] - w[e][0], 0]); } if (w.length === 4) { solidFace(S, [top[0], top[1], top[2]], kind); solidFace(S, [top[0], top[2], top[3]], kind); } else solidFace(S, top.map(v => [v[0], v[1], z0 + up * .64]), kind, [0, 0, 1]); if (i < n - 1) { const x = (h - .5) * size * .22; q = moved(spun(shrink(q, .62), (h - .5) * .9), x, -Math.abs(x) * .5); solidBlock(S, q, z0 + up * .05, z0 + up * 1.15, 'wood', null, big); z0 += up * 1.15; } }
-    if (k > .7 || big) { const x = m[0] + size * .2, y = m[1] + size * .05, w = size * .07, a = slab(x, y, w, w); small(() => solidRise(S, a, z + up * .3, moved(a, size * .06, 0), z + up * 1.5, 'dark', 'dark')); }
+    if (k > .7 || big) { const x = m[0] + size * .2, y = m[1] + size * .05, w = size * .07, a = slab(x, y, w, w); small(() => solidRise(S, a, z + up * .3, moved(a, size * .06, 0), z + up * 1.5, 'dark', 'dark')); smokes(x + size * .06, y, z + up * 1.5); }
   }
   else if (st === 'dragonkin') {
     const s = [1.05, .8, .55]; solidBlock(S, shrink(p, s[0], m), z, z + up * .16, c); small(() => { solidBlock(S, shrink(p, s[1], m), z + up * .16, z + up * .62, 'stone'); solidBlock(S, shrink(p, s[1] * 1.05, m), z + up * .62, z + up * .72, c); }); solidRise(S, shrink(p, s[2] * 1.25, m), z + up * .16, shrink(p, s[2] * .72, m), z + up * 1.15, 'stone', c);
