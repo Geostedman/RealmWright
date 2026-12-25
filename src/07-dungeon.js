@@ -56,7 +56,7 @@ function genDungeon(doc, poi, level) {
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
   stock(D, doc, poi, r, kind); addExtras(D, doc, poi); addQuests(D, doc, poi);
-  stageEvents(D, r, kind); lightUp(D, kind);
+  stageEvents(D, r, kind); lightUp(D, kind); if (eraOf(world && world.T) > 6) stretchOut(D);
   // whatever lives nearby, the one in the middle of a troll bridge is the troll
   if (kind === 'trollbridge') for (const o of D.rooms) if (o.boss || o.name === ROAD.trollbridge.centre) for (const f of o.foes) { f.n = 'bridge troll'; f.c = 1; }
   return D;
@@ -409,7 +409,7 @@ function spawnEnemyTokens(D, party) {
   const tokens = [], taken = new Set(), blocked = new Set();
   const key = (x, y) => x + ',' + y;
   const BLOCK_T = new Set(['pillar', 'column', 'chest', 'altar', 'throne', 'tomb', 'tree', 'fire', 'brazier', 'stairs', 'trap', 'menhir', 'gateway', 'statue', 'tent', 'wagon', 'log', 'barricade', 'plinth', 'forge', 'anvil', 'counter', 'bed', 'wardrobe']);
-  for (const i of D.items) if (BLOCK_T.has(i.t)) blocked.add(key(i.x, i.y));
+  for (const i of D.items) { const long = LONG_T.test(i.t) && longOf(i) > 1; if (BLOCK_T.has(i.t)) blocked.add(key(i.x, i.y)); if (long) for (const e of [-.5, .5]) blocked.add(key(i.x + (i.w > 1 ? e : 0), i.y + (i.h > 1 ? e : 0))); }
   D.rooms.forEach((o, roomIdx) => {
     if (!o.foes || !o.foes.length) return;
     const r = makeRng(hashStr((o.name || '') + ':' + roomIdx + ':' + D.w + ':' + D.level));
@@ -417,7 +417,7 @@ function spawnEnemyTokens(D, party) {
     const fallback = o.cells.filter(c => G(D, c[0], c[1]) > 0);
     const doors = D.doors.filter(d => d.room === roomIdx || dist(d.x, d.y, o.cx, o.cy) < 7);
     const cover = D.items.filter(i => (i.t === 'barricade' || i.t === 'pillar' || i.t === 'table' || i.t === 'crate' || i.t === 'rubble') && o.cells.some(c => c[0] === i.x && c[1] === i.y));
-    const focal = D.items.find(i => (i.t === 'throne' || i.t === 'altar' || i.t === 'tomb' || i.t === 'dais') && o.cells.some(c => c[0] === i.x && c[1] === i.y));
+    const focal = D.items.find(i => (i.t === 'throne' || i.t === 'altar' || i.t === 'tomb' || i.t === 'dais') && o.cells.some(c => c[0] === Math.floor(i.x) && c[1] === Math.floor(i.y)));
     o.foes.forEach((f, fi) => {
       const b = statBlock(f, party);
       const isBoss = !!(f.lead === 'boss' || f.lead === 'gang' || f.lead === 'road' || (o.boss && fi === 0 && f.c === 1));
