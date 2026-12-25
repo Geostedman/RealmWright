@@ -278,7 +278,7 @@ function* genCity(world, poi) {
   C.homes = (poi.homes || []).map(h => { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = nigh(q, h.spot); if (d < bd) { bd = d; b = q; } } const v = { ...h, at: b ? b.m : h.spot }; if (b) b.home = v; return v; });
   // shops the storyteller put in a particular building, last so that nobody else has to move
   for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = nigh(q, s.spot); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
-  C.shops = all; addHarbor(world, poi, C); addAdvHall(world, poi, C);
+  C.shops = all; addHarbor(world, poi, C); addAdvHall(world, poi, C); if (eraOf(T) > 7) gateStable(world, poi, C);
   for (const b of pool) b.t = r(); { const n = makeRng(poi.seed + 7001); for (const b of C.buildings) if (b.t === undefined) b.t = n(); }
   for (const b of C.buildings) { if (!b.shop && b.t < .035 && !village) b.deco = 1; }
   yield; if (T.riverGap(poi.x, poi.y) < R * 1.4) joinBanks(C, poi, wet, river, [...edges.keys()].map(e => e.split(',').map(Number)).filter(e => e[0] < e[1] && edges.has(e[1] + ',' + e[0])).map(e => [V[e[0]], V[e[1]]]));
@@ -288,6 +288,14 @@ function* genCity(world, poi) {
     if (!spans.some(o => Math.min(dist(o[0], o[1], q[0], q[1]) + dist(o[2], o[3], q[2], q[3]), dist(o[0], o[1], q[2], q[3]) + dist(o[2], o[3], q[0], q[1])) < .05)) spans.push(q);
   }
   C.bridges = spans; yield; squareBridges(C, wet, river, poi.insides || {}); yield; addPort(world, poi, C, wet, river); yield; addShipyard(world, poi, C, wet, river); yield; portRoad(poi, C, wet, river); yield; yield* narrowStreets(C, poi); yield; C.hill = eraOf(T) > 1 ? townHill(world, C, poi, river) : null; yield; yield* placeOwn(world, poi, C, river); if (eraOf(T) > 3) wallWork(C, poi); C.trades = eraOf(T) > 4; return C;
+}
+// a stable by the front gate, where journeys begin. A town that has one already moves it there, and whoever was in that house takes the old one
+const GATE_STABLE = 'x-stable', isStable = s => /stable/i.test(s.type);
+function gateStable(world, poi, C) {
+  const g = C.front || C.gates[0]; if (poi.ruined || !g) return; const e = (poi.shopEdits || {})[GATE_STABLE] || {}, had = C.shops.find(s => isStable(s) && !s.spot), old = had && C.buildings.find(b => b.shop === had);
+  if (C.shops.some(s => isStable(s) && s.spot) || !had && e.gone) return; let b = null, bd = .3; for (const q of C.buildings) { if (q.far || q.home || q.shop && (!old || q.shop.spot || q.shop.guild)) continue; const d = dist(q.m[0], q.m[1], g[0], g[1]) + (q.shop && q.shop !== had ? .02 : 0); if (d < bd) { bd = d; b = q; } }
+  if (!b || b === old) return; const out = b.shop; let s = had; if (!s) { if (out) return; const theme = world.doc.params.theme, K = THEMES[theme].allShops.find(isStable), r = makeRng(poi.seed + hashStr(GATE_STABLE)); if (!K) return; const who = person(theme, r, poi); s = { id: GATE_STABLE, type: K.type, purpose: K.purpose, name: fillName(r.pick(K.names), theme, r, who), owner: who.name, folk: who.folk, trait: r.pick(COMMON_TRAITS), secret: r.pick(COMMON_SECRETS), wares: K.wares.map(w => [...w]), ...e }; C.shops.push(s); }
+  if (old) { if (out) { old.shop = out; out.at = old.m; } else delete old.shop; } else if (out) return; b.shop = s; s.at = b.m; C.stable = b;
 }
 // turns each dock to face straight out from the shore where it stands, and drops those in a river mouth, across a wall,
 // in water too narrow for a boat, or too close to the next one. Tight: a cramped port makes do with a short dock
