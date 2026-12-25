@@ -187,9 +187,28 @@ function genInside(doc, site, level) {
   else if (!level) floors.forEach((q, i) => { if (i) addStair(stair(i)[0], q[0] === 'Cellar' ? 'down' : 'up', i); }); else addStair(stair(level).at(-1), D.cellar ? 'up' : 'down', 0);
   fitOut(D, r, keep, theme, poi); stockInside(D, doc, site, party, makeRng(base + level * 271 + 3), makeRng(base + 77));
   if (!D.trouble && !D.ruined) fillRooms(D, site, makeRng(base + level * 977 + 13));
-  D.folkPool = RACES[poi.folk] || poi.folk ? [...Array(7).fill(raceOf(poi.folk).one), THEMES[theme].folk[poi.seed % THEMES[theme].folk.length]] : THEMES[theme].folk; D.seed = base + level; addExtras(D, doc, site); addQuests(D, doc, site); return D;
+  D.folkPool = RACES[poi.folk] || poi.folk ? [...Array(7).fill(raceOf(poi.folk).one), THEMES[theme].folk[poi.seed % THEMES[theme].folk.length]] : THEMES[theme].folk; D.seed = base + level; addExtras(D, doc, site); addQuests(D, doc, site); if (eraOf(world && world.T) > 5) stretchOut(D); return D;
 }
 const cellsOf = o => { const l = []; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) l.push([x, y]); return l; };
+
+// beds, coffins, tombs, carts and stalls take two squares, so that somebody fits in. It comes last of all, so everything else in a building stays where it was.
+// rot: which way the head end points, as for things along a wall: 0 up, 1 right, 2 down, 3 left. Where a second square would shut somebody in, it stays short
+const LONG_T = /^(bed|bunk|coffin|tomb|stall|cart)$/, LONG_WAY = [[0, 1], [-1, 0], [0, -1], [1, 0]];
+function stretchOut(D) {
+  const at = (x, y) => y * D.w + x, own = (x, y) => x < 0 || y < 0 || x >= D.w || y >= D.h ? -1 : D.own[at(x, y)], shut = new Set(), full = new Set(), near = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (const d of D.doors) { shut.add(at(d.x, d.y)); shut.add(at(d.x + (d.v ? 1 : 0), d.y + (d.v ? 0 : 1))); } for (const s of D.stairs) { shut.add(at(s.x, s.y)); for (const [a, b] of near) shut.add(at(s.x + a, s.y + b)); } if (D.entry) shut.add(at(D.entry[0], D.entry[1] - 1));
+  for (const i of D.items) { if (i.way) shut.add(at(...i.way)); if (i.under) continue; const w = i.w || 1, h = i.h || 1; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) full.add(at(Math.round(i.x - (w - 1) / 2) + x, Math.round(i.y - (h - 1) / 2) + y)); } for (const o of D.rooms) { if (o.mark) shut.add(at(...o.mark)); if (o.staff) shut.add(at(...o.staff)); }
+  const walk = (o, k) => { const s = o.cells.find(c => shut.has(at(...c)) && !full.has(at(...c))) || o.cells.find(c => !full.has(at(...c)) && own(...c) === k); if (!s) return 0; const seen = new Set([at(...s)]), q = [s]; while (q.length) { const [x, y] = q.pop(); for (const [a, b] of near) { const n = at(x + a, y + b); if (own(x + a, y + b) === k && !full.has(n) && !seen.has(n)) { seen.add(n); q.push([x + a, y + b]); } } } return seen.size; };
+  D.rooms.forEach((o, k) => {
+    const l = D.items.filter(i => LONG_T.test(i.t) && !i.under && (i.w || 1) * (i.h || 1) === 1 && own(Math.round(i.x), Math.round(i.y)) === k).sort((a, b) => (b.t === 'bed') - (a.t === 'bed')); if (!l.length) return; let size = walk(o, k);
+    for (const i of l) {
+      const x = Math.round(i.x), y = Math.round(i.y), ways = []; for (let R = 0; R < 4; R++) for (const head of [1, 0]) {
+        const [a, b] = LONG_WAY[R], n = head ? [x + a, y + b] : [x - a, y - b], [hx, hy] = head ? [x, y] : n; if (own(...n) !== k || full.has(at(...n)) || shut.has(at(...n))) continue; const wall = (p, q) => own(p, q) !== k ? 1 : 0, foot = [hx + a, hy + b], side = s => wall(hx - b * s, hy + a * s) + wall(foot[0] - b * s, foot[1] + a * s);
+        ways.push([wall(hx - a, hy - b) * 3 + Math.max(side(1), side(-1)) * .7 + (R === (i.rot || 0) ? .5 : 0) - near.filter(([p, q]) => full.has(at(n[0] + p, n[1] + q)) && (n[0] + p !== x || n[1] + q !== y)).length * .4 + hash01(71, x * 9 + R * 2 + head, y) * .2, R, n]); }
+      for (const [, R, n] of ways.sort((a, b) => b[0] - a[0])) { full.add(at(...n)); const now = walk(o, k); if (now < size - 1) { full.delete(at(...n)); continue; } size = now; i.w = R % 2 ? 2 : 1; i.h = R % 2 ? 1 : 2; i.x = (x + n[0]) / 2; i.y = (y + n[1]) / 2; i.rot = R; for (const f of ['free', 'tidy']) if (o[f]) o[f] = o[f].filter(c => c[0] !== n[0] || c[1] !== n[1]); break; }
+    }
+  });
+}
 
 // where each thing stands: w against a wall, c in the open, f facing the door at the far end, rows in lines, u on the floor under the rest
 const STANDS = { aisle: 'c', crystal: 'c', bar: 'f', counter: 'f', altar: 'f', throne: 'f', stage: 'f', lectern: 'f', rtable: 'c', table: 'c', longtable: 'c', pit: 'm', hull: 'm', circle: 'm', pew: 'rows', mstall: 'c', rug: 'u', anvil: 'c', golem: 'c', cauldron: 'c', millstone: 'm', dummy: 'c', coffin: 'c', tomb: 'c', statue: 'w', cart: 'c', rubble: 'c', bones: 'c', telescope: 'm', bell: 'm', still: 'w', booth: 'b' };
