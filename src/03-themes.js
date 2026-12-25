@@ -43,7 +43,7 @@ const RAW_THEMES = {
     mon: 'plague rat swarm,1,uc|shambling corpse,1,ucw|skeleton guard,1,u|cultist,1,uw|grave robber,1,uw|ghoul,2,uc|gallows crow flock,1,w|dire wolf,2,cw|blood cultist champion,3,uw|wight,3,uc|werewolf,3,cw|flesh amalgam,4,u|banshee,4,uw|vampire spawn,3,uc|headless rider,4,w|rot giant,4,cw|vampire lord,5,u|lich,5,u|elder thing in the dark,5,c|bone dragon,5,cw'
   },
   high: {
-    name: 'High Fantasy', tag: 'Shining cities, old magic and quests worth a song', coin: 'gold', special: 'Feywild',
+    name: 'High Fantasy', tag: 'Shining cities, old magic and quests worth a song', coin: 'gold', special: 'Wildwood Court',
     world: 'Ael{b}|The Realms of {b2}|Eld{b}|Lumin{b}', wb: 'oria|andor|wyn|athar|ennor|avel', strangeGeo: 'The {a} Feywood|The Glimmering {n}|The Everbloom',
     town1: 'Silver|Star|Golden|Elder|Bright|Oak|Dawn|Summer|Willow|High|White|River|Moon|Sun|Green|Swan|Amber|Fair|Crystal|Lark|Rose|Stag|Maple|Honey|Wind|Spring|Merry|Briar|Pearl|Ever',
     town2: 'dale|haven|brook|spire|ford|field|keep|glen|mere|hollow|bridge|wood|bury|crest|vale|port|stead|ton|fall|watch',
@@ -64,7 +64,7 @@ const RAW_THEMES = {
     town2: 'ton|bridge|ford|worth|haven|works|port|chester|minster|field|gate|mouth|wick|side|cross|yard|ham|dale|junction|bury',
     given: 'Archibald|Henrietta|Cornelius|Ada|Phineas|Beatrix|Thaddeus|Winifred|Ignatius|Clementine|Barnaby|Philippa|Reginald|Octavia|Jasper|Millicent|Horatio|Euphemia|Percy|Minerva|Augustus|Josephine|Ezra|Cordelia|Leopold|Matilda|Rufus|Harriet|Bartholomew|Edith',
     sur1: 'Cog|Brass|Pem|Whit|Black|Sprock|Hart|Finch|Thistle|Copper|Wither|Bram|Higgin|Tink|Ash', sur2: 'worth|ley|well|bottom|ton|berry|smith|wick|ham|bolt|by|wright',
-    folk: 'human|human|human|gnome|dwarf|warforged|halfling|human with brass limbs', adj: 'Brass|Clockwork|Polished|Whistling|Copper|Respectable|Spinning|Electric|Patent|Sooty|Tilted|Punctual', noun: 'Cog|Piston|Kettle|Airship|Gauge|Monocle|Sprocket|Automaton|Boiler|Pigeon|Valve|Top Hat',
+    folk: 'human|human|human|gnome|dwarf|forgeborn|halfling|human with brass limbs', adj: 'Brass|Clockwork|Polished|Whistling|Copper|Respectable|Spinning|Electric|Patent|Sooty|Tilted|Punctual', noun: 'Cog|Piston|Kettle|Airship|Gauge|Monocle|Sprocket|Automaton|Boiler|Pigeon|Valve|Top Hat',
     geo: 'Smoking|Copper|Rusting|Thundering|Iron|Sootfall|Engine|Amber|Whistling|Grinding|Colonel\'s|Great Eastern', nation: 'The {T} Combine|The Empire of {T}|The United Foundries of {T}|The {T} Railway Company|The Republic of {T}|The Parliament of {T}',
     gov: 'a board of directors|a steam-powered duke|the Railway Company|an exhausted lord mayor|the Engineers\' Guild|a committee of committees|an automaton nobody dares to switch off', trade: 'machine parts|coal|airship silk|copper wire|patent medicines|clocks|pressed glass|tea|whale-free lamp oil|ball bearings',
     mood: 'Chimneys outnumber the trees.|An airship drops its mooring lines over the rooftops.|Every clock in town strikes together, proudly.|Trams rattle through at all hours.|Pipes hiss along every wall.|A warm drizzle of soot falls most afternoons.',
@@ -79,9 +79,9 @@ const RAW_THEMES = {
     town2: 'spire|gate|haven|port|reach|hub|ridge|fall|ward|hold|core|field|well|crest|station|point|rise|vale|dock|mark',
     given: 'Kael|Lyra|Zephyr|Nyx|Orin|Vesper|Talon|Iris|Cade|Sable|Juno|Axel|Mira|Dax|Elara|Rune|Sol|Vexa|Jace|Nova|Ren|Cyra|Tavi|Quill|Ember|Lux|Pax|Zara|Idris|Wyn',
     sur1: 'Vol|Arc|Star|Hex|Ry|Kest|Sol|Vey|Glim|Cor|Thal|Drax|Lum|Zan|Quor', sur2: 'is|wright|ane|weaver|dan|light|ari|ex|en|forge|os|under',
-    folk: 'human|human|elf|warforged|gnome|crystal-blooded|dragonkin|star-touched', adj: 'Glowing|Charged|Floating|Astral|Prismatic|Humming|Infinite|Neon|Resonant|Quantum|Levitating|Overclocked', noun: 'Rune|Crystal|Comet|Golem|Circuit|Sigil|Phoenix|Beacon|Core|Moth|Orb|Spark',
+    folk: 'human|human|elf|forgeborn|gnome|crystal-blooded|dragonkin|star-touched', adj: 'Glowing|Charged|Floating|Astral|Prismatic|Humming|Infinite|Neon|Resonant|Quantum|Levitating|Overclocked', noun: 'Rune|Crystal|Comet|Golem|Circuit|Sigil|Phoenix|Beacon|Core|Moth|Orb|Spark',
     geo: 'Shattered|Luminous|Humming|Fractal|Drifting|Prismatic|Static|Azure|Resonant|Glass|Inverted|Falling Star', nation: 'The {T} Conclave|The {T} Grid|The Technocracy of {T}|The Arcane Union of {T}|The {T} Syndicate|The Spires of {T}',
-    gov: 'an arcane intelligence in a crystal core|a panel of archmages|the mana utility board|a celebrity duellist|a warforged with a law degree|twelve ranked houses|a chancellor who appears only by projection', trade: 'charged crystals|golem parts|rune plates|bottled lightning|sky-ship hulls|spell licences|star-iron|memory glass|levitation cores|synthetic silk',
+    gov: 'an arcane intelligence in a crystal core|a panel of archmages|the mana utility board|a celebrity duellist|a forgeborn with a law degree|twelve ranked houses|a chancellor who appears only by projection', trade: 'charged crystals|golem parts|rune plates|bottled lightning|sky-ship hulls|spell licences|star-iron|memory glass|levitation cores|synthetic silk',
     mood: 'Rune-lights burn blue along every street.|Cargo floats past at shoulder height.|The ground hums faintly underfoot.|Advertisements whisper your name.|A shattered spire still hovers over the square.|Couriers dart between rooftops on gliding boards.',
     shops: [['Rune mechanic', 'Tunes wards, cores and hover-carts', "{S}'s Runeworks|The {A} Coil|Flux & {N}", 'Core tune-up=20|Ward battery=35|Hover-cart hire=10|Rune plate=15'], ['Golem yard', 'Constructs, new and reconditioned', "{S}'s Golems|The {A} Golem|Clay & {N}", 'Porter golem=400|Guard golem, a day=15|Spare arm=45|Obedience check=10'], ['Crystal refinery', 'Charges, cuts and trades mana crystal', "The {A} Facet|{S} Refining|Shard & {N}", 'Charged crystal=25|Recharge=5|Raw shard=8|Unstable shard=60'], ['Spell kiosk', 'Licensed single-use spells', "{F}'s Spells-to-Go|The {A} Scroll|Cast & {N}", 'Light=5|Shield, one use=40|Featherfall=60|Fire bolt, permit needed=45'], ['Implant studio', 'Sub-dermal runes and arcane eyes', "{S}'s Augments|The {A} Nerve|Skin & {N}", 'Glow tattoo=10|Night-sight eye=180|Translation rune=120|Removal=75'], ['Skyship broker', 'Berths, hulls and air rights', "{S}'s Skyships|The {A} Keel|Lift & {N}", 'Passage, per day=10|Glider board=75|Lift core=350|Flight charts=20'], ['Memory archive', 'Stores, sells and edits recollections', "The {A} Archive|{S}'s Mnemonics|Echo & {N}", 'Memory stored=15|Skill glimpse=90|Someone else\'s holiday=12|Forgetting, small=50'], ['Noodle bar', 'Hot bowls, open at every hour', "{F}'s Noodles|The {A} Bowl", 'House bowl=1|Mana broth=3|Dumplings=1|Corner booth=2']],
     places: 'dungeon:Reactor Vault|crypt:Memory Crypt|cave:Crystal Cavern|ruin:Fallen Spire|tower:Relay Tower|temple:Temple of the Core|mine:Mana Mine|lair:Aberrant Nest|camp:Smuggler Camp|stones:Leyline Node|wreck:Downed Skyship|battlefield:Golem Graveyard|portal:Unstable Gate',
@@ -137,7 +137,7 @@ const RAW_THEMES = {
   },
   // the two otherworlds. `mirror` keeps them out of the mood list: they are added as realms
   shadow: {
-    name: 'Shadowfell', mirror: true, tag: 'A cold, dim echo of the world', coin: 'memories', special: 'Nothing',
+    name: 'Sunless Vale', mirror: true, tag: 'A cold, dim echo of the world', coin: 'memories', special: 'Nothing',
     world: 'The {a} Echo|Umbr{b}', wb: 'a|al|is', strangeGeo: 'The {a} Nothing|The Place Where {n}s Go|The Unremembered',
     town1: 'Dusk|Shade|Gloom|Hollow|Pale|Murk|Ash|Dim|Mourn|Still|Echo|Wane|Cold|Husk|Veil|Umber|Last|Sallow|Grave|Fade|Raven|Moth|Bleak|Lorn|Night',
     town2: 'fall|mere|rest|gate|watch|fell|hollow|moor|ford|stead|wake|reach|barrow|light|well|end',
@@ -152,7 +152,7 @@ const RAW_THEMES = {
     mon: 'grave moth swarm,1,uc|restless dead,1,ucw|whispering shade,1,ucw|gloom goblin,1,uw|shadow hound,2,cw|dusk stalker,2,cw|ghoul,2,uc|faceless cultist,2,uw|headless rider,3,w|wight,3,uc|raven witch,3,uw|mirror double,3,u|banshee,4,uw|shadow giant,4,cw|bone guardian,4,u|vampire lord,5,u|elder thing in the dark,5,uc|shadow dragon,5,cw'
   },
   fey: {
-    name: 'Feywild', mirror: true, tag: 'A bright, overgrown echo of the world', coin: 'favors', special: 'Dreaming',
+    name: 'Wildwood Court', mirror: true, tag: 'A bright, overgrown echo of the world', coin: 'favors', special: 'Dreaming',
     world: 'The {a} Wild|Titan{b}', wb: 'ia|elle|is', strangeGeo: 'The {a} Dreaming|The Laughing {n}|The Ever-Afternoon',
     town1: 'Bramble|Honey|Thistle|Moon|Dew|Clover|Petal|Bell|Moss|Firefly|Nectar|Fern|Sun|Willow|Toadstool|Glimmer|Berry|Cobweb|Acorn|Dapple|Lark|Marigold|Tansy|Riddle|Twilight',
     town2: 'glade|dell|ring|bower|brook|nook|hollow|mere|thicket|garden|rise|bank|knoll|song|revel|wood',

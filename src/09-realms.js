@@ -4,8 +4,8 @@
 // Everything else about a mirror is ordinary, so it can be edited, searched and measured like the main world.
 
 const REALM_KINDS = {
-  shadow: { title: 'The Shadowfell', ink: 'gloom', what: 'A cold, dim echo. Many towns stand in ruins and the dead are restless', names: L('Pale {n}|Hollow {n}|Dim {n}|Lost {n}|Cold {n}|Last {n}|{n} Below|{n}-in-Shade|{n} Unlit|Silent {n}') },
-  fey: { title: 'The Feywild', ink: 'wilds', what: 'A bright, overgrown echo. Towns are smaller, stranger and better at parties', names: L('Merry {n}|Wild {n}|Sweet {n}|Little {n}|Silver {n}|{n}-in-Bloom|{n}-under-Leaf|{n}-by-Moonlight|{n} Twice|Barefoot {n}') }
+  shadow: { title: 'The Sunless Vale', ink: 'gloom', what: 'A cold, dim echo. Many towns stand in ruins and the dead are restless', names: L('Pale {n}|Hollow {n}|Dim {n}|Lost {n}|Cold {n}|Last {n}|{n} Below|{n}-in-Shade|{n} Unlit|Silent {n}') },
+  fey: { title: 'The Wildwood Court', ink: 'wilds', what: 'A bright, overgrown echo. Towns are smaller, stranger and better at parties', names: L('Merry {n}|Wild {n}|Sweet {n}|Little {n}|Silver {n}|{n}-in-Bloom|{n}-under-Leaf|{n}-by-Moonlight|{n} Twice|Barefoot {n}') }
 };
 let root = null;
 const realmsOf = doc => doc.realms || [], allDocs = () => [root, ...realmsOf(root)], docOf = (doc, id) => realmsOf(doc).find(q => q.realm === id) || doc, hereId = () => world.doc.realm || '', otherDocs = () => allDocs().filter(q => q !== world.doc);
@@ -65,7 +65,7 @@ function addRealm(then) {
   });
   const pick = () => { const k = $('[name=theme]', d).value; $('[data-what]', d).textContent = kinds.find(q => q[0] === k)[2] + '.'; $('[name=title]', d).value = nameFor(k); }; $('[name=theme]', d).onchange = pick; pick();
 }
-const realmListHtml = () => `<div data-feat="worlds"><h3>Other realms</h3><p class="note">A Shadowfell, a Feywild or any other mirror of this world, on the same land.</p>${realmsOf(root).map(d => `<button class="btn wide" data-realm="${d.realm}">${svg('portal', 18)}Go to ${esc(d.title)}</button>`).join('')}<button class="btn wide" data-realm-do="add">${svg('plus', 18)}Add a realm</button></div>`;
+const realmListHtml = () => `<div data-feat="worlds"><h3>Other realms</h3><p class="note">The Sunless Vale, the Wildwood Court or any other mirror of this world, on the same land.</p>${realmsOf(root).map(d => `<button class="btn wide" data-realm="${d.realm}">${svg('portal', 18)}Go to ${esc(d.title)}</button>`).join('')}<button class="btn wide" data-realm-do="add">${svg('plus', 18)}Add a realm</button></div>`;
 function drawRealmPanel() {
   const d = world.doc, t = THEMES[d.params.theme];
   $('#forge').innerHTML = `<div class="head"><h2>${esc(d.title)}</h2><button class="btn icon bare" data-x aria-label="Close panel">${svg('close')}</button></div><div class="scroll"><p>${esc((REALM_KINDS[t.id] || {}).what || t.tag)}.</p><p class="note">This is a mirror of ${esc(root.title)}. To change the shape of the land, go back there.</p>

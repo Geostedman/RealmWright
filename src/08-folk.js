@@ -1,6 +1,6 @@
 // ---------- how each people builds: the shapes of houses, halls, towers and town walls ----------
 // Peoples that only some moods have borrow the style nearest to theirs. Anyone else builds the plain way.
-const FOLK_LIKE = [[/dwarf/, 'dwarf'], [/\belf|dryad|pixie/, 'elf'], [/tortoise|satyr/, 'halfling'], [/warforged|clockwork|construct|brass limbs/, 'gnome'], [/giant/, 'orc'], [/jackal|(fire|air|water|earth)-touched/, 'dragonkin']];
+const FOLK_LIKE = [[/dwarf/, 'dwarf'], [/\belf|dryad|pixie/, 'elf'], [/tortoise|satyr/, 'halfling'], [/forgeborn|warforged|clockwork|construct|brass limbs/, 'gnome'], [/giant/, 'orc'], [/jackal|(fire|air|water|earth)-touched/, 'dragonkin']];
 const FOLK_WALL = { elf: 'white', dwarf: 'stone', halfling: 'wall', gnome: 'wall', orc: 'wood', goblin: 'wood', dragonkin: 'stone' };
 function folkStyle(folk) { if (!folk) return null; if (FOLK_WALL[folk]) return folk; const f = FOLK_LIKE.find(q => q[0].test(folk)); return f ? f[1] : null; }
 

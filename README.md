@@ -46,7 +46,7 @@ It is made for the storyteller. Every town has people with names, rumors and sec
 - **Paint terrain**: under Shape world, draw land, water, rivers, mountains, forests, deserts and more with a brush. Rivers and roads adjust, big new features get names, and it asks before flooding a town
 - **Factions**: under Shape world, open the faction editor to draw territory with a brush or an outline, and set each pair as allied, neutral or at war. Enemies get a front line with no man's land between them
 - **Right-click a town** to turn it into an elven, dwarven or other people's town, or hand it to another faction. It tells you what will change before you confirm
-- **Other realms**: under Shape world, add a Shadowfell, a Feywild or a mirror in any other mood. It has the same coasts, mountains and roads, with a counterpart for every town. Switch between them at the bottom of the map
+- **Other realms**: under Shape world, add the Sunless Vale, the Wildwood Court or a mirror in any other mood. It has the same coasts, mountains and roads, with a counterpart for every town. Switch between them at the bottom of the map
 - **Doorways**: right-click the map to open a matching portal in two realms, then click it to step through
 - **Map colors**, the palette button at the bottom right, switches between line art and full color palettes such as Storybook, Grim moor and Arcane night. Shared copies open in the colors you chose
 - **The party**: the Party button puts a banner on the map. Send it anywhere by road, wild country or ship: the days pass, the seasons turn, and something may be waiting on the road. You see each encounter first, and use it, swap it or skip it. Keeps a travel log
