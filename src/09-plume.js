@@ -42,7 +42,7 @@ function plumeArt(right, kind) {
 }
 // the towns that stand on the map now with their chimneys, and whether there is any smoke to show
 function plumeTowns(v) {
-  const s = v.s, W = v.world, kept = v.t3d && v.t3d.gl && v.t3d.sol && v.t3d.sol.kept; if (!kept || !(s > PLUME_FROM) || !(v.tilt > .01) || eraOf(W.T) < 5) return [];
+  if (!feat('smoke')) return []; const s = v.s, W = v.world, kept = v.t3d && v.t3d.gl && v.t3d.sol && v.t3d.sol.kept; if (!kept || !(s > PLUME_FROM) || !(v.tilt > .01) || eraOf(W.T) < 5) return [];
   return W.towns.filter(q => !q.ruined && !(q.secret && v.viewer) && !veiled(q) && !gone(q) && kept.has(q.id) && dist(q.x, q.y, v.x, v.y) * s < Math.max(v.w * 3, v.h * 4) + TOWN_KINDS[q.kind].r * s * 2);
 }
 function plumeDraw(v, g, now) {
