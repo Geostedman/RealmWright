@@ -94,9 +94,15 @@ function* genCity(world, poi) {
   // gates face the roads; a place with no road still gets two ways out
   const dryGate = v => !wet(V[v][0] * 1.06, V[v][1] * 1.06) && river(V[v][0], V[v][1]) > .02;
   const want = cross.length ? cross : [0, 1].map(k => { const a = a0 + k * 2.7; return [Cos(a) * ring, Sin(a) * ring, 'trail']; });
+  // since era 9 not squeezed into a corner of the wall: a straight piece where a street arrives, on the side the road comes from
+  const meets = new Map(), nook = new Map(); if (eraOf(T) > 8) {
+    for (const e of edges.keys()) for (const [a, b] of [e.split(',').map(Number)]) { for (const [p, q] of [[a, b], [b, a]]) { if (!meets.has(p)) meets.set(p, new Set()); meets.get(p).add(q); } }
+    loop.forEach((v, i) => { const a = V[loop[(i + loop.length - 1) % loop.length]], b = V[v], c = V[loop[(i + 1) % loop.length]], u = [b[0] - a[0], b[1] - a[1]], w = [c[0] - b[0], c[1] - b[1]], l = (Hypot(...u) || 1) * (Hypot(...w) || 1); nook.set(v, R * (1.1 * Math.min(1, (1 - (u[0] * w[0] + u[1] * w[1]) / l) * 1.6) + (meets.get(v).size < 3 ? .3 : 0))); });
+  }
+  const awry = (v, c) => { if (!nook.size) return 0; const p = V[v]; return nook.get(v) + ((c[0] - p[0]) * p[0] + (c[1] - p[1]) * p[1] < 0 ? R : 0); };
   const gateV = new Map(), onRoad = new Set();
   for (const c of want) {
-    let b = -1, bd = 1e9; for (const v of loop) if (dryGate(v)) { const d = dist(V[v][0], V[v][1], c[0], c[1]); if (d < bd) { bd = d; b = v; } }
+    let b = -1, bd = 1e9; for (const v of loop) if (dryGate(v)) { const d = dist(V[v][0], V[v][1], c[0], c[1]) + awry(v, c); if (d < bd) { bd = d; b = v; } }
     if (b < 0) continue;
     if (!gateV.has(b)) gateV.set(b, C.gates.length), C.gates.push(V[b]); if (c[2] === 'road') onRoad.add(b);
     if (cross.length) {
