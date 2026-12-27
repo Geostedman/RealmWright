@@ -35,3 +35,25 @@ function* narrowStreets(C, poi) {
   const was = new Map(); for (const [b, p] of out) { was.set(b, b.p); b.p = p; } for (let turn = 0; turn < 3; turn++) { const H = wallGrid(C); let n = 0; for (const [b, old] of was) { if (b.p === old) continue; const w = polyArea(b.p) < 0 ? -1 : 1; let bad = false; b.p.forEach((a, k) => { if (bad) return; const e = b.p[(k + 1) % b.p.length], l = dist(a[0], a[1], e[0], e[1]) || 1e-9, u = [(e[0] - a[0]) / l, (e[1] - a[1]) / l], N = [u[1] * w, -u[0] * w], o = [a[0] + N[0] * .0004 - u[0] * .0004, a[1] + N[1] * .0004 - u[1] * .0004]; bad = roomAhead(H, ...o, u, l + .0008) < l + .0008; }); if (bad) { b.p = old; n++; } } if (!n) break; yield; }
   if (C.avenue) C.wide -= .005;
 }
+
+// ---------- room between neighbors (era 10) ----------
+// Houses stood wall to wall, so from the side a block was one heap of roofs. Now there is a gap to see and to walk through.
+// Houses only get smaller and stay where they are. A hut squeezed in between bigger ones becomes a yard. Shops, homes with a name and houses with a saved inside always stay
+const YARD_GAP = .0105;
+function* spaceOut(C, poi) {
+  if (poi.ruined) return; const kept = poi.insides || {}, saved = b => !!kept[houseRef(b)], plain = b => !b.shop && !b.home && !b.far && !saved(b), Z = .07, near = new Map(), cell = b => [Math.floor(b.m[0] / Z), Math.floor(b.m[1] / Z)], sides = p => p.map((a, k) => { const e = p[(k + 1) % p.length]; return dist(a[0], a[1], e[0], e[1]); });
+  const thin = b => { const l = sides(b.p), a = Math.abs(polyArea(b.p)); return a / Math.max(...l); };
+  for (const b of C.buildings) if (!b.far) { const k = cell(b).join(); (near.get(k) || near.set(k, []).get(k)).push(b); }
+  const gone = new Set(), around = b => { const [i, j] = cell(b), l = []; for (let u = -1; u < 2; u++) for (let v = -1; v < 2; v++) for (const o of near.get((i + u) + ',' + (j + v)) || []) if (o !== b && !gone.has(o)) l.push(o); return l; }, apart2 = (p, q) => { let d = 1e9; for (const [A, B] of [[p, q], [q, p]]) for (const c of A) for (let k = 0; k < B.length; k++) { const a = B[k], e = B[(k + 1) % B.length]; d = Math.min(d, segDist(c[0], c[1], a[0], a[1], e[0], e[1])); } return d; };
+  let n = 0; for (const b of C.buildings.filter(plain).sort((a, c) => Math.abs(polyArea(a.p)) - Math.abs(polyArea(c.p)))) {
+    if (++n % 120 === 0) yield; const area = Math.abs(polyArea(b.p)), l = around(b), inside = o => b.p.concat([polyMid(b.p)]).some(q => inPoly(o, ...q)) || o.some(q => inPoly(b.p, ...q)); if (l.some(o => inside(o.p)) || C.marks.some(k => k.p && dist(k.m[0], k.m[1], b.m[0], b.m[1]) < .2 && inside(k.p))) { gone.add(b); continue; }
+    if (thin(b) < .014 && area < .00031) { let close = 0; for (const o of l) if (Math.abs(polyArea(o.p)) > area && apart2(b.p, o.p) < .006) close++; if (close > 1) gone.add(b); }
+  }
+  if (gone.size) C.buildings = C.buildings.filter(b => !gone.has(b)); yield;
+  const G = wallGrid(C), out = []; for (const b of C.buildings) {
+    if (b.far || b.p.length < 3 || saved(b)) continue; if (++n % 200 === 0) yield; const w = polyArea(b.p) < 0 ? -1 : 1, most = thin(b) * .19; let any = false;
+    const by = b.p.map((a, k) => { const e = b.p[(k + 1) % b.p.length], l = dist(a[0], a[1], e[0], e[1]); if (l < .003) return 0; const N = [(e[1] - a[1]) / l * w, -(e[0] - a[0]) / l * w]; let room = YARD_GAP; for (const t of [.02, .2, .4, .6, .8, .98]) room = Math.min(room, roomAhead(G, lerp(a[0], e[0], t) + N[0] * .0002, lerp(a[1], e[1], t) + N[1] * .0002, N, room)); if (room > YARD_GAP - .0004) return 0; any = true; return -Math.min(most, (YARD_GAP - room) / 2); });
+    if (any) { const p = pushOut(b.p, by), a = polyArea(p), was = polyArea(b.p); if (a * was > 0 && Math.abs(a) < Math.abs(was) && Math.abs(a) > Math.abs(was) * .5) out.push([b, p]); }
+  }
+  for (const [b, p] of out) b.p = p;
+}

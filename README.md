@@ -93,7 +93,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `06-city.js`, `07-dungeon.js`, `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
 | `06-own.js`, `06-square.js` | what each town is known for (trade, colors, landmark, customs), and the houses drawn closer around the square |
 | `07-grand.js` | the great buildings of a town from the inside: arena, temple, castle, market, guild and the like, each with a layout of its own over several floors |
-| `06-narrow.js` | how wide the streets are: houses grow toward the street, and none is moved |
+| `06-narrow.js` | how wide the streets are: houses grow toward the street, and none is moved. Since era 10 neighbors have a gap between them (`spaceOut`) |
 | `08-town.js` | sidewalks, carts, wells, awnings and what else stands in the streets, and how the flat map draws them |
 | `08-market.js`, `08-yards.js` | the poles, flags, carts, benches and trees of the main square, and what stands around the big buildings |
 | `08-trim.js` | windows, shutters, timber, doors and chimneys on every house, for each people and mood |
