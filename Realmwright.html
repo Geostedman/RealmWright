@@ -5748,24 +5748,35 @@ function citySolids(C, poi, theme, T) {
     for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1; if (q === C.front) { gatehouse(q[0], q[1], [-q[1] / l, q[0] / l], .031, .012, .044); continue; } for (const d of [-.015, .015]) tower([q[0] - q[1] / l * d, q[1] + q[0] / l * d], .009, .038, false); }
   }
   for (const S of out) if (S.house) { const b = S.house; S.dress = () => trimSolid(C, b, poi, theme, 2, true); }
-  if (C.ramp) rampSolids(C, poi, add); for (const b of C.bridges) bridgeSolids(add, b, poi);
+  if (C.ramp) rampSolids(C, poi, add); C.timber = timberSpan(poi); for (const b of C.bridges) bridgeSolids(add, b, poi);
   townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add); portSolids(C, poi, theme, add); ownSolids(C, poi, out);
   return out;
 }
 // a bridge: in towns a humped stone one on arches, with pointed piers to part the water, low walls and lamps. Villages make do with timber
+const timberSpan = poi => poi.kind === 'village' || /orc|goblin/.test(!poi.ruined && folkStyle(poi.folk) || '');
+// how high the deck is, so far along a bridge of this length. Both ends come down to the bank
+function spanHigh(L, a, timber) {
+  const t = clamp(a / L, 0, 1); if (!timber) return .0005 + (clamp(.008 + L * .055, .01, .019) - .0005) * Math.sin(t * Math.PI) ** .9;
+  const s = clamp(Math.min(t, 1 - t) * L / Math.min(.024, L * .38), 0, 1); return .0005 + (Math.min(.007, .0025 + L * .06) - .0005) * s * s * (3 - 2 * s);
+}
+const RAIL_UP = .0028;                          // the railings of bridges come up to the elbow, so people can lean on them
 function bridgeSolids(add, b, poi) {
   const L = dist(b[0], b[1], b[2], b[3]), W = b[4] || .027, u = [(b[2] - b[0]) / L, (b[3] - b[1]) / L], v = [-u[1], u[0]], P = (a, c) => [b[0] + u[0] * a + v[0] * c, b[1] + u[1] * a + v[1] * c], P3 = (a, c, z) => [...P(a, c), z], quad = (a0, a1, c0, c1) => [P(a0, c0), P(a1, c0), P(a1, c1), P(a0, c1)], S = (a, c, r = .05) => { const p = P(a, c), Q = add(p[0], p[1], r); Q.g = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; return Q; };
   const bank = Math.min(.014, L * .2), broken = (a, k) => poi.ruined && Math.abs(a / L - .5) < k;
-  if (poi.kind === 'village' || /orc|goblin/.test(!poi.ruined && folkStyle(poi.folk) || '')) {
-    const n = Math.max(3, Math.round(L / .0062)), z = .007, w = W * .4, posts = Math.max(2, Math.round((L - bank * 2) / .024) + 1);
-    for (let i = 0; i < n; i++) { const a0 = i / n * L, a1 = (i + .9) / n * L; if (broken(a0, .16)) continue; const Q = S((a0 + a1) / 2, 0); solidBlock(Q, quad(a0, a1, -w, w), z - .0016, z, 'wood'); }
+  if (timberSpan(poi)) {
+    const n = Math.max(3, Math.round(L / .0062)), Z = a => spanHigh(L, a, true), w = W * .4, posts = Math.max(2, Math.round((L - bank * 2) / .024) + 1);
+    for (let i = 0; i < n; i++) { const a0 = i / n * L, a1 = (i + .9) / n * L; if (broken(a0, .16)) continue; const Q = S((a0 + a1) / 2, 0); Q.base = quad(a0, a1, -w, w); const z0 = Z(a0), z1 = Z(a1), low = z => Math.max(0, z - .0016), side = (p, q, zp, zq, n) => solidFace(Q, [[...p, low(zp)], [...q, low(zq)], [...q, zq], [...p, zp]], 'wood', n), [A, B, C2, D] = Q.base;
+      solidFace(Q, [P3(a0, -w, z0), P3(a1, -w, z1), P3(a1, w, z1), P3(a0, w, z0)], 'wood', [-u[0] * (z1 - z0), -u[1] * (z1 - z0), a1 - a0]); side(A, B, z0, z1, [-v[0], -v[1], 0]); side(D, C2, z0, z1, [v[0], v[1], 0]); side(A, D, z0, z0, [-u[0], -u[1], 0]); side(B, C2, z1, z1, [u[0], u[1], 0]); }
     for (const c of [-w, w]) for (let i = 0; i < posts; i++) {
-      const a = bank + i / (posts - 1) * (L - bank * 2), next = bank + (i + 1) / (posts - 1) * (L - bank * 2), o = c * 1.12; if (broken(a, .12)) continue; const Q = S(a, o * 1.05); solidBlock(Q, quad(a - .0012, a + .0012, o - .0012, o + .0012), 0, z + .0075, 'wood');
-      if (i < posts - 1 && !broken(next, .12)) solidBlock(S((a + next) / 2, o * 1.05), quad(a, next, o - .0007, o + .0007), z + .0052, z + .0065, 'wood');
+      const a = bank + i / (posts - 1) * (L - bank * 2), next = bank + (i + 1) / (posts - 1) * (L - bank * 2), o = c * 1.12; if (broken(a, .12)) continue; const Q = S(a, o * 1.05); solidBlock(Q, quad(a - .0012, a + .0012, o - .0012, o + .0012), 0, Z(a) + RAIL_UP + .0008, 'wood');
+      if (i < posts - 1 && !broken(next, .12)) {   // the handrail follows the deck, piece by piece
+        const Q = S((a + next) / 2, o * 1.05), m = Math.abs(Z(a) - Z(next)) > 1e-5 ? 4 : 1; Q.base = quad(a, next, o - .0007, o + .0007);
+        for (let k = 0; k < m; k++) { const p = lerp(a, next, k / m), q = lerp(a, next, (k + 1) / m), h = .0009, zp = Z(p) + RAIL_UP - h, zq = Z(q) + RAIL_UP - h; for (const e of [-1, 1]) { const c = o + e * .0007; solidFace(Q, [P3(p, c, zp), P3(q, c, zq), P3(q, c, zq + h), P3(p, c, zp + h)], 'wood', [v[0] * e, v[1] * e, 0]); } solidFace(Q, [P3(p, o - .0007, zp + h), P3(q, o - .0007, zq + h), P3(q, o + .0007, zq + h), P3(p, o + .0007, zp + h)], 'wood', [0, 0, 1]); }
+      }
     } return;
   }
-  const over = L - bank * 2, n = clamp(Math.round(over / .042), 1, 12), one = over / n, top = clamp(.008 + L * .055, .01, .019), Z = a => .003 + (top - .003) * Math.sin(clamp(a / L, 0, 1) * Math.PI) ** .8, w = W / 2, th = .0028, rail = .0042, grand = poi.kind === 'capital';
-  const cuts = [0, bank]; for (let i = 0; i < n; i++) for (let k = 1; k <= 3; k++) cuts.push(bank + (i + k / 3) * one); cuts.push(L);
+  const over = L - bank * 2, n = clamp(Math.round(over / .042), 1, 12), one = over / n, Z = a => spanHigh(L, a), w = W / 2, th = .0028, rail = RAIL_UP, grand = poi.kind === 'capital';
+  const cuts = [0, bank / 2, bank]; for (let i = 0; i < n; i++) for (let k = 1; k <= 3; k++) cuts.push(bank + (i + k / 3) * one); cuts.push(L - bank / 2, L);
   for (let i = 1; i < cuts.length; i++) {
     const a0 = cuts[i - 1], a1 = cuts[i], mid = (a0 + a1) / 2; if (a1 - a0 < 1e-6 || broken(mid, .13)) continue; const z0 = Z(a0), z1 = Z(a1);
     solidFace(S(mid, 0), [P3(a0, -w, z0), P3(a1, -w, z1), P3(a1, w, z1), P3(a0, w, z0)], 'wall', [0, 0, 1]);
