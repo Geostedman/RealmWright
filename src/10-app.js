@@ -312,7 +312,7 @@ function openDungeon(poi, level = 0, from = null) {
 // ---------- what has become of the enemies and townsfolk on each floor ----------
 // Kept with the world, by place and floor: only those hurt, beaten or moved, as [name, damage, beaten, x, y].
 // A new layout starts afresh. It is not part of undo, or every nudge of a marker would use up a step
-const fightKey = p => hereId() + '|' + p.id, fightPlan = p => `${p.reroll || 0}|${JSON.stringify(p.plan || 0)}`;
+const fightKey = p => hereId() + '|' + p.id, fightPlan = p => `${p.reroll || 0}|${JSON.stringify(p.plan || 0)}${roomyHere() ? '|roomy' : ''}`;
 function foeLoad(poi, level, tokens) {
   const f = !PLAYER && root.fights && root.fights[fightKey(poi)], l = f && f.k === fightPlan(poi) && f.l[level]; if (!l) return;
   for (const t of tokens) { const q = l[t.id]; if (!q || q[0] !== t.name) continue; t.hp = clamp(t.maxHp - q[1], 0, t.maxHp); t.dead = !!q[2]; t.x = q[3]; t.y = q[4]; if (q[5]) t.cond = q[5].map(c => ({ ...c })); }
