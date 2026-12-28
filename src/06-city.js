@@ -100,15 +100,15 @@ function* genCity(world, poi) {
     loop.forEach((v, i) => { const a = V[loop[(i + loop.length - 1) % loop.length]], b = V[v], c = V[loop[(i + 1) % loop.length]], u = [b[0] - a[0], b[1] - a[1]], w = [c[0] - b[0], c[1] - b[1]], l = (Hypot(...u) || 1) * (Hypot(...w) || 1); nook.set(v, R * (1.1 * Math.min(1, (1 - (u[0] * w[0] + u[1] * w[1]) / l) * 1.6) + (meets.get(v).size < 3 ? .3 : 0))); });
   }
   const awry = (v, c) => { if (!nook.size) return 0; const p = V[v]; return nook.get(v) + ((c[0] - p[0]) * p[0] + (c[1] - p[1]) * p[1] < 0 ? R : 0); };
-  const gateV = new Map(), onRoad = new Set();
+  const gateV = new Map(), onRoad = new Set(), spots = eraOf(T) > 12 ? gateSpots(C, { V, loop, wards, edges }, want, dryGate) : null;   // 06-gates.js
   for (const c of want) {
-    let b = -1, bd = 1e9; for (const v of loop) if (dryGate(v)) { const d = dist(V[v][0], V[v][1], c[0], c[1]) + awry(v, c); if (d < bd) { bd = d; b = v; } }
+    let b = -1, bd = 1e9; for (const v of loop) if (dryGate(v)) { const d = dist(V[v][0], V[v][1], c[0], c[1]) + awry(v, c); if (d < bd) { bd = d; b = v; } } if (spots) b = spots.has(c) ? spots.get(c) : -1;
     if (b < 0) continue;
     if (!gateV.has(b)) gateV.set(b, C.gates.length), C.gates.push(V[b]); if (c[2] === 'road') onRoad.add(b);
     if (cross.length) {
       const e = V[b], d = dist(c[0], c[1], e[0], e[1]) * .5, l = dist(0, 0, c[3], c[4]) || 1, m = [c[0] + c[3] / l * d, c[1] + c[4] / l * d], pts = [];
       for (let q = 0; q <= 8; q++) { const t = q / 8, u = 1 - t; pts.push([u * u * c[0] + 2 * u * t * m[0] + t * t * e[0], u * u * c[1] + 2 * u * t * m[1] + t * t * e[1]]); }
-      C.approach.push({ pts, k: c[2] });
+      C.approach.push({ pts: spots ? gateRoad(C, c, e) : pts, k: c[2] });
     }
   }
 
@@ -150,6 +150,7 @@ function* genCity(world, poi) {
   const special = {};
   if (poi.kind === 'capital' || poi.kind === 'city') {
     const rim = []; for (let i = Math.floor(nIn * .4); i < nIn; i++) if (solid(inset(wards[i].map(v => V[v]), R * .03) || [[0, 0]]) && wards[i].some(v => onLoop.has(v))) rim.push(i);
+    if (spots) { const clear = rim.filter(i => !wards[i].some(v => gateV.has(v))); if (clear.length) rim.splice(0, 99, ...clear); }   // no castle on top of a gate
     // the roomiest, roundest of them makes the best castle yard
     const round = i => { const p = wards[i].map(v => V[v]); let l = 0; p.forEach((q, k) => { const w = p[(k + 1) % p.length]; l += dist(q[0], q[1], w[0], w[1]); }); return Math.abs(polyArea(p)) / (l * l); };
     if (rim.length) special[rim.sort((a, b) => round(b) - round(a))[0]] = 'castle';
@@ -248,7 +249,7 @@ function* genCity(world, poi) {
     const a = V[loop[k]], b = V[loop[(k + 1) % loop.length]], n = Math.max(1, Math.round(dist(a[0], a[1], b[0], b[1]) / .04));
     for (let q = 0; q < n; q++) { const x0 = lerp(a[0], b[0], q / n), y0 = lerp(a[1], b[1], q / n), x1 = lerp(a[0], b[0], (q + 1) / n), y1 = lerp(a[1], b[1], (q + 1) / n); if (!wet(x0, y0) && !wet(x1, y1) && river((x0 + x1) / 2, (y0 + y1) / 2) > .012) C.wall.push([x0, y0, x1, y1]); }
   }
-  if (C.front) for (const w of C.wall) for (const e of [0, 2]) if (dist(w[e], w[e + 1], C.front[0], C.front[1]) < .001) { const o = 2 - e, l = dist(w[0], w[1], w[2], w[3]), t = Math.min(.9, .028 / l); w[e] = lerp(w[e], w[o], t); w[e + 1] = lerp(w[e + 1], w[o + 1], t); }   // the front gate stands open
+  if (eraOf(T) > 12) gateSet(C); for (const G of C.gates) if (G === C.front || G.out) for (const w of C.wall) for (const e of [0, 2]) if (dist(w[e], w[e + 1], G[0], G[1]) < .001) { const o = 2 - e, l = dist(w[0], w[1], w[2], w[3]), t = Math.min(.9, (gateFace(C, G).d - .003) / l); w[e] = lerp(w[e], w[o], t); w[e + 1] = lerp(w[e + 1], w[o + 1], t); }   // the front gate stands open, and since era 13 every gate
   C.towers = walled ? C.outline.filter((p, i) => !gateV.has(loop[i]) && !wet(p[0], p[1]) && river(p[0], p[1]) > .02) : [];
   // docks
   if (poi.port) {
@@ -284,7 +285,7 @@ function* genCity(world, poi) {
   C.homes = (poi.homes || []).map(h => { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = nigh(q, h.spot); if (d < bd) { bd = d; b = q; } } const v = { ...h, at: b ? b.m : h.spot }; if (b) b.home = v; return v; });
   // shops the storyteller put in a particular building, last so that nobody else has to move
   for (const s of all) if (s.spot) { let b = null, bd = 1e9; for (const q of C.buildings) if (!q.shop && !q.home) { const d = nigh(q, s.spot); if (d < bd) { bd = d; b = q; } } if (b) { b.shop = s; s.at = b.m; } else s.at = s.spot; }
-  C.shops = all; addHarbor(world, poi, C); addAdvHall(world, poi, C); if (eraOf(T) > 7) gateStable(world, poi, C);
+  C.shops = all; addHarbor(world, poi, C); addAdvHall(world, poi, C); if (eraOf(T) > 7) gateStable(world, poi, C); if (eraOf(T) > 12) gunShops(world, poi, C);
   for (const b of pool) b.t = r(); { const n = makeRng(poi.seed + 7001); for (const b of C.buildings) if (b.t === undefined) b.t = n(); }
   for (const b of C.buildings) { if (!b.shop && b.t < .035 && !village) b.deco = 1; }
   yield; if (T.riverGap(poi.x, poi.y) < R * 1.4) joinBanks(C, poi, wet, river, [...edges.keys()].map(e => e.split(',').map(Number)).filter(e => e[0] < e[1] && edges.has(e[1] + ',' + e[0])).map(e => [V[e[0]], V[e[1]]]));

@@ -5,10 +5,10 @@ const TRADE_REST = [[/candle|chandler|lamp|wick/i, 'candles'], [/hire|broker|nam
 const tradeKinds = new Map();
 // which way of building a house has, or nothing for a plain one
 function tradeLook(C, b) {
-  if (!C.trades || !b || !b.shop || b.t === undefined) return ''; const t = b.shop.type || ''; let k = tradeKinds.get(t); if (k == null) tradeKinds.set(t, k = planOf(t, '') || (TRADE_REST.find(q => q[0].test(t)) || [0, 'general'])[1]); return TRADE_TOPS[k] ? k : 'general';
+  if (!C.trades || !b || !b.shop || b.t === undefined) return ''; const t = b.shop.type || ''; let k = tradeKinds.get(t); if (k == null) tradeKinds.set(t, k = /gunsmith/i.test(t) ? 'guns' : planOf(t, '') || (TRADE_REST.find(q => q[0].test(t)) || [0, 'general'])[1]); return TRADE_TOPS[k] ? k : 'general';
 }
 // what the walls are made of, where it is not what the rest of the town has
-const TRADE_WALL = { smith: 'stone', works: 'stone', bank: 'stone', powder: 'stone', stable: 'wood', ship: 'wood', still: 'wood', mill: 'wood' };
+const TRADE_WALL = { smith: 'stone', guns: 'stone', works: 'stone', bank: 'stone', powder: 'stone', stable: 'wood', ship: 'wood', still: 'wood', mill: 'wood' };
 // who has a striped awning, and who keeps the usual chimney
 const TRADE_AWNING = new Set(L('general|cloth|books|candles|pets|bakery|butcher|cafe|potions|inkden')), TRADE_CHIMNEY = new Set(L('general|cloth|books|butcher|inkden|pets|bank|guild|undertaker'));
 const tradeHangs = (C, b) => { const k = tradeLook(C, b); return !k || TRADE_AWNING.has(k); };
@@ -31,6 +31,7 @@ function tradeTools(S, T) {
 // ----- the roofs -----
 const TRADE_TOPS = {
   // a great square stack with fire below it, and a vent for the heat
+  guns(o) { TRADE_TOPS.smith(o); },
   smith(o) { const g = o.big, z = o.h + o.up + .0052 * g; o.b(.52, -.1, .0062 * g, .0052 * g, o.h - .002, o.roof(.52, .1) + .0016, 'footing'); o.b(.52, -.1, .0047 * g, .004 * g, o.h, z - .0012, 'brickred'); o.b(.52, -.1, .0056 * g, .0048 * g, z - .0013, z, 'footing', 'coal'); o.S.smoke = [...o.at(.52, -.1), z, 2]; o.b(-.35, 0, .0042 * g, .0026 * g, o.h + o.up - .0012, o.h + o.up + .001, 'pdark'); o.b(-.35, 0, .0052 * g, .0036 * g, o.h + o.up + .001, o.h + o.up + .0015, 'iron'); },
   // two iron pipes of different heights and a boiler between them
   works(o) { const g = o.big, t = o.h + o.up; for (const [e, z] of [[-.5, .0062], [.5, .0042]]) { o.r(e, -.15, .0013 * g, o.h, t + z, 'iron', 8); o.r(e, -.15, .0017 * g, t + z - .0008, t + z, 'hoop', 8, .0017 * g, 'coal'); o.r(e, -.15, .0016 * g, t + .0012, t + .0017, 'brass', 8); } o.S.smoke = [...o.at(-.5, -.15), t + .0062, 2]; o.r(0, 0, .0024 * g, o.h, t + .0008, 'copper', 10); o.dome(0, 0, .0024 * g, t + .0008, .0018, 'copper'); },
@@ -113,7 +114,7 @@ function tradeTop(C, b, poi, theme, tall) {
 }
 
 // ----- behind the front: what stands in place of a window. s: the middle of it, along the wall -----
-const TRADE_BAY = { smith: 'forge', works: 'gears', tavern: 'lattice', cafe: 'lattice', bakery: 'shelf', butcher: 'hooks', potions: 'shelf', books: 'shelf', bank: 'bars', cloth: 'drapes', mystic: 'drapes', crystals: 'shelf', stable: 'barn', still: 'kegs', ship: 'ropes', workshop: 'gears', undertaker: 'drapes', powder: 'bars', guild: 'shields', stage: 'drapes', shrine: 'lancet', mill: 'sacks', pets: 'cages', inkden: 'drapes', candles: 'shelf', general: 'shelf' };
+const TRADE_BAY = { smith: 'forge', guns: 'bars', works: 'gears', tavern: 'lattice', cafe: 'lattice', bakery: 'shelf', butcher: 'hooks', potions: 'shelf', books: 'shelf', bank: 'bars', cloth: 'drapes', mystic: 'drapes', crystals: 'shelf', stable: 'barn', still: 'kegs', ship: 'ropes', workshop: 'gears', undertaker: 'drapes', powder: 'bars', guild: 'shields', stage: 'drapes', shrine: 'lancet', mill: 'sacks', pets: 'cages', inkden: 'drapes', candles: 'shelf', general: 'shelf' };
 const TRADE_GOODS = { bakery: 'hay|clay|hay|pochre|clay', potions: 'teal|gem|crimson|green|violet|gold', books: 'pred|pblue|pgreen|pviolet|pochre|pdark', crystals: 'gem|teal|gem|pink', candles: 'pale|pale|ppale', general: 'clay|crimson|sack|copper|blue|green|gold', cloth: 'crimson|blue', mystic: 'violet|violet', undertaker: 'coal|coal', stage: 'crimson|crimson', inkden: 'teal|blue' };
 function tradeBay(W, kind, s, z, frame, much, seed) {
   const t = TRADE_BAY[kind], w = .0023, z0 = .0015, z1 = .0051, f = .00036, o = .00026, G = L(TRADE_GOODS[kind] || 'plank'), pick = i => G[Math.floor(seed(i + 200) * G.length)], put = (a, e, y0, y1, c, d = .0006) => W.box(s + a, s + e, y0, y1, much ? d + .0002 : d, c, much ? 1 : 0, much ? 0 : .0003);
@@ -143,6 +144,7 @@ function tradeBay(W, kind, s, z, frame, much, seed) {
 // ----- the sign that hangs by the door: a board on an iron arm, seen from both ends of the street. The pictures are shapes in a square of 2 by 2 -----
 const SIGN_ROUND = (r, x = 0, y = 0, n = 12) => Array.from({ length: n }, (_, i) => [x + Cos(i / n * 6.2832) * r, y + Sin(i / n * 6.2832) * r]);
 const TRADE_SIGNS = {
+  guns: [['iron', [[-.9, .5], [.35, .5], [.35, .22], [-.9, .22]]], ['plank', [[-.2, .24], [.3, .55], [.6, .48], [.9, -.6], [.5, -.72], [.25, .08], [-.2, .08]]], ['iron', [[.12, .08], [.22, .08], [.12, -.22], [-.12, -.2], [-.1, -.12], [.06, -.12]]]],
   smith: [['iron', [[-.8, .3], [-.4, .5], [.7, .5], [.7, .2], [.25, 0], [.3, -.35], [.6, -.55], [-.5, -.55], [-.2, -.35], [-.15, 0]]]], works: [['brass', tradeRays(8, .5, .75, 0)], ['pdark', SIGN_ROUND(.25)]], workshop: [['iron', [[-.6, .25], [-.6, .65], [.6, .65], [.6, .25]]], ['plank', [[-.13, .25], [.13, .25], [.13, -.7], [-.13, -.7]]]],
   tavern: [['plank', [[-.5, -.6], [.3, -.6], [.35, .35], [-.55, .35]]], ['pale', SIGN_ROUND(.22, -.4, .42).concat(SIGN_ROUND(.22, .2, .42))], ['beam', [[.33, .2], [.7, .2], [.7, -.4], [.32, -.4], [.32, -.2], [.52, -.2], [.52, .02], [.33, .02]]]], cafe: [['ppale', [[-.55, .3], [.4, .3], [.25, -.45], [-.4, -.45]]], ['pdark', [[-.7, -.5], [.6, -.5], [.5, -.65], [-.6, -.65]]]],
   bakery: [['hay', SIGN_ROUND(.7, 0, -.05)], ['clay', SIGN_ROUND(.28, 0, -.05)]], butcher: [['crimson', SIGN_ROUND(.48, -.2, .15)], ['bone', [[.1, -.1], [.25, .05], [.75, -.45], [.6, -.65]]]], potions: [['teal', SIGN_ROUND(.5, 0, -.2)], ['ppale', [[-.15, .2], [.15, .2], [.15, .7], [-.15, .7]]]], books: [['pred', [[-.75, -.4], [0, -.55], [0, .45], [-.75, .6]]], ['pblue', [[.75, -.4], [0, -.55], [0, .45], [.75, .6]]]],
@@ -152,13 +154,15 @@ const TRADE_SIGNS = {
   mill: [['pale', [[-.7, -.1], [-.1, .7], [.1, .7], [-.5, -.3]]], ['hay', [[-.1, -.7], [.1, -.7], [.7, .5], [.5, .6]]]], pets: [['pdark', SIGN_ROUND(.4, 0, -.25)], ['pdark', SIGN_ROUND(.18, -.45, .25)], ['pdark', SIGN_ROUND(.18, 0, .5)], ['pdark', SIGN_ROUND(.18, .45, .25)]], inkden: [['blue', [[0, -.75], [.3, .1], [.15, .7], [-.15, .7], [-.3, .1]]]], candles: [['pale', [[-.2, -.7], [.2, -.7], [.2, .2], [-.2, .2]]], ['glow', [[-.14, .28], [.14, .28], [0, .8]]]], general: [['sack', [[-.55, -.65], [.55, -.65], [.45, .1], [.15, .3], [.25, .6], [-.25, .6], [-.15, .3], [-.45, .1]]]]
 };
 function tradeSign(W, kind, s, z, much) {
-  const o0 = .0003, r = much ? .0015 : .00125, m = o0 + .0003 + r, t = .00014, side = (e, l, d, c, soft) => W.face(l.map(q => W.at(s + e * d, z + q[1] * r, m + q[0] * r * (e > 0 ? 1 : -1))), c, [W.along[0] * e, W.along[1] * e, 0], soft), B = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  // walking, the coarse house stays under the finer one close by (much: 1). Its sign hangs in the very same place, a little thinner, or there would be two of them
+  const twin = much === 1, o0 = .0003, r = much > 1 ? .0015 : .00125, m = o0 + .0003 + r, t = twin ? .0001 : .00014, was = W.at; if (twin) W.at = (s, z, o) => was(s, z, o / .6); const side = (e, l, d, c, soft) => W.face(l.map(q => W.at(s + e * d, z + q[1] * r, m + q[0] * r * (e > 0 ? 1 : -1))), c, [W.along[0] * e, W.along[1] * e, 0], soft), B = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
   W.box(s - .00012, s + .00012, z + r * 1.32, z + r * 1.32 + .00026, m + r * 1.15, 'iron'); if (!much) for (const e of [-.6, .6]) W.box(s - .00005, s + .00005, z + r, z + r * 1.32, m + e * r + .00005, 'iron', 1, m + e * r - .00005);
-  for (const e of [-1, 1]) { side(e, B, t, 'ppale'); for (const [c, l] of TRADE_SIGNS[kind] || TRADE_SIGNS.general) side(e, l.map(q => [q[0] * .92, q[1] * .92]), t + .00008, c, 1); } if (much) return; W.face([W.at(s - t, z - r, m + r), W.at(s + t, z - r, m + r), W.at(s + t, z + r, m + r), W.at(s - t, z + r, m + r)], 'beam', [W.out[0], W.out[1], 0], 1); for (const e of [-1, 1]) W.face([W.at(s - t, z + e * r, m - r), W.at(s + t, z + e * r, m - r), W.at(s + t, z + e * r, m + r), W.at(s - t, z + e * r, m + r)], 'beam', [0, 0, e], 1);
+  for (const e of [-1, 1]) { side(e, B, t, 'ppale'); for (const [c, l] of TRADE_SIGNS[kind] || TRADE_SIGNS.general) side(e, l.map(q => [q[0] * .92, q[1] * .92]), t + (twin ? .00003 : .00008), c, 1); } if (twin) W.at = was; if (much) return; W.face([W.at(s - t, z - r, m + r), W.at(s + t, z - r, m + r), W.at(s + t, z + r, m + r), W.at(s - t, z + r, m + r)], 'beam', [W.out[0], W.out[1], 0], 1); for (const e of [-1, 1]) W.face([W.at(s - t, z + e * r, m - r), W.at(s + t, z + e * r, m - r), W.at(s + t, z + e * r, m + r), W.at(s - t, z + e * r, m + r)], 'beam', [0, 0, e], 1);
 }
 // everything of a shop on the front it sells from, called from trimSolid. A tavern also gets a gallery where its walls are high enough
 function tradeFront(W, kind, f, h, d, z, much) {
-  W.along = f.u; W.out = f.n; const l = f.l, w = TRADE_AWNING.has(kind) ? Math.min(.0095, l * .5) / 2 : .0021, s = d + w + .0011 < l - .0003 ? d + w + .0011 : d - w - .0011 > .0003 ? d - w - .0011 : null; if (s != null && h > .0072 && f.room > .0045) tradeSign(W, kind, s, Math.min(h - .0022, .0066), much);
-  if ((kind === 'tavern' || kind === 'cafe') && h > .0088 && f.room > .006 && l > .009) { const a = Math.max(.0004, d - .0062), e = Math.min(l - .0004, d + .0062), y = .0063, o = .0021; W.box(a, e, y, y + .0003, o, 'beam'); W.box(a, e, y + .0013, y + .0015, o, 'beam', 0, o - .0002); if (much < 2) { const n = Math.round((e - a) / (much ? .002 : .0009)); for (let i = 0; i <= n; i++) { const x = a + .00012 + (e - a - .00024) * i / n; W.box(x - .0001, x + .0001, y + .0003, y + .0013, o - .00004, 'plank', 1, o - .0002); } } }
+  W.along = f.u; W.out = f.n; const l = f.l, w = TRADE_AWNING.has(kind) ? Math.min(.0095, l * .5) / 2 : .0021, high = (kind === 'tavern' || kind === 'cafe') && h > .0088 && f.room > .006 && l > .009, far = high ? .0071 : w + .0011, near = w + .0011, s = d + far < l - .0003 ? d + far : d - far > .0003 ? d - far : d + near < l - .0003 ? d + near : d - near > .0003 ? d - near : null, hung = s != null && h > .0072 && f.room > .0045;
+  if (hung) tradeSign(W, kind, s, Math.min(h - .0022, .0066), much);
+  if (high) { const a = Math.max(.0004, d - .0062, hung && s < d ? s + .0006 : 0), e = Math.min(l - .0004, d + .0062, hung && s > d ? s - .0006 : l), y = .0063, o = .0021; W.box(a, e, y, y + .0003, o, 'beam'); W.box(a, e, y + .0013, y + .0015, o, 'beam', 0, o - .0002); if (much < 2) { const n = Math.round((e - a) / (much ? .002 : .0009)); for (let i = 0; i <= n; i++) { const x = a + .00012 + (e - a - .00024) * i / n; W.box(x - .0001, x + .0001, y + .0003, y + .0013, o - .00004, 'plank', 1, o - .0002); } } }
   if (kind === 'tavern' && !much) for (const e of [-1, 1]) { const x = d + e * .0023; if (x < .0006 || x > l - .0006) continue; W.box(x - .0003, x + .0003, .0042, .0049, .0009, 'glow', 0, .0003); W.box(x - .00038, x + .00038, .0049, .0051, .001, 'iron', 0, .0002); }
 }

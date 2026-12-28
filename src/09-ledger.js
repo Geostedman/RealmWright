@@ -100,9 +100,10 @@ function buyWare(poi, s, w, shelf, cost) {   // says what happened
     tell('paid', '', { key: 'buy|' + poi.id + '|' + s.id, g: -cost, w: w.name, at: `${s.name} in ${poi.name}` });
   }, { light: true, soft: true }); booksChanged(); soundAct('coins'); return `${only ? 'Paid for' : 'Bought'} ${w.name}${cost ? ` for ${money(cost)}` : ''}.`;
 }
-const sellPrice = (i, mul) => i.worth && !(i.bites && i.q < 2) ? Math.max(1, Math.round(i.worth * .5 / mul)) : 0;
+// what a shop gives for it, or 0 where they do not want it (09-shopsell.js)
+const sellPrice = (i, mul, s) => { const k = s ? buyRate(s, i) : .5; return k && i.worth && !(i.bites && i.q < 2) ? Math.max(1, Math.round(i.worth * k / mul)) : 0; };
 function sellWare(poi, s, k, mul) {
-  const i = packOf().items[k]; if (!i) return ''; const n = sellPrice(i, mul); change(() => { const p = packIn(), q = p.items[k]; moveGold(n); if (--q.q < 1) p.items.splice(k, 1); tell('got', `sold ${i.n} for ${money(n)}`, { g: n }); }, { light: true, soft: true }); booksChanged(); soundAct('coins'); return `Sold ${i.n} for ${money(n)}.`;
+  const i = packOf().items[k]; if (!i) return ''; const n = sellPrice(i, mul, s); if (!n) return ''; change(() => { const p = packIn(), q = p.items[k]; moveGold(n); if (--q.q < 1) p.items.splice(k, 1); tell('got', `sold ${i.n} for ${money(n)}`, { g: n }); }, { light: true, soft: true }); booksChanged(); soundAct('coins'); return `Sold ${i.n} for ${money(n)}.`;
 }
 
 // ---------- reputation ----------

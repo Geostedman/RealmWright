@@ -549,7 +549,7 @@ function* drawCity(g, world, poi, cx, cy, s, dpr, mode3d) {
     const w = clamp(.011 * s, 1.8, 16), p = new Path2D(); for (const q of C.wall) { p.moveTo(cx + q[0] * s, cy + q[1] * s); p.lineTo(cx + q[2] * s, cy + q[3] * s); }
     g.lineCap = 'round'; g.lineWidth = w; if (ruined) g.setLineDash([w * 2.5, w * 2]); g.stroke(p); if (w > 5) { g.strokeStyle = INK.paper; g.lineWidth = w * .45; g.stroke(p); g.strokeStyle = INK.ink; } g.setLineDash([]);
     for (const q of C.towers) tower(q, .012);
-    for (const q of C.gates) { const a = Math.atan2(q[1], q[0]), k = Math.max(5, (q === C.front ? .056 : .034) * s); g.save(); g.translate(cx + q[0] * s, cy + q[1] * s); g.rotate(a); g.fillStyle = INK.paper; g.fillRect(-k * .42, -k * .34, k * .84, k * .68); g.lineWidth = clamp(s / 200, 1.2, 4); for (const y of [-.5, .5]) { g.beginPath(); g.arc(0, y * k, k * .3, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore(); }
+    for (const q of C.gates) { const G = gateFace(C, q), a = Math.atan2(G.out[1], G.out[0]), k = Math.max(5, (q === C.front ? .056 : q.out ? .044 : .034) * s); g.save(); g.translate(cx + q[0] * s, cy + q[1] * s); g.rotate(a); g.fillStyle = INK.paper; g.fillRect(-k * .42, -k * .34, k * .84, k * .68); g.lineWidth = clamp(s / 200, 1.2, 4); for (const y of [-.5, .5]) { g.beginPath(); g.arc(0, y * k, k * .3, 0, 7); g.fillStyle = INK.paper; g.fill(); g.stroke(); } g.restore(); }
   }
   g.restore();
   if (model && !mode3d) { const extra = yield* townClutter(C, poi, cx, cy, s), all = citySolids(C, poi, theme, world.T); yield* drawSolidsFlat(g, extra.length ? all.concat(extra) : all, cx, cy, s, poi); }

@@ -154,7 +154,7 @@ function citySolids(C, poi, theme, T) {
   }
   if (C.walled) {
     for (const q of C.wall) wall([q[0], q[1]], [q[2], q[3]], .009, .022, [0, 0]); for (const q of C.towers) tower(q, .011, .032, true);
-    for (const q of C.gates) { const l = dist(0, 0, q[0], q[1]) || 1; if (q === C.front) { gatehouse(q[0], q[1], [-q[1] / l, q[0] / l], .031, .012, .044); continue; } for (const d of [-.015, .015]) tower([q[0] - q[1] / l * d, q[1] + q[0] / l * d], .009, .038, false); }
+    for (const q of C.gates) { const G = gateFace(C, q), o = G.out; if (G.big) { gatehouse(q[0], q[1], [-o[1], o[0]], G.d, G.r, G.h); continue; } for (const d of [-G.d, G.d]) tower([q[0] - o[1] * d, q[1] + o[0] * d], G.r, G.h, false); }
   }
   for (const S of out) if (S.house) { const b = S.house; S.dress = () => trimSolid(C, b, poi, theme, 2, true); }
   if (C.ramp) rampSolids(C, poi, add); C.timber = timberSpan(poi); for (const b of C.bridges) bridgeSolids(add, b, poi);

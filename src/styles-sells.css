@@ -1,0 +1,5 @@
+/* buying or selling at a shop */
+.wares { grid-template-areas: "name purse out" "say say say" "note note note" "sides sides sides" "find find find" "whose whose whose" "special special special" "found found found" "list list list" "end end end"; grid-template-rows: auto auto auto auto auto auto auto auto minmax(0, 1fr) auto; }
+.wares > .sides { grid-area: sides; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px; } .wares > .sides .btn { justify-content: center; min-height: 42px; } .wares > .sides .btn[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.wares.selling > .row:not(.purse):not(.special), .wares.trying > .sides { display: none; } .warelist .note { margin: 10px 0; }
+.wares.selling .warelist td:first-child .btn { margin-left: 10px; }
