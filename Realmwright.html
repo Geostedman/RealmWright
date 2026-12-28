@@ -2968,7 +2968,7 @@ function stock(D, doc, poi, r, kind) {
     o.sight = sights[k % sights.length]; o.foes = [];
     const roll = r(), r1 = r(), r2 = r(), trapRoll = r(), lootRoll = r(), trap = r.pick(field ? FIELD_TRAPS : TRAPS), dc = 10 + r.int(0, 3) + Math.floor(party.level / 4);
     if (road && !road.fight && boss) o.npc = roadNpc(kind, theme, r);
-    else if (road && road.fight === 'gang' && boss) { const m = monster(tier, r1); o.foes.push({ n: m.n + ' leader', c: 1, lead: 'gang', t: m.t }, { n: m.n, t: m.t, c: Math.max(2, Math.round(party.size * (.7 + r2 * .5))) }); o.threat = 'Hard'; }
+    else if (road && road.fight === 'gang' && boss) { const m = monster(tier, r1); o.foes.push({ n: leaderName(m.n), c: 1, lead: 'gang', t: m.t }, { n: m.n, t: m.t, c: Math.max(2, Math.round(party.size * (.7 + r2 * .5))) }); o.threat = 'Hard'; }
     else if (boss) { const m = monster(Math.min(5, road ? tier : tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: road ? 'road' : 'boss', t: m.t }); if (g !== m) o.foes.push({ n: g.n, t: g.t, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = road ? 'Hard' : 'Deadly'; }
     else if (roll < .55 * D.busy * (road && !road.fight ? .4 : 1) && !(k === 0 && roll > .25 * D.busy)) {
       const tt = clamp(tier + (r2 < .3 ? -1 : 0), 1, 5), m = monster(tt, r1), step = (party.level - (m.t - 1) * 4) / 4, n = clamp(Math.round(party.size * (.35 + .6 * step) * (.7 + r2 * .6)), 1, 8);
@@ -3254,6 +3254,8 @@ function planLayout(doc, poi, want) {
 }
 
 // ---------- simple stat blocks for whatever is in the room ----------
+// whoever leads a gang. A captain does not become a "captain leader", but the first among the captains
+function leaderName(n) { return /captain|chief|champion|warlord|\b(lord|king|queen|jarl|boss)\b/i.test(n) ? 'First ' + n[0].toLowerCase() + n.slice(1) : n + ' leader'; }
 // Every creature is a body type plus a challenge rating (CR). The rating sets the numbers; the
 // type sets its shape, attacks and one special ability. Nothing random, so a block never changes
 // unless the party's level does.
@@ -3315,7 +3317,7 @@ function foeRating(f, party) {
   return f.lead === 'road' ? Math.max(usual, Math.round(L * .7), 1) : L;
 }
 function statBlock(f, party) {
-  const cr = foeRating(f, party), [ac, hp, hit, dmg] = crRow(cr), B = BODIES.find(b => b[0].test(f.n.replace(/ leader$/, ''))), prof = cr < 1 ? 2 : 2 + Math.floor((cr - 1) / 4), main = hit - prof, el = FOE_ELEMENTS.find(q => q[0].test(f.n))[1];
+  const cr = foeRating(f, party), [ac, hp, hit, dmg] = crRow(cr), B = BODIES.find(b => b[0].test(f.n.replace(/^First | leader$/, ''))), prof = cr < 1 ? 2 : 2 + Math.floor((cr - 1) / 4), main = hit - prof, el = FOE_ELEMENTS.find(q => q[0].test(f.n))[1];
   const size = /\bpup\b|rusted/i.test(f.n) ? B[1].replace('Large', 'Medium') : cr < 1 ? B[1].replace(/Huge|Large/, 'Medium') : cr < 4 ? B[1].replace('Huge', 'Large') : B[1];
   const made = /brass|clockwork|iron /i.test(f.n) ? 'construct' : /^bone /i.test(f.n) ? 'undead' : '', kind = made ? size.split(' ')[0] + ' ' + made : size;
   const score = B[3].map((v, i) => i === B[4] ? 10 + main * 2 + v % 2 : v + (i === 2 ? Math.floor(cr / 4) : 0)), con = modOf(score[2]);
@@ -3725,7 +3727,7 @@ function stockInside(D, doc, site, party, r, w) {
     const [text, who, where] = tr, lv = Math.max(0, D.names.indexOf(FLOOR_OF[where])); D.trouble = text; D.troubleOn = lv;
     if (D.level === lv) {
       const o = where === 'hub' || D.rooms.length < 2 ? hub : where === 'low' ? D.rooms[0] : D.rooms[1 + Math.floor(R2 * (D.rooms.length - 1))], fit = t.mon.filter(m => TROUBLE_WHO[who].test(m.n)), near = fit.filter(m => m.t <= tier).sort((p, q) => q.t - p.t), best = near.filter(m => m.t === near[0].t), pool = best.length ? best : fit.length ? fit : t.mon.filter(m => m.t === 1), m = pool[Math.floor(R1 * pool.length)];
-      if (who === 'gang') o.foes.push({ n: m.n + ' leader', c: 1, lead: 'gang', t: m.t }); const alone = /swarm|pack|golem|construct|bear|boar|hag|guardian/i.test(m.n); o.foes.push({ n: m.n, t: m.t, c: Math.max(1, Math.round(party.size * (alone ? .4 : .7) * (m.t < tier ? 1.4 : 1))) }); o.threat = threatOf(o.foes, party); o.mark = free(o);
+      if (who === 'gang') o.foes.push({ n: leaderName(m.n), c: 1, lead: 'gang', t: m.t }); const alone = /swarm|pack|golem|construct|bear|boar|hag|guardian/i.test(m.n); o.foes.push({ n: m.n, t: m.t, c: Math.max(1, Math.round(party.size * (alone ? .4 : .7) * (m.t < tier ? 1.4 : 1))) }); o.threat = threatOf(o.foes, party); o.mark = free(o);
     }
   }
   const goods = D.rooms.filter(o => /vault|strong|office|store|treasury|cellar|stacks|reliquary|locked|chamber|bedroom|best room/i.test(o.name) || ruin), o = goods.length && r.chance(D.level ? .7 : .55) ? r.pick(goods) : null;

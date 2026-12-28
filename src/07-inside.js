@@ -277,7 +277,7 @@ function stockInside(D, doc, site, party, r, w) {
     const [text, who, where] = tr, lv = Math.max(0, D.names.indexOf(FLOOR_OF[where])); D.trouble = text; D.troubleOn = lv;
     if (D.level === lv) {
       const o = where === 'hub' || D.rooms.length < 2 ? hub : where === 'low' ? D.rooms[0] : D.rooms[1 + Math.floor(R2 * (D.rooms.length - 1))], fit = t.mon.filter(m => TROUBLE_WHO[who].test(m.n)), near = fit.filter(m => m.t <= tier).sort((p, q) => q.t - p.t), best = near.filter(m => m.t === near[0].t), pool = best.length ? best : fit.length ? fit : t.mon.filter(m => m.t === 1), m = pool[Math.floor(R1 * pool.length)];
-      if (who === 'gang') o.foes.push({ n: m.n + ' leader', c: 1, lead: 'gang', t: m.t }); const alone = /swarm|pack|golem|construct|bear|boar|hag|guardian/i.test(m.n); o.foes.push({ n: m.n, t: m.t, c: Math.max(1, Math.round(party.size * (alone ? .4 : .7) * (m.t < tier ? 1.4 : 1))) }); o.threat = threatOf(o.foes, party); o.mark = free(o);
+      if (who === 'gang') o.foes.push({ n: leaderName(m.n), c: 1, lead: 'gang', t: m.t }); const alone = /swarm|pack|golem|construct|bear|boar|hag|guardian/i.test(m.n); o.foes.push({ n: m.n, t: m.t, c: Math.max(1, Math.round(party.size * (alone ? .4 : .7) * (m.t < tier ? 1.4 : 1))) }); o.threat = threatOf(o.foes, party); o.mark = free(o);
     }
   }
   const goods = D.rooms.filter(o => /vault|strong|office|store|treasury|cellar|stacks|reliquary|locked|chamber|bedroom|best room/i.test(o.name) || ruin), o = goods.length && r.chance(D.level ? .7 : .55) ? r.pick(goods) : null;

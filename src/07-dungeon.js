@@ -231,7 +231,7 @@ function stock(D, doc, poi, r, kind) {
     o.sight = sights[k % sights.length]; o.foes = [];
     const roll = r(), r1 = r(), r2 = r(), trapRoll = r(), lootRoll = r(), trap = r.pick(field ? FIELD_TRAPS : TRAPS), dc = 10 + r.int(0, 3) + Math.floor(party.level / 4);
     if (road && !road.fight && boss) o.npc = roadNpc(kind, theme, r);
-    else if (road && road.fight === 'gang' && boss) { const m = monster(tier, r1); o.foes.push({ n: m.n + ' leader', c: 1, lead: 'gang', t: m.t }, { n: m.n, t: m.t, c: Math.max(2, Math.round(party.size * (.7 + r2 * .5))) }); o.threat = 'Hard'; }
+    else if (road && road.fight === 'gang' && boss) { const m = monster(tier, r1); o.foes.push({ n: leaderName(m.n), c: 1, lead: 'gang', t: m.t }, { n: m.n, t: m.t, c: Math.max(2, Math.round(party.size * (.7 + r2 * .5))) }); o.threat = 'Hard'; }
     else if (boss) { const m = monster(Math.min(5, road ? tier : tier + 1), r1), g = monster(Math.max(1, tier - 1), r2); o.foes.push({ n: m.n, c: 1, lead: road ? 'road' : 'boss', t: m.t }); if (g !== m) o.foes.push({ n: g.n, t: g.t, c: Math.max(1, Math.round(party.size * .7)) }); o.threat = road ? 'Hard' : 'Deadly'; }
     else if (roll < .55 * D.busy * (road && !road.fight ? .4 : 1) && !(k === 0 && roll > .25 * D.busy)) {
       const tt = clamp(tier + (r2 < .3 ? -1 : 0), 1, 5), m = monster(tt, r1), step = (party.level - (m.t - 1) * 4) / 4, n = clamp(Math.round(party.size * (.35 + .6 * step) * (.7 + r2 * .6)), 1, 8);

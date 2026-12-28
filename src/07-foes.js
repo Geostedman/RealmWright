@@ -1,4 +1,6 @@
 // ---------- simple stat blocks for whatever is in the room ----------
+// whoever leads a gang. A captain does not become a "captain leader", but the first among the captains
+function leaderName(n) { return /captain|chief|champion|warlord|\b(lord|king|queen|jarl|boss)\b/i.test(n) ? 'First ' + n[0].toLowerCase() + n.slice(1) : n + ' leader'; }
 // Every creature is a body type plus a challenge rating (CR). The rating sets the numbers; the
 // type sets its shape, attacks and one special ability. Nothing random, so a block never changes
 // unless the party's level does.
@@ -60,7 +62,7 @@ function foeRating(f, party) {
   return f.lead === 'road' ? Math.max(usual, Math.round(L * .7), 1) : L;
 }
 function statBlock(f, party) {
-  const cr = foeRating(f, party), [ac, hp, hit, dmg] = crRow(cr), B = BODIES.find(b => b[0].test(f.n.replace(/ leader$/, ''))), prof = cr < 1 ? 2 : 2 + Math.floor((cr - 1) / 4), main = hit - prof, el = FOE_ELEMENTS.find(q => q[0].test(f.n))[1];
+  const cr = foeRating(f, party), [ac, hp, hit, dmg] = crRow(cr), B = BODIES.find(b => b[0].test(f.n.replace(/^First | leader$/, ''))), prof = cr < 1 ? 2 : 2 + Math.floor((cr - 1) / 4), main = hit - prof, el = FOE_ELEMENTS.find(q => q[0].test(f.n))[1];
   const size = /\bpup\b|rusted/i.test(f.n) ? B[1].replace('Large', 'Medium') : cr < 1 ? B[1].replace(/Huge|Large/, 'Medium') : cr < 4 ? B[1].replace('Huge', 'Large') : B[1];
   const made = /brass|clockwork|iron /i.test(f.n) ? 'construct' : /^bone /i.test(f.n) ? 'undead' : '', kind = made ? size.split(' ')[0] + ' ' + made : size;
   const score = B[3].map((v, i) => i === B[4] ? 10 + main * 2 + v % 2 : v + (i === 2 ? Math.floor(cr / 4) : 0)), con = modOf(score[2]);
