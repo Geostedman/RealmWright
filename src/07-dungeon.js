@@ -56,7 +56,7 @@ function genDungeon(doc, poi, level) {
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
   stock(D, doc, poi, r, kind); addExtras(D, doc, poi); addQuests(D, doc, poi);
-  stageEvents(D, r, kind); lightUp(D, kind); if (eraOf(world && world.T) > 6) stretchOut(D);
+  stageEvents(D, r, kind); lightUp(D, kind); if (tidyHere()) tidyUp(D, poi, kind); if (eraOf(world && world.T) > 6) stretchOut(D);
   // whatever lives nearby, the one in the middle of a troll bridge is the troll
   if (kind === 'trollbridge') for (const o of D.rooms) if (o.boss || o.name === ROAD.trollbridge.centre) for (const f of o.foes) { f.n = 'bridge troll'; f.c = 1; }
   return D;
@@ -261,7 +261,7 @@ function trapKindOf(name) {
   if (/dart|blade|bear/i.test(name)) return 'dart';
   return 'glyph';
 }
-const nearCell = (D, x, y, d) => D.items.some(i => Math.abs(i.x - x) < d && Math.abs(i.y - y) < d) || D.doors.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2) || D.stairs.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2);
+const nearCell = (D, x, y, d) => D.items.some(i => Math.abs(i.x - x) < d && Math.abs(i.y - y) < d) || D.doors.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2) || D.stairs.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2) || tidyUnder(D, x, y);
 function chestSpot(D, o, r) {
   const dry = o.cells.filter(c => G(D, c[0], c[1]) === 1 && !nearCell(D, c[0], c[1], 1));
   const pool = dry.length ? dry : o.cells.filter(c => G(D, c[0], c[1]) === 1 && !D.items.some(i => i.x === c[0] && i.y === c[1]));
@@ -412,6 +412,7 @@ function spawnEnemyTokens(D, party) {
   const key = (x, y) => x + ',' + y;
   const BLOCK_T = new Set(['pillar', 'column', 'chest', 'altar', 'throne', 'tomb', 'tree', 'fire', 'brazier', 'stairs', 'trap', 'menhir', 'gateway', 'statue', 'tent', 'wagon', 'log', 'barricade', 'plinth', 'forge', 'anvil', 'counter', 'bed', 'wardrobe']);
   for (const i of D.items) { const long = LONG_T.test(i.t) && longOf(i) > 1; if (BLOCK_T.has(i.t)) blocked.add(key(i.x, i.y)); if (long) for (const e of [-.5, .5]) blocked.add(key(i.x + (i.w > 1 ? e : 0), i.y + (i.h > 1 ? e : 0))); }
+  tidyBlock(D, blocked);
   D.rooms.forEach((o, roomIdx) => {
     if (!o.foes || !o.foes.length) return;
     const r = makeRng(hashStr((o.name || '') + ':' + roomIdx + ':' + D.w + ':' + D.level));

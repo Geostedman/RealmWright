@@ -90,7 +90,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `08-icons.js` | the map icons for each mood |
 | `04-names.js` | name, shop and description writers |
 | `05-world.js` | towns, realms, roads, dungeon sites, place names |
-| `06-city.js`, `07-dungeon.js`, `07-roomy.js` (larger rooms and wider halls), `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
+| `06-city.js`, `07-dungeon.js`, `07-roomy.js` (larger rooms and wider halls), `07-clutter.js`, `08-clutter.js` (where things stand in dungeons, and how cells, chains and ore are drawn), `07-inside.js`, `07-road.js` | street plans, encounter maps, building interiors and road encounters |
 | `06-own.js`, `06-square.js` | what each town is known for (trade, colors, landmark, customs), and the houses drawn closer around the square |
 | `07-grand.js` | the great buildings of a town from the inside: arena, temple, castle, market, guild and the like, each with a layout of its own over several floors |
 | `06-narrow.js` | how wide the streets are: houses grow toward the street, and none is moved. Since era 10 neighbors have a gap between them (`spaceOut`) |

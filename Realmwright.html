@@ -2735,6 +2735,193 @@ function closeSquare(C, poi, poly, gap, solid) {
   C.buildings = C.buildings.filter(b => !gone.has(b)).concat(fresh.filter(b => !mine.has(b))); C.plaza = front; C.snug = 1;
 }
 
+// ---------- things in dungeons that make sense: furniture along the walls, stores in heaps, and bars only where they lock somebody in ----------
+// The old rules (furnish and stageEvents in 07-dungeon.js) threw things anywhere into a room. Here they are taken out again, and every room gets what its name promises.
+// Only in worlds of era 12 and later. It has dice of its own and comes after everything else, so rooms, foes, treasure, traps and lights are those of era 11
+let tidyHere = () => eraOf(world && world.T) > 11;
+const TIDY_OUT = /^(table|barrel|crate|bars|rubble|tomb|urn|statue|tree|altar|throne|pool|shelf|bed|spike|shroom|bones|cart|nest|rack|barricade|plinth|tracks|chalk|vines|banner|pillar|dais)$/;
+// what can be stepped on, or hangs on the wall. Everything else is in the way, for somebody on a phone at least
+const TIDY_FLAT = /^(bones|bedroll|chain|trophy|tracks|chalk|vines|banner|web|circle|dais|trap|stairs|cellgate)$/;
+// up, right, down, left: which wall something has its back to, as in `rot`
+const TIDY_WAY = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+// what a room by this name has. The first that fits counts. c: the tools of tidyRoom, below
+const TIDY_ROOMS = [
+  [/cell block/i, c => { c.prison(3) || c.some('chain', 3); c.wall('rack'); }],
+  [/guardian hall/i, c => { c.row('statue', 4, 3); c.row('tomb', 2, 3); }],
+  [/guard|gatehouse/i, c => { if (c.kind === 'dungeon') c.prison(1); c.row('rack', 2, 2); c.table('rtable'); c.kind === 'ruin' ? c.heap('rubble', 3) : c.row('bed', 2, 3); c.stash(['barrel', 'crate'], 2); }],
+  [/torture/i, c => { c.prison(1); c.some('chain', 2); c.wall('workbench'); c.wall('cage', 1); c.wall('bones', 1); }],
+  [/armoury/i, c => { c.row('rack', 4, 2); c.wall('workbench'); c.wall('dummy', 1); c.stash(['crate'], 2); }],
+  [/powder/i, c => { c.stash(['barrel'], 5); c.stash(['barrel', 'crate'], 3); }],
+  [/store|cellar|larder/i, c => { if (c.kind === 'lair') { c.heap('bones', 4); c.heap('bones', 2); return; } c.stash(['crate', 'crate', 'barrel', 'sack'], 5); c.stash(['barrel', 'barrel', 'sack'], 4); c.row('shelf', 2, 1); }],
+  [/barracks|servants/i, c => { c.row('bed', 4, 2); c.table('rtable'); c.wall(/barracks/i.test(c.o.name) ? 'rack' : 'wardrobe'); c.stash(['crate', 'sack'], 2); }],
+  [/faithful/i, c => { c.row('bed', 3, 3); c.wall('lectern'); c.wall('bench'); }],
+  [/great hall|mess$/i, c => { c.table('longtable'); if (c.o.cells.length > 80) c.table('longtable'); if (!c.cave) { c.some('banner', 2); c.wall('bench'); } c.stash(['barrel', 'sack', 'barrel'], 3); }],
+  [/kitchen/i, c => { c.wall('oven'); c.table('longtable') || c.table('table'); c.row('shelf', 2, 1); c.stash(['barrel', 'sack', 'sack'], 3); }],
+  [/office|foreman/i, c => { c.desk(); c.wall('cabinet'); c.wall('shelf'); c.stash(['crate'], 1); }],
+  [/flooded|underground pool|deep pool/i, c => { c.heap('rubble', 2); c.cave ? c.heap('spike', 2) : c.stash(['barrel', 'crate'], 2); }],
+  [/collapsed|blocked stair/i, c => { c.heap('rubble', 6); c.heap('rubble', 4); if (c.kind === 'mine') c.wall('cart'); else c.stash(['crate', 'barrel'], 2); }],
+  [/trophy room/i, c => { c.some('trophy', 3); c.wall('statue'); c.wall('rack'); c.wall('bench'); }],
+  [/ossuary|bone pit|bone heap|trophy ledge/i, c => { c.heap('bones', 5); c.heap('bones', 4); if (c.kind === 'crypt') { c.heap('bones', 3); c.row('urn', 2, 2); } }],
+  [/urns/i, c => { c.row('urn', 5, 2); c.row('urn', 4, 2); c.wall('bench'); }],
+  [/embalming/i, c => { c.row('workbench', 2, 2); c.row('shelf', 2, 1); c.stash(['urn', 'urn', 'urn'], 3); }],
+  [/robbed tomb/i, c => { c.row('tomb', 2, 3); c.heap('rubble', 3); c.wall('bones', 1); }],
+  [/family vault|sarcophagus/i, c => { c.row('tomb', 4, 3); c.row('tomb', 3, 3); c.row('urn', 2, 2); }],
+  [/chapel|mourners|choir|narthex/i, c => { c.chapel(); if (c.kind === 'ruin') c.heap('rubble', 4); }],
+  [/antechamber/i, c => { c.row('statue', 2, 4); c.wall('bench'); c.row('urn', 2, 2); }],
+  [/roofless|burnt|claw-marked|gnawed/i, c => { c.heap('rubble', 5); c.heap('rubble', 3); if (c.kind === 'ruin' && /roofless/i.test(c.o.name)) c.open('tree'); if (c.kind === 'lair') c.wall('bones', 1); }],
+  [/overgrown/i, c => { c.open('tree'); c.open('tree'); c.some('vines', 3); c.heap('rubble', 3); c.wall('bench'); }],
+  [/library/i, c => { c.row('bookcase', 4, 1); c.row('bookcase', 3, 1); c.desk(); if (c.kind === 'ruin') c.heap('rubble', 3); }],
+  [/solar|bedchamber/i, c => { c.row('bed', 1, 3); c.wall('wardrobe'); c.desk(); if (c.kind === 'ruin') c.heap('rubble', 2); else c.wall('bench'); }],
+  [/well room/i, c => { c.open('pool'); c.stash(['barrel', 'barrel'], 2); c.heap('rubble', 3); }],
+  [/scavenger|old camp|muddy den/i, c => { c.some('bedroll', 2, 1); c.wall('bones', 1); if (c.kind !== 'cave' && c.kind !== 'lair') c.stash(['sack', 'crate', 'sack'], 3); }],
+  [/pillars/i, c => { c.pillars(); c.row('statue', 2, 4); }],
+  [/visions/i, c => { c.row('statue', 3, 3); c.wall('bench'); }],
+  [/sacristy/i, c => { c.row('wardrobe', 2, 1); c.wall('shelf'); c.wall('desk'); }],
+  [/scriptorium/i, c => { c.row('desk', 3, 2); c.row('bookcase', 3, 1); c.wall('lectern'); }],
+  [/idol|shrine|offering/i, c => { c.wall('altar', -1); c.row('statue', 2, 3); c.row('urn', 3, 2); }],
+  [/ritual|summoning/i, c => { c.wall('lectern'); c.wall('bookcase'); }],
+  [/workshop/i, c => { c.row('workbench', 2, 2); c.row('shelf', 2, 1); c.wall('anvil'); c.stash(['crate', 'crate'], 2); }],
+  [/observatory/i, c => { c.open('telescope'); c.desk(); c.wall('globe'); c.row('bookcase', 2, 1); }],
+  [/menagerie/i, c => { c.row('cage', 4, 2); c.stash(['sack', 'sack', 'barrel'], 3); }],
+  [/treasury/i, c => { c.row('shelf', 2, 1); c.stash(['strongbox', 'crate'], 2); c.wall('statue'); }],
+  [/laboratory/i, c => { c.row('workbench', 2, 2); c.wall('still'); c.row('shelf', 2, 1); c.wall('cauldron', 1); }],
+  [/fungus/i, c => { c.heap('shroom', 5); c.heap('shroom', 4); c.heap('shroom', 3); }],
+  [/bat roost/i, c => { c.heap('spike', 3); c.wall('bones', 1); }],
+  [/egg|^nest$/i, c => { c.heap('nest', 3); c.heap('nest', 2); c.wall('bones', 1); }],
+  [/sleeping|moulting/i, c => { c.heap('nest', 1); c.wall('bones', 1); c.heap('spike', 2); }],
+  [/lift head/i, c => { c.wall('cart'); c.wall('coil', 1); c.stash(['crate', 'crate', 'barrel'], 3); }],
+  [/ore face|seam/i, c => { c.heap('ore', 4); c.wall('cart'); c.heap('ore', 2); }],
+  [/cart junction/i, c => { c.wall('cart'); c.wall('cart'); c.heap('ore', 2); }],
+  [/gallery$/i, c => { if (c.kind === 'mine') { c.stash(['crate', 'barrel'], 2); c.heap('rubble', 2); } else c.row('statue', 4, 3); }],
+  [/quiet corner/i, c => { c.cave ? c.heap('spike', 2) : c.wall('bench', 1); }],
+  // no room with a trade: a little of what the place is made of
+  [/./, c => ({
+    dungeon: () => { c.stash(['crate', 'barrel', 'crate'], c.r.int(2, 3)); c.wall('bench'); }, crypt: () => { c.row('urn', 3, 2); c.row('statue', 2, 3); }, ruin: () => { c.heap('rubble', 4); c.stash(['barrel', 'crate'], 2); }, temple: () => { c.row('statue', 2, 4); c.wall('bench'); },
+    tower: () => { c.wall('bench'); c.stash(['crate', 'barrel'], 2); }, mine: () => { c.stash(['crate', 'barrel', 'crate'], 3); c.heap('rubble', 2); }, lair: () => { c.heap('bones', 2); c.heap('spike', 2); }
+  }[c.kind] || (() => { c.heap('spike', 3); c.heap(c.r.chance(.5) ? 'spike' : 'rubble', 2); }))()]
+];
+
+function tidyUp(D, poi, kind) {
+  if (D.field || D.house) return; D.tidy = 1; const r = makeRng(hashStr(`tidy:${poi.seed}:${poi.reroll || 0}:${D.level}`)), at = (x, y) => y * D.w + x, own = new Int16Array(D.w * D.h).fill(-1), M = D.tidyShut = new Set();
+  D.rooms.forEach((o, k) => { for (const c of o.cells) own[at(...c)] = k; }); const kOf = i => own[at(Math.round(i.x), Math.round(i.y))];
+  // the seat, altar or tomb of the last chamber stays, and rows of pillars that really are rows
+  const head = new Set(D.items.filter(i => { const o = D.rooms[kOf(i)]; return o && o.boss && o.w && (/^(throne|altar|tomb)$/.test(i.t) && i.x === Math.floor(o.cx) && i.y === Math.floor(o.y + 1) || i.t === 'dais'); })), rows = new Map();
+  for (const i of D.items) if (i.t === 'pillar') { const k = kOf(i), o = D.rooms[k]; if (o && o.w && (i.x - o.x - 1) % (D.roomy ? 3 : 2) === 0 && (i.y === o.y + 1 || i.y === o.y + o.h - 2)) rows.set(k, [...(rows.get(k) || []), i]); }
+  const pillars = new Set([...rows.values()].filter(l => l.length > 3).flat()), lit = new Map();
+  D.items = D.items.filter(i => { if (i.t === 'brazier') { const k = kOf(i), n = (lit.get(k) || 0) + 1; lit.set(k, n); return n < 3; } return !TIDY_OUT.test(i.t) || head.has(i) || pillars.has(i); });
+  const used = new Set(), solid = new Set(), clear = new Set(), near = [[1, 0], [-1, 0], [0, 1], [0, -1]], floor = (x, y) => G(D, x, y) > 0, take = i => { for (const [x, y] of tidyCells(i)) { used.add(at(x, y)); if (!TIDY_FLAT.test(i.t)) solid.add(at(x, y)); } };
+  // squares that stay free: by doors and stairs, where rooms open into each other, on traps, in front of chests, and where the storyteller's mark is
+  for (const d of D.doors) for (let b = -2; b < 3; b++) for (let a = -2; a < 3; a++) if (Math.abs(a) + Math.abs(b) < 3) clear.add(at(d.x + a, d.y + b));
+  for (const s of D.stairs) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) clear.add(at(s.x + a, s.y + b));
+  for (const i of D.items) { if (i.t === 'trap') clear.add(at(i.x, i.y)); if (i.t === 'chest') for (const [a, b] of near) if (!floor(i.x - a, i.y - b)) clear.add(at(i.x + a, i.y + b)); }
+  D.rooms.forEach((o, k) => { for (const [x, y] of o.cells) if (near.some(([a, b]) => floor(x + a, y + b) && own[at(x + a, y + b)] !== k)) clear.add(at(x, y)); for (const m of [o.mark, ...(o.marks || [])]) if (m) clear.add(at(...m)); });
+  D.items.forEach(take); const drop = i => { D.items.splice(D.items.indexOf(i), 1); used.delete(at(i.x, i.y)); solid.delete(at(i.x, i.y)); };
+  // what already stood there may close something off: a pillar in a corner, or mushrooms all around a chest
+  for (const i of D.items.filter(i => i.t === 'chest')) if (near.every(([a, b]) => !floor(i.x + a, i.y + b) || solid.has(at(i.x + a, i.y + b)))) { const q = D.items.find(q => /^(glowshroom|crystal|brazier|torch|candles)$/.test(q.t) && Math.abs(q.x - i.x) + Math.abs(q.y - i.y) === 1); if (q) drop(q); }
+  for (const i of D.items.filter(i => i.t === 'pillar')) if (!tidyRound(D, solid, [[i.x, i.y]])) drop(i);
+  D.rooms.forEach((o, k) => tidyRoom(D, { o, k, r, kind, at, own, used, solid, clear, floor, take, shut: M, cave: !!D.cave }));
+  // last of all, walk through it. Whatever small thing still keeps somebody from a corner of it goes
+  const start = D.stairs.find(q => q.dir === 'in') || D.stairs[0]; for (let n = 0; start && n < 9; n++) {
+    const seen = new Uint8Array(D.w * D.h), q = [at(start.x, start.y)]; seen[q[0]] = 1; while (q.length) { const i = q.pop(); for (const j of [i + 1, i - 1, i + D.w, i - D.w]) if (D.cell[j] > 0 && !seen[j] && !solid.has(j)) { seen[j] = 1; q.push(j); } }
+    const i = D.items.find(i => /^(glowshroom|crystal|brazier|torch|candles|spike|rubble|shroom|ore|nest|urn|crate|barrel|sack|bench)$/.test(i.t) && near.some(([a, b]) => seen[at(i.x + a, i.y + b)]) && near.some(([a, b]) => { const j = at(i.x + a, i.y + b); return D.cell[j] > 0 && !seen[j] && !solid.has(j) || D.items.some(q => q.t === 'chest' && at(q.x, q.y) === j && !near.some(([e, f]) => seen[j + e + f * D.w])); })); if (!i) break; drop(i);
+  }
+}
+// can everybody still walk around these squares? The free ones next to them have to hang together right there
+function tidyRound(D, solid, l) {
+  const id = (x, y) => y * D.w + x, P = new Set(l.map(q => id(...q))), N = new Set(), A = []; for (const [x, y] of l) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const i = id(x + a, y + b); if (P.has(i) || !(G(D, x + a, y + b) > 0) || solid.has(i)) continue; N.add(i); if (!a || !b) A.push(i); }
+  if (!A.length) return false; const seen = new Set([A[0]]), q = [A[0]]; while (q.length) { const i = q.pop(); for (const j of [i + 1, i - 1, i + D.w, i - D.w]) if (N.has(j) && !seen.has(j)) { seen.add(j); q.push(j); } } return A.every(i => seen.has(i));
+}
+// the squares a thing covers. Its x and y are the middle of them
+const tidyCells = i => { const w = i.w || 1, h = i.h || 1, x = Math.round(i.x - (w - 1) / 2), y = Math.round(i.y - (h - 1) / 2), l = []; for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) l.push([x + a, y + b]); return l; };
+
+function tidyRoom(D, c) {
+  const { o, k, r, at, own, used, solid, clear, floor, take } = c, mid = (x, y) => dist(x + .5, y + .5, o.cx, o.cy), far = (x, y) => D.doors.length ? Math.min(6, ...D.doors.map(d => dist(x, y, d.x, d.y))) : 4; let left = clamp(Math.round(o.cells.length / 8), 3, 13);
+  const bare = (x, y) => own[at(x, y)] === k && G(D, x, y) === 1 && !used.has(at(x, y)) && !clear.has(at(x, y)) && mid(x, y) > 1.6, wall = (x, y, R) => !floor(x + TIDY_WAY[R][0], y + TIDY_WAY[R][1]), sides = (x, y) => [0, 1, 2, 3].filter(R => wall(x, y, R)), lone = (x, y) => { for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (used.has(at(x + a, y + b))) return false; return true; };
+  const round = l => tidyRound(D, solid, l);
+  const put = (t, x, y, more) => { const i = { t, x, y, rot: 0, v: r.int(0, 3), room: k, ...more }, l = tidyCells(i); if (!l.every(q => bare(...q)) || !TIDY_FLAT.test(t) && !round(l)) return null; take(i); D.items.push(i); left -= t === 'rubble' || t === 'bones' ? .5 : 1; return i; };
+  // with its back, or its head end, to wall R. Beds, tombs and carts reach two squares into the room, a cart with its handles toward it
+  const LONG = /^(bed|tomb|coffin|cart)$/, back = (t, x, y, R) => { if (!LONG.test(t)) return put(t, x, y, { rot: R }); const [a, b] = TIDY_WAY[R]; return put(t, x - a / 2, y - b / 2, { rot: t === 'cart' ? (R + 2) % 4 : R, w: R % 2 ? 2 : 1, h: R % 2 ? 1 : 2 }); };
+  const spots = score => o.cells.filter(q => bare(...q)).map(q => ({ x: q[0], y: q[1], s: sides(...q) })).filter(q => q.s.length).map(q => ({ ...q, n: score(q) + r() })).sort((a, b) => b.n - a.n), spotIn = (x, y) => (far(x, y) - 3) * .3 + (lone(x, y) ? 1.5 : 0);
+  // a stretch of free squares along one wall
+  const runs = () => { const out = []; for (let R = 0; R < 4; R++) { const l = new Set(o.cells.filter(q => bare(...q) && wall(...q, R)).map(q => at(...q))), step = R % 2 ? D.w : 1; for (const i of l) if (!l.has(i - step)) { const run = []; for (let j = i; l.has(j); j += step) run.push([j % D.w, (j / D.w) | 0]); out.push({ R, run }); } } return out; };
+
+  // corner: 1 in a corner, -1 in the middle of a wall
+  c.wall = (t, corner = 0) => { if (left <= 0) return null; for (const q of spots(q => spotIn(q.x, q.y) + corner * (q.s.length > 1 ? 2 : 0)).slice(0, 12)) { const i = back(t, q.x, q.y, r.pick(q.s)); if (i) return i; } return null; };
+  c.some = (t, n, corner) => { for (let i = 0; i < n; i++) c.wall(t, corner); };
+  // n things side by side along one wall, so many squares apart, in the middle of it
+  c.row = (t, n, step) => {
+    n = Math.min(n, Math.floor(left)); if (n < 1) return 0; const fit = q => Math.min(n, Math.floor((q.run.length - 1) / step) + 1), l = runs().map(q => ({ ...q, n: fit(q) * 2 + r() * 1.6 })).sort((a, b) => b.n - a.n); let got = 0;
+    for (const q of l.slice(0, 3)) { const m = fit(q), from = Math.floor((q.run.length - 1 - (m - 1) * step) / 2); for (let i = 0; i < m; i++) if (back(t, ...q.run[from + i * step], q.R)) got++; if (got) break; } return got;
+  };
+  // stores: a heap that begins in a corner and grows along the walls
+  c.stash = (types, n) => {
+    if (left <= 0) return; for (const q of spots(q => spotIn(q.x, q.y) + (q.s.length > 1 ? 2.5 : 0)).slice(0, 8)) { if (!put(types[0], q.x, q.y, { rot: q.s[0] })) continue; const l = [[q.x, q.y]]; for (let i = 1; i < n && left > 0; i++) { const next = l.flatMap(([x, y]) => TIDY_WAY.map(([a, b]) => [x + a, y + b])).filter(p => bare(...p)).map(p => [p, sides(...p).length * 2 + l.filter(e => Math.abs(e[0] - p[0]) + Math.abs(e[1] - p[1]) === 1).length + r()]).filter(p => p[1] > 2).sort((a, b) => b[1] - a[1]); const p = next.find(p => put(types[i % types.length], ...p[0], { rot: sides(...p[0])[0] || 0 })); if (!p) break; l.push(p[0]); } return; }
+  };
+  // what has fallen or grown there: thickest at the wall
+  c.heap = (t, n) => { if (left <= 0) return; const q = spots(q => spotIn(q.x, q.y) + (q.s.length > 1 ? 2 : 0)).find(q => put(t, q.x, q.y, { rot: r.int(0, 3) })); if (!q) return; const l = o.cells.filter(p => bare(...p)).map(p => [p, dist(...p, q.x, q.y) - sides(...p).length * .7 + r() * .5]).filter(p => p[1] < 2.4).sort((a, b) => a[1] - b[1]); for (const [p] of l) { if (--n < 1 || left <= 0) return; put(t, ...p, { rot: r.int(0, 3) }); } };
+  // alone in the open, with a square of air on every side
+  c.open = (t, w = 1) => { if (left <= 0) return null; const ok = (x, y) => { for (let b = -1; b < 2; b++) for (let a = -1; a <= w; a++) { const i = at(x + a, y + b); if (own[i] !== k || used.has(i) || G(D, x + a, y + b) !== 1) return false; } return true; }, l = o.cells.filter(q => ok(...q)).map(q => [q, -Math.abs(mid(q[0] + (w - 1) / 2, q[1]) - 2.6) + r()]).sort((a, b) => b[1] - a[1]); for (const [q] of l.slice(0, 20)) { const i = put(t, q[0] + (w - 1) / 2, q[1], { w, h: 1 }); if (i) return i; } return null; };
+  c.table = t => c.open(t, t === 'longtable' ? 3 : 1);
+  c.desk = () => { const i = c.wall('desk'); if (i) { const [a, b] = TIDY_WAY[i.rot]; put('stool', i.x - a, i.y - b, { rot: i.rot }); } };
+  c.pillars = () => { if (!o.w || o.round || o.h < 6 || D.items.some(i => i.t === 'pillar' && own[at(i.x, i.y)] === k)) return; const was = left; for (let x = o.x + 1; x < o.x + o.w - 1; x += 3) for (const y of [o.y + 1, o.y + o.h - 2]) put('pillar', x, y); left = was; };
+  // an altar in the middle of a wall, and benches in front of it with a way between them
+  c.chapel = () => {
+    if (!o.w || o.round || o.h < 7) { c.wall('altar', -1); c.row('bench', 2, 2); return; } const x = Math.floor(o.cx), up = bare(x, o.y) && back('altar', x, o.y, 0); if (!up) { c.wall('altar', -1); c.row('bench', 2, 2); return; }
+    const wide = Math.min(3, Math.floor((o.w - 3) / 2)); if (wide > 1) for (let y = o.y + 3; y < o.y + o.h - 2 && y < o.y + 8; y += 2) for (const s of [-1, 1]) { const X = x + s * (1 + (wide - 1) / 2), l = Array.from({ length: wide }, (_, i) => [X - (wide - 1) / 2 + i, y]); if (l.every(q => own[at(...q)] === k && G(D, ...q) === 1 && !used.has(at(...q)) && !clear.has(at(...q))) && round(l)) { const i = { t: 'pew', x: X, y, w: wide, h: 1, rot: 0, v: 0, room: k }; take(i); D.items.push(i); } }
+  };
+  c.prison = n => tidyPrison(D, c, n, round);
+
+  const boss = o.boss && D.items.find(i => /^(throne|altar|tomb)$/.test(i.t) && own[at(Math.round(i.x), Math.round(i.y))] === k);
+  if (boss) {   // fires and banners on both sides of whoever rules here
+    const l = D.items.filter(i => i.t === 'brazier' && own[at(i.x, i.y)] === k); if (l.length === 2 && l.every((i, n) => { const x = boss.x + (n ? 2 : -2); return own[at(x, boss.y)] === k && !clear.has(at(x, boss.y)) && G(D, x, boss.y) === 1 && !D.items.some(q => q !== i && q.t !== 'dais' && q.x === x && q.y === boss.y); })) l.forEach((i, n) => { used.delete(at(i.x, i.y)); solid.delete(at(i.x, i.y)); i.x = boss.x + (n ? 2 : -2); i.y = boss.y; take(i); });
+    for (const s of [-1, 1]) put('banner', boss.x + s, o.y, { rot: 0 }); c.row(D.kind === 'crypt' ? 'tomb' : 'statue', 2, 3); if (D.kind === 'ruin') c.heap('rubble', 3);
+  } else if (o.boss) { if (c.kind === 'tower') { c.wall('throne', -1); c.some('banner', 2); c.row('bookcase', 2, 1); } else { if (c.kind === 'lair') c.heap('nest', 2); c.heap('bones', 4); c.heap(c.kind === 'mine' ? 'ore' : 'spike', 3); } }
+  else TIDY_ROOMS.find(q => q[0].test(o.name || ' '))[1](c);
+  // somebody who can hammer has put up cover, facing the door
+  if (o.foes && o.foes.length && !o.boss && !/^(cave|lair|temple)$/.test(c.kind) && (/guard|barrack|gatehouse/i.test(o.name) || r.chance(.3))) { const l = D.doors.flatMap(d => { const s = d.v ? [[3, 1], [3, -1], [-3, 1], [-3, -1]] : [[1, 3], [-1, 3], [1, -3], [-1, -3]]; return s.map(([a, b]) => [d.x + a, d.y + b, d.v ? 1 : 0]); }).filter(([x, y]) => bare(x, y) && lone(x, y)); if (l.length) { const q = r.pick(l); put('barricade', q[0], q[1], { rot: q[2] }); } }
+  // and what the notes on the room tell of
+  const s = o.sight || '', was = left; left = 9; if (/chalk/i.test(s)) c.wall('chalk'); else if (/teeth/i.test(s)) c.wall('bones', 1); else if (/roots/i.test(s)) c.some('vines', 2); else if (/footprints/i.test(s)) tidyPrints(D, c); left = was;
+}
+// footprints from a door into the room, one after the other
+function tidyPrints(D, { k, own, at, used }) {
+  for (const d of D.doors) for (const R of d.v ? [1, 3] : [2, 0]) { const [a, b] = TIDY_WAY[R], l = [1, 2, 3].map(n => [d.x + a * n, d.y + b * n]); if (!l.every(q => own[at(...q)] === k && !used.has(at(...q)))) continue; for (const q of l) { used.add(at(...q)); D.items.push({ t: 'tracks', x: q[0], y: q[1], rot: [3, 0, 1, 2][R], v: 0, room: k }); } return; }
+}
+
+// ----- cells: a row of them along one wall, or a single one in a corner -----
+// Bars stand in the middle of their squares, in pieces of up to three. v: 16 + a + 3 * b, where a is about the left or upper end and b about the other:
+// 0 it ends at the edge of its square, 1 in the middle of it (a corner), 2 half a square further on (where it meets the front). rot: 0 from left to right, 1 up and down.
+// Every cell has a gate that stands open. cellgate: rot as for bars, v: 1 when it is hinged at the far end, and 2 when it swings right or down
+function tidyPrison(D, c, want, round) {
+  const { o, k, r, at, own, used, clear, take, shut } = c; if (D.cave || !o.w && D.layout !== 'tower') return 0; if (!o.w) return 0; const pillar = i => i.t === 'pillar' && own[at(i.x, i.y)] === k, posts = new Set(D.items.filter(pillar).map(i => at(i.x, i.y))), chests = new Set(D.items.filter(i => i.t === 'chest').map(i => at(i.x, i.y))), all = [];
+  for (let R = 0; R < 4; R++) {
+    const L = R % 2 ? o.h : o.w, deep = R % 2 ? o.w : o.h; if (deep < 7) continue; const xy = (u, v) => R === 0 ? [o.x + u, o.y + v] : R === 2 ? [o.x + u, o.y + o.h - 1 - v] : R === 3 ? [o.x + v, o.y + u] : [o.x + o.w - 1 - v, o.y + u], here = (u, v) => own[at(...xy(u, v))] === k;
+    const free = (u, v) => { const i = at(...xy(u, v)); return here(u, v) && G(D, ...xy(u, v)) === 1 && (!clear.has(i) || v < 2 && [...chests].some(e => Math.abs(e % D.w - i % D.w) + Math.abs(((e / D.w) | 0) - ((i / D.w) | 0)) === 1)) && (!used.has(i) || posts.has(i) || v < 2 && chests.has(i)); };
+    // in a round room the bars run from wall to wall, and what lies behind them is one cell
+    if (o.round) { let a = -1, b = -1, ok = true; for (let u = 0; u < L; u++) { if (here(u, 2)) { if (a < 0) a = u; b = u; } for (let v = 0; v < 3; v++) if (here(u, v) && (!free(u, v) || v < 2 && !here(u, 2))) ok = false; } if (ok && b - a > 2) all.push({ R, xy, from: a, l: [[a, b]], shutL: 1, shutR: 1, n: r() }); continue; }
+    let a = 0; for (let u = 0; u <= L; u++) { if (u < L && [0, 1, 2].every(v => free(u, v)) && (!used.has(at(...xy(u, 3))) || posts.has(at(...xy(u, 3))))) continue; const len = u - a, wl = a === 0 ? 1 : 0, wr = u === L ? 1 : 0;
+      for (let n = want; n > 0; n--) { const need = (2 - (wl || wr ? 1 : 0)) + n * 2 + n - 1; if (len < need) continue; const both = wl && wr && len - (n * 3 - 1) <= n && len >= n * 3 - 1, left = wl && (!wr || r.chance(.5)), l = []; let at0 = both || left ? a + (left || both ? 0 : 1) : wr ? u - (n * 3 - 1) : a + 1 + ((len - need) >> 1), more = both ? len - (n * 3 - 1) : 0; for (let i = 0; i < n; i++) { const w = 2 + (more-- > 0 ? 1 : 0); l.push([at0, at0 + w - 1]); at0 += w + 1; } all.push({ R, xy, l, shutL: l[0][0] === 0, shutR: l[n - 1][1] === L - 1, n: n * 3 + (wl || wr ? 1 : 0) + r() }); break; } a = u + 1; }
+  }
+  for (const q of all.sort((a, b) => b.n - a.n)) {
+    const { R, xy, l } = q, first = l[0][0] - (q.shutL ? 0 : 1), last = l[l.length - 1][1] + (q.shutR ? 0 : 1), foot = []; for (let u = first; u <= last; u++) for (let v = 0; v < 3; v++) if (own[at(...xy(u, v))] === k) foot.push(xy(u, v));
+    const gates = l.map(([a, b]) => b - a > 1 ? (a + b) >> 1 : a + r.int(0, 1)).map((g, i) => [g, ...(l[i][1] - l[i][0] === 1 ? [l[i][0] + l[i][1] - g] : [])].find(g => !chests.has(at(...xy(g, 1))))); if (gates.some(g => g == null)) continue;
+    const drop = D.items.filter(i => pillar(i) && [0, 1, 2, 3].some(v => { for (let u = 0; u < (R % 2 ? o.h : o.w); u++) if (at(...xy(u, v)) === at(i.x, i.y)) return true; return false; })); for (const i of drop) { used.delete(at(i.x, i.y)); c.solid.delete(at(i.x, i.y)); }
+    if (!round(foot)) { drop.forEach(take); continue; } D.items = D.items.filter(i => !drop.includes(i)); const flip = R === 1 || R === 2, line = R % 2 ? 1 : 0;
+    // u runs from left to right or downwards, so the ends along the front are never turned round. The sides begin at the wall, which may lie below or on the right
+    const bars = (p, q, turned, a, b) => { const x = Math.min(p[0], q[0]), y = Math.min(p[1], q[1]), w = Math.abs(p[0] - q[0]) + 1, h = Math.abs(p[1] - q[1]) + 1, i = { t: 'bars', x: x + (w - 1) / 2, y: y + (h - 1) / 2, w, h, rot: turned, v: 16 + a + 3 * b, room: k }; take(i); D.items.push(i); };
+    for (const u of [...(q.shutL ? [] : [first]), ...l.slice(0, -1).map(e => e[1] + 1), ...(q.shutR ? [] : [last])]) bars(xy(u, 0), xy(u, 1), 1 - line, flip ? 2 : 0, flip ? 0 : 2);
+    for (let u = first; u <= last; u++) { if (gates.includes(u)) { const [x, y] = xy(u, 2), i = { t: 'cellgate', x, y, rot: line, v: r.int(0, 1) + (R === 0 || R === 3 ? 2 : 0), room: k }; take(i); D.items.push(i); clear.add(at(...xy(u, 3))); clear.add(at(...xy(u, 4))); continue; } let e = u; while (e < last && e - u < 2 && !gates.includes(e + 1)) e++; bars(xy(u, 2), xy(e, 2), line, u === first && !q.shutL ? 1 : 0, e === last && !q.shutR ? 1 : 0); u = e; }
+    // somewhere to sleep, and what is left of whoever was here before
+    l.forEach(([a, b], n) => { const cells = []; for (let u = a; u <= b; u++) for (let v = 0; v < 2; v++) { const p = xy(u, v), i = at(...p); if (own[i] !== k) continue; shut.add(i); if (!used.has(i) && !(u === gates[n] && v === 1)) cells.push([p, v, !G(D, p[0] + TIDY_WAY[R][0], p[1] + TIDY_WAY[R][1])]); used.add(i); } for (const t of r.shuffle(['bedroll', 'chain', r.chance(.5) ? 'bones' : 'bedroll']).slice(0, r.int(1, 2) + (b - a > 3 ? 1 : 0))) { const j = cells.findIndex(e => e[2]); if (j < 0) break; const [p] = cells.splice(j, 1)[0]; D.items.push({ t, x: p[0], y: p[1], rot: R, v: r.int(0, 3), room: k }); } });
+    return l.length;
+  }
+  return 0;
+}
+// nobody begins a fight standing in a crate, or locked in with the bones
+function tidyBlock(D, blocked) { if (!D.tidy) return; for (const i of D.items) if (!TIDY_FLAT.test(i.t) || i.t === 'cellgate') for (const c of tidyCells(i)) blocked.add(c.join()); for (const i of D.tidyShut) blocked.add([i % D.w, (i / D.w) | 0].join()); }
+// is this square under something that covers more than one?
+const tidyUnder = (D, x, y) => !!D.tidy && D.items.some(i => (i.w || 1) * (i.h || 1) > 1 && i.t !== 'dais' && i.t !== 'circle' && tidyCells(i).some(c => c[0] === x && c[1] === y));
+
 // ---------- dungeons: layouts and what lives in them ----------
 // Grid cells are 5 ft. cell: 0 rock, 1 floor, 2 corridor, 3 water (walkable, drawn wet)
 
@@ -2793,7 +2980,7 @@ function genDungeon(doc, poi, level) {
   ({ rooms: layRooms, cave: layCave, tower: layTower, field: layField })[layout](D, r, level);
   furnish(D, r, kind);
   stock(D, doc, poi, r, kind); addExtras(D, doc, poi); addQuests(D, doc, poi);
-  stageEvents(D, r, kind); lightUp(D, kind); if (eraOf(world && world.T) > 6) stretchOut(D);
+  stageEvents(D, r, kind); lightUp(D, kind); if (tidyHere()) tidyUp(D, poi, kind); if (eraOf(world && world.T) > 6) stretchOut(D);
   // whatever lives nearby, the one in the middle of a troll bridge is the troll
   if (kind === 'trollbridge') for (const o of D.rooms) if (o.boss || o.name === ROAD.trollbridge.centre) for (const f of o.foes) { f.n = 'bridge troll'; f.c = 1; }
   return D;
@@ -2998,7 +3185,7 @@ function trapKindOf(name) {
   if (/dart|blade|bear/i.test(name)) return 'dart';
   return 'glyph';
 }
-const nearCell = (D, x, y, d) => D.items.some(i => Math.abs(i.x - x) < d && Math.abs(i.y - y) < d) || D.doors.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2) || D.stairs.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2);
+const nearCell = (D, x, y, d) => D.items.some(i => Math.abs(i.x - x) < d && Math.abs(i.y - y) < d) || D.doors.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2) || D.stairs.some(i => Math.abs(i.x - x) + Math.abs(i.y - y) < 2) || tidyUnder(D, x, y);
 function chestSpot(D, o, r) {
   const dry = o.cells.filter(c => G(D, c[0], c[1]) === 1 && !nearCell(D, c[0], c[1], 1));
   const pool = dry.length ? dry : o.cells.filter(c => G(D, c[0], c[1]) === 1 && !D.items.some(i => i.x === c[0] && i.y === c[1]));
@@ -3149,6 +3336,7 @@ function spawnEnemyTokens(D, party) {
   const key = (x, y) => x + ',' + y;
   const BLOCK_T = new Set(['pillar', 'column', 'chest', 'altar', 'throne', 'tomb', 'tree', 'fire', 'brazier', 'stairs', 'trap', 'menhir', 'gateway', 'statue', 'tent', 'wagon', 'log', 'barricade', 'plinth', 'forge', 'anvil', 'counter', 'bed', 'wardrobe']);
   for (const i of D.items) { const long = LONG_T.test(i.t) && longOf(i) > 1; if (BLOCK_T.has(i.t)) blocked.add(key(i.x, i.y)); if (long) for (const e of [-.5, .5]) blocked.add(key(i.x + (i.w > 1 ? e : 0), i.y + (i.h > 1 ? e : 0))); }
+  tidyBlock(D, blocked);
   D.rooms.forEach((o, roomIdx) => {
     if (!o.foes || !o.foes.length) return;
     const r = makeRng(hashStr((o.name || '') + ':' + roomIdx + ':' + D.w + ':' + D.level));
@@ -4792,6 +4980,20 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
   for (const tok of tokens) if (tok.cond && !tok.dead) drawConds(g, tok, tok.x * P, tok.y * P, P * (tok.role === 'boss' ? .52 : tok.role === 'npc' ? .43 : .44), P);
   g.restore();
 }
+
+// ---------- on the flat map: bars that make up a cell, its gate, chains, trophies and heaps of ore ----------
+// Loaded after 08-art.js and before 08-props.js, whose helpers are only used while drawing. Where they stand: 07-clutter.js
+Object.assign(PROP_STUFF, { ore: 'stone', trophy: 'pale' });
+PROPS.bars = (before => (g, P, i) => {
+  if (!(i.v > 15)) return before(g, P, i); const up = i.rot % 2, n = up ? i.h || 1 : i.w || 1, A = (i.v - 16) % 3, B = Math.floor((i.v - 16) / 3), cut = [0, .5, -.5], a = -n / 2 + cut[A], b = n / 2 - cut[B];
+  g.save(); if (up) g.rotate(1.5708); g.lineCap = 'round'; g.strokeStyle = INK.paper; g.lineWidth = 7; line(g, a * P, 0, b * P, 0); g.strokeStyle = INK.ink; g.lineWidth = 2; line(g, a * P, -P * .05, b * P, -P * .05, a * P, P * .05, b * P, P * .05); for (let k = 0, m = Math.max(1, Math.round((b - a) * 4)); k <= m; k++) dot(g, (a + (b - a) * k / m) * P, 0, P * .085); g.restore();
+})(PROPS.bars);
+Object.assign(PROPS, {
+  cellgate(g, P, i) { g.save(); if (i.rot % 2) g.rotate(1.5708); const s = i.v & 1 ? 1 : -1, w = (i.v & 2 ? 1 : -1) * (i.rot % 2 ? -1 : 1), X = s * P * .46, x = X - s * P * .34, y = w * P * .78; for (const q of [-.5, .5]) dot(g, q * P * .94, 0, P * .1); g.lineCap = 'round'; g.lineWidth = 2.6; line(g, X, 0, x, y); for (let k = 1; k < 5; k++) dot(g, lerp(X, x, k / 4), lerp(0, y, k / 4), P * .06); g.restore(); },
+  chain(g, P, i) { turned(g, i); g.lineWidth = 1.6; for (const s of [-1, 1]) { dot(g, s * P * .2, -P * .44, P * .06); for (let k = 0; k < 4; k++) { g.beginPath(); g.ellipse(s * P * (.2 + (k % 2) * .03), -P * (.34 - k * .12), P * .035, P * .07, k % 2 ? .5 : -.3, 0, 7); g.stroke(); } g.beginPath(); g.arc(s * P * .2, P * .14, P * .09, 0, 7); g.stroke(); } },
+  trophy(g, P, i) { turned(g, i); g.lineWidth = 1.8; g.fillStyle = INK.paper; g.strokeStyle = INK.ink; g.beginPath(); g.ellipse(0, -P * .32, P * .14, P * .17, 0, 0, 7); g.fill(); g.stroke(); for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * P * .12, -P * .4); g.quadraticCurveTo(s * P * .42, -P * .42, s * P * .38, -P * .14); g.stroke(); dot(g, s * P * .05, -P * .32, 1.8); } },
+  ore(g, P, i) { PROPS.rubble(g, P * 1.25, i); g.fillStyle = stuff('gold'); for (let k = 0; k < 5; k++) { g.beginPath(); g.arc((hash01(5, i.x + k, i.y) - .5) * P * .6, (hash01(6, i.x + k, i.y) - .5) * P * .6, P * .055, 0, 7); g.fill(); g.lineWidth = 1; g.stroke(); } }
+});
 
 // ---------- the harbor: plank docks on posts, and the boats tied up at them ----------
 function dockSolids(C, poi, add) {
@@ -11602,9 +11804,9 @@ function mistFrom(d, s) { const a = seenOf(d), b = readClaims(s), on = [], off =
 
 // ---------- older worlds: see what has changed since they were made, take it on, and go back if it does not suit ----------
 // `era` says by which rules a world is drawn. A world without one stays exactly as it was, until its storyteller takes the update.
-// 11: roomier encounter maps (07-roomy.js). 10: room between neighboring houses (spaceOut in 06-narrow.js). 9: gates keep out of the corners of the wall (nook in 06-city.js). 8: a stable by the front gate of every town (gateStable in 06-city.js). 7: beds, tombs and carts in dungeons, towers and mines take two squares as well. 6: beds, coffins, tombs, carts and stalls indoors take two squares (stretchOut in 07-inside.js). 5: shops are built for what they sell (08-trades.js), and chimneys smoke (09-plume.js). 4: stairs lead up city and castle walls, which can be walked on (08-walls.js). 3: every town has a landmark, a trade and colors of its own (06-own.js)
+// 12: things in dungeons stand where they make sense, and bars only close off cells (07-clutter.js). 11: roomier encounter maps (07-roomy.js). 10: room between neighboring houses (spaceOut in 06-narrow.js). 9: gates keep out of the corners of the wall (nook in 06-city.js). 8: a stable by the front gate of every town (gateStable in 06-city.js). 7: beds, tombs and carts in dungeons, towers and mines take two squares as well. 6: beds, coffins, tombs, carts and stalls indoors take two squares (stretchOut in 07-inside.js). 5: shops are built for what they sell (08-trades.js), and chimneys smoke (09-plume.js). 4: stairs lead up city and castle walls, which can be walked on (08-walls.js). 3: every town has a landmark, a trade and colors of its own (06-own.js)
 // 2: towns stand on hills that follow the land, the ground rises behind the coast, and roads mind the hills of open country
-const ERA = 11, eraOf = T => T && T.base && T.base.era || 1, eraSet = (T, doc) => { const e = doc.era || 1; if (T.base && (T.base.era || 1) !== e) { T.base.era = e; T.elevGrid = T.rollGrid = null; T.roadLines = T.landCost = null; } };
+const ERA = 12, eraOf = T => T && T.base && T.base.era || 1, eraSet = (T, doc) => { const e = doc.era || 1; if (T.base && (T.base.era || 1) !== e) { T.base.era = e; T.elevGrid = T.rollGrid = null; T.roadLines = T.landCost = null; } };
 let upd = null;                                  // while a preview is on: the world as it is, the updated one, and which of them the map shows
 const UPD_LATER = 'realmwright.update.later', updId = () => hashStr([root.params.seed, root.params.theme, root.title, ERA].join('|')) + '';
 const updCan = () => !PLAYER && (root.era || 1) < ERA;
@@ -11618,7 +11820,7 @@ const updStray = w => { const on = (q, W) => landRoads(W).some(r => { for (let i
 function updDialog() {
   if (upd) return; const old = root.older;
   if (!updCan()) return void dialog(`<h2>World updates</h2><p>This world is up to date.</p>${old ? `<p>It was updated${old.day ? ` on ${esc(old.day)}` : ''}. If something looks wrong since then, you can go back. Places, people and notes you added afterwards stay. The land, the roads and the look of the towns return to how they were.</p>` : ''}<div class="end"><button type="button" class="btn" data-cancel>Close</button>${old ? '<button class="btn solid" value="ok">Go back to before</button>' : ''}</div>`, () => { updRevert(); });
-  const flat = (root.era || 1) < 2, plain = (root.era || 1) < 3; dialog(`<h2>This world can be updated</h2><p>It was made with an earlier version of Realmwright. You can look at the changes on your own map first. Nothing is changed until you accept, and players see nothing of the preview.</p><ul>${flat ? '<li><b>Towns on hills.</b> Castles on the high ground, streets that climb, and harbors down by the water.</li><li><b>Coasts that rise.</b> The ground climbs behind the shore.</li><li><b>Roads laid again.</b> They go around the hills. Every town stays where it is.</li>' : ''}${(root.era || 1) < 4 ? `<li><b>Walls to walk on.</b> Stairs lead up the walls of cities and castles, with battlements, and a way round the towers and over the gates. Players can walk in through the gate of a castle.</li>` : ''}<li><b>Roomier encounter maps.</b> Dungeons, caves, towers and places in the open get larger rooms and wider halls. Their floor plans change, and fights that are saved there start again.</li>${(root.era || 1) > 9 ? '' : `<li><b>Room between houses.</b> Houses no longer stand wall to wall. Neighbors get a gap, and huts that were squeezed in between become yards. Shops, homes with a name and rooms you changed stay.</li>`}${(root.era || 1) > 8 ? '' : `<li><b>Gates out of the corners.</b> Where a town gate was squeezed into a corner of the wall, it moves to a straight piece with a street behind it. In those towns some streets and houses change too.</li>`}${(root.era || 1) > 7 ? '' : `<li><b>A stable by the front gate.</b> Every town gets one. Where there was one already, it moves there and changes places with whoever lived in that house.</li>`}${(root.era || 1) > 6 ? '' : `<li><b>Beds you can lie down in.</b> ${(root.era || 1) > 5 ? 'In dungeons, towers and mines' : 'Indoors and in dungeons'}, beds are as long as a person, and so are ${(root.era || 1) > 5 ? 'tombs and carts' : 'coffins, tombs, carts and stalls for horses'}. Everything else in a room stays where it is, but ${(root.era || 1) > 5 ? 'monsters' : 'the people and monsters'} in it may stand elsewhere.</li>`}${(root.era || 1) > 4 ? '' : `<li><b>Shops built for what they sell.</b> A forge open to the street, a bank with columns, a barn for horses, a distillery with copper pots, and a sign by every door. Each shop stays where it is.</li><li><b>Smoke from the chimneys.</b> In the streets and on the tilted map, most of it morning and evening.</li>`}${plain ? `<li><b>Towns of their own.</b> Each has a landmark, a way of building, colors, a trade and a stall that sells it. One merchant in each market makes room for that stall.</li><li><b>Hillsides put to use.</b> Stairs where streets are steep, walls that hold the ground, lookouts, and a lift in some towns.</li><li><b>Customs.</b> A yearly festival, a favorite dish and a song.</li>` : ''}</ul>
+  const flat = (root.era || 1) < 2, plain = (root.era || 1) < 3; dialog(`<h2>This world can be updated</h2><p>It was made with an earlier version of Realmwright. You can look at the changes on your own map first. Nothing is changed until you accept, and players see nothing of the preview.</p><ul>${flat ? '<li><b>Towns on hills.</b> Castles on the high ground, streets that climb, and harbors down by the water.</li><li><b>Coasts that rise.</b> The ground climbs behind the shore.</li><li><b>Roads laid again.</b> They go around the hills. Every town stays where it is.</li>' : ''}${(root.era || 1) < 4 ? `<li><b>Walls to walk on.</b> Stairs lead up the walls of cities and castles, with battlements, and a way round the towers and over the gates. Players can walk in through the gate of a castle.</li>` : ''}<li><b>Things where they belong.</b> In dungeons, caves and towers, furniture stands along the walls, stores stand in heaps, and every room has what its name promises. Bars close off cells and nothing else. Rooms, monsters, traps and treasure stay, but monsters may stand elsewhere, and fights that are saved there start again.</li>${(root.era || 1) > 10 ? '' : `<li><b>Roomier encounter maps.</b> Dungeons, caves, towers and places in the open get larger rooms and wider halls. Their floor plans change, and fights that are saved there start again.</li>`}${(root.era || 1) > 9 ? '' : `<li><b>Room between houses.</b> Houses no longer stand wall to wall. Neighbors get a gap, and huts that were squeezed in between become yards. Shops, homes with a name and rooms you changed stay.</li>`}${(root.era || 1) > 8 ? '' : `<li><b>Gates out of the corners.</b> Where a town gate was squeezed into a corner of the wall, it moves to a straight piece with a street behind it. In those towns some streets and houses change too.</li>`}${(root.era || 1) > 7 ? '' : `<li><b>A stable by the front gate.</b> Every town gets one. Where there was one already, it moves there and changes places with whoever lived in that house.</li>`}${(root.era || 1) > 6 ? '' : `<li><b>Beds you can lie down in.</b> ${(root.era || 1) > 5 ? 'In dungeons, towers and mines' : 'Indoors and in dungeons'}, beds are as long as a person, and so are ${(root.era || 1) > 5 ? 'tombs and carts' : 'coffins, tombs, carts and stalls for horses'}. Everything else in a room stays where it is, but ${(root.era || 1) > 5 ? 'monsters' : 'the people and monsters'} in it may stand elsewhere.</li>`}${(root.era || 1) > 4 ? '' : `<li><b>Shops built for what they sell.</b> A forge open to the street, a bank with columns, a barn for horses, a distillery with copper pots, and a sign by every door. Each shop stays where it is.</li><li><b>Smoke from the chimneys.</b> In the streets and on the tilted map, most of it morning and evening.</li>`}${plain ? `<li><b>Towns of their own.</b> Each has a landmark, a way of building, colors, a trade and a stall that sells it. One merchant in each market makes room for that stall.</li><li><b>Hillsides put to use.</b> Stairs where streets are steep, walls that hold the ground, lookouts, and a lift in some towns.</li><li><b>Customs.</b> A yearly festival, a favorite dish and a song.</li>` : ''}</ul>
   ${flat ? '<label class="check"><input type="checkbox" name="roads" checked> Lay the roads again too</label>' : ''}<div class="acts"><button type="button" class="btn small" id="upd-copy">${svg('save', 16)}Save a copy as it is now</button></div>${dlgEnd('Show me the changes')}`, v => { updStart(!!v.roads); });
   $('#upd-copy').onclick = save;
 }
@@ -11648,7 +11850,7 @@ function updLoad() { const at = hereId(); busy(() => { world = openDoc(root); co
 // a card, once for each older world. It can be found under More at any time
 function updAsk() {
   const e = $('#updask'); if (e) e.remove(); if (!world || !updCan() || upd || MODE === 'player' || EMBED && EMBED.online && EMBED.online.role !== 'host') return; try { if ((localStorage.getItem(UPD_LATER) || '').split(' ').includes(updId())) return; } catch { /* storage blocked: ask */ }
-  const c = document.createElement('section'); c.id = 'updask'; c.setAttribute('role', 'region'); c.setAttribute('aria-label', 'World update'); c.innerHTML = `<p><b>This world can be updated.</b> ${(root.era || 1) > 9 ? 'Encounter maps have larger rooms and wider halls.' : (root.era || 1) > 7 ? 'Town gates no longer stand squeezed into a corner of the wall.' : (root.era || 1) > 6 ? 'Every town gets a stable by its front gate, and no gate is squeezed into a corner.' : (root.era || 1) > 5 ? 'Beds, tombs and carts in dungeons, towers and mines are as large as they should be, and every town gets a stable by its front gate.' : (root.era || 1) > 4 ? 'Beds, coffins, carts and stalls indoors are as large as they should be.' : (root.era || 1) > 3 ? 'Shops built for what they sell: an open forge, a bank with columns, a barn for horses, a sign by every door, smoke from the chimneys, and full-size beds.' : (root.era || 1) > 2 ? 'Stairs up city and castle walls, so that players can walk along the top, shops built for what they sell, smoke from the chimneys, and full-size beds.' : `${(root.era || 1) < 2 ? 'Towns on hills, rising coasts, better roads, and a' : 'A'} landmark, a trade, colors and customs for every town, a livelier main square, more around the big buildings, walls to walk on, shops built for what they sell, smoke from the chimneys, and full-size beds.`} Look first, and go back whenever you like.</p><div class="end"><button class="btn" data-u="later">Not now</button><button class="btn solid" data-u="look">See the changes</button></div>`; document.body.append(c);
+  const c = document.createElement('section'); c.id = 'updask'; c.setAttribute('role', 'region'); c.setAttribute('aria-label', 'World update'); c.innerHTML = `<p><b>This world can be updated.</b> ${(root.era || 1) > 10 ? 'Things in dungeons, caves and towers stand where they belong.' : (root.era || 1) > 9 ? 'Encounter maps have larger rooms and wider halls.' : (root.era || 1) > 7 ? 'Town gates no longer stand squeezed into a corner of the wall.' : (root.era || 1) > 6 ? 'Every town gets a stable by its front gate, and no gate is squeezed into a corner.' : (root.era || 1) > 5 ? 'Beds, tombs and carts in dungeons, towers and mines are as large as they should be, and every town gets a stable by its front gate.' : (root.era || 1) > 4 ? 'Beds, coffins, carts and stalls indoors are as large as they should be.' : (root.era || 1) > 3 ? 'Shops built for what they sell: an open forge, a bank with columns, a barn for horses, a sign by every door, smoke from the chimneys, and full-size beds.' : (root.era || 1) > 2 ? 'Stairs up city and castle walls, so that players can walk along the top, shops built for what they sell, smoke from the chimneys, and full-size beds.' : `${(root.era || 1) < 2 ? 'Towns on hills, rising coasts, better roads, and a' : 'A'} landmark, a trade, colors and customs for every town, a livelier main square, more around the big buildings, walls to walk on, shops built for what they sell, smoke from the chimneys, and full-size beds.`} Look first, and go back whenever you like.</p><div class="end"><button class="btn" data-u="later">Not now</button><button class="btn solid" data-u="look">See the changes</button></div>`; document.body.append(c);
   c.onclick = v => { const b = v.target.closest('[data-u]'); if (!b) return; try { localStorage.setItem(UPD_LATER, [...(localStorage.getItem(UPD_LATER) || '').split(' ').filter(Boolean).slice(-40), updId()].join(' ')); } catch { /* storage blocked: it asks again next time */ } c.remove(); if (b.dataset.u === 'look') updDialog(); };
 }
 
@@ -11991,7 +12193,7 @@ function openDungeon(poi, level = 0, from = null) {
 // ---------- what has become of the enemies and townsfolk on each floor ----------
 // Kept with the world, by place and floor: only those hurt, beaten or moved, as [name, damage, beaten, x, y].
 // A new layout starts afresh. It is not part of undo, or every nudge of a marker would use up a step
-const fightKey = p => hereId() + '|' + p.id, fightPlan = p => `${p.reroll || 0}|${JSON.stringify(p.plan || 0)}${roomyHere() ? '|roomy' : ''}`;
+const fightKey = p => hereId() + '|' + p.id, fightPlan = p => `${p.reroll || 0}|${JSON.stringify(p.plan || 0)}${roomyHere() ? '|roomy' : ''}${tidyHere() ? '|tidy' : ''}`;
 function foeLoad(poi, level, tokens) {
   const f = !PLAYER && root.fights && root.fights[fightKey(poi)], l = f && f.k === fightPlan(poi) && f.l[level]; if (!l) return;
   for (const t of tokens) { const q = l[t.id]; if (!q || q[0] !== t.name) continue; t.hp = clamp(t.maxHp - q[1], 0, t.maxHp); t.dead = !!q[2]; t.x = q[3]; t.y = q[4]; if (q[5]) t.cond = q[5].map(c => ({ ...c })); }
