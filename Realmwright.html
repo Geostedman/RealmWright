@@ -2102,7 +2102,7 @@ function* genCity(world, poi) {
     const l = dist(b[0], b[1], b[2], b[3]); if (l < .004) continue; const u = [(b[2] - b[0]) / l, (b[3] - b[1]) / l], m = b[4] ? 0 : .014, q = [b[0] - u[0] * m, b[1] - u[1] * m, b[2] + u[0] * m, b[3] + u[1] * m, b[5] || .027];
     if (!spans.some(o => Math.min(dist(o[0], o[1], q[0], q[1]) + dist(o[2], o[3], q[2], q[3]), dist(o[0], o[1], q[2], q[3]) + dist(o[2], o[3], q[0], q[1])) < .05)) spans.push(q);
   }
-  C.bridges = spans; yield; squareBridges(C, wet, river, poi.insides || {}); yield; addPort(world, poi, C, wet, river); yield; addShipyard(world, poi, C, wet, river); yield; portRoad(poi, C, wet, river); yield; yield* narrowStreets(C, poi); if (eraOf(T) > 9) yield* spaceOut(C, poi); yield; C.hill = eraOf(T) > 1 ? townHill(world, C, poi, river) : null; yield; yield* placeOwn(world, poi, C, river); if (eraOf(T) > 3) wallWork(C, poi); C.trades = eraOf(T) > 4; return C;
+  C.bridges = spans; yield; squareBridges(C, wet, river, poi.insides || {}); yield; addPort(world, poi, C, wet, river); yield; addShipyard(world, poi, C, wet, river); yield; portRoad(poi, C, wet, river); yield; yield* narrowStreets(C, poi); if (eraOf(T) > 9) yield* spaceOut(C, poi); yield; if (eraOf(T) > 13) squareDocks(C, wet, river); C.hill = eraOf(T) > 1 ? townHill(world, C, poi, river) : null; yield; yield* placeOwn(world, poi, C, river); if (eraOf(T) > 3) wallWork(C, poi); C.trades = eraOf(T) > 4; return C;
 }
 // a stable by the front gate, where journeys begin. A town that has one already moves it there, and whoever was in that house takes the old one
 const GATE_STABLE = 'x-stable', isStable = s => /stable/i.test(s.type);
@@ -2311,6 +2311,55 @@ function segHits(poly, a, b) {
   if (inPoly(poly, a[0], a[1]) || inPoly(poly, b[0], b[1])) return true;
   for (let k = 1; k < 12; k++) if (inPoly(poly, lerp(a[0], b[0], k / 12), lerp(a[1], b[1], k / 12))) return true;
   return false;
+}
+
+// ---------- docks that meet the shore ----------
+// Every dock comes down to the beach on a ramp. Where that starts and where it reaches the planks follows from the town, so nothing is stored.
+// From era 14 on the docks themselves are looked at once more when everything else stands: square to the shore, and clear of houses, walls and one another
+const DOCK_Z = .0042, DOCK_W = .0062;            // how high the planks lie, and half the width of a dock
+// is something built here that a dock or its ramp would run into?
+function dockHits(C, x, y, m = 0) {
+  for (const b of C.buildings) if (Math.abs(b.m[0] - x) < .06 && Math.abs(b.m[1] - y) < .06 && inPoly(b.p, x, y)) return true;
+  for (const p of [...C.marks.map(k => k.p), C.temple && C.temple.p, C.castle && C.castle.wall]) if (p && inPoly(p, x, y)) return true;
+  return C.wall.some(w => segDist(x, y, w[0], w[1], w[2], w[3]) < .006 + m) || (C.towers || []).some(t => dist(x, y, t[0], t[1]) < .013 + m);
+}
+// where the ramp of a dock begins and where it ends, counted in miles from the dock's first plank. null: there is no dry ground to start from
+function dockRamp(C, p) {
+  if (p.w) return null; if (p.ramp !== undefined) return p.ramp; const L = dist(p.x, p.y, p.x2, p.y2), u = [(p.x2 - p.x) / L, (p.y2 - p.y) / L], at = (a, c) => [p.x + u[0] * a - u[1] * c, p.y + u[1] * a + u[0] * c], row = [-DOCK_W, 0, DOCK_W];
+  const dry = a => row.every(c => C.dry(...at(a, c))), free = (a, b) => { for (let k = a; k <= b + 1e-9; k += .001) if (row.some(c => dockHits(C, ...at(k, c)))) return false; return true; };
+  let shore = .022; while (shore > -.03 && !(dry(shore) && dry(shore - .003))) shore -= .001; if (shore <= -.03) return p.ramp = null;
+  // as gentle as there is room for. Where a house stands too close, the ramp is short and reaches out over the water's edge
+  const top = shore - .0015; for (const [out, long] of [[0, .014], [0, .012], [0, .01], [.002, .01], [0, .008], [.003, .008], [.0055, .008], [.0045, .0065], [.007, .0072]]) { const b = top + out, a = b - long; if (a < shore - .0005 && free(a, b) && dry(a)) return p.ramp = [a, b]; }
+  return p.ramp = [top - .008, top];
+}
+// the same in the plan of the town: [foot, first plank]
+function dockLand(C, p) { const r = dockRamp(C, p), L = dist(p.x, p.y, p.x2, p.y2) || 1, f = a => [p.x + (p.x2 - p.x) / L * a, p.y + (p.y2 - p.y) / L * a]; return r ? [f(r[0]), f(r[1])] : [[p.x, p.y], [p.x, p.y]]; }
+// how high the planks or the ramp are here, or null
+function dockHigh(C, x, y) {
+  for (const p of C.piers) {
+    if (Math.abs(x - p.x) > .14 || Math.abs(y - p.y) > .14) continue; const L = dist(p.x, p.y, p.x2, p.y2) || 1, dx = x - p.x, dy = y - p.y, a = (dx * (p.x2 - p.x) + dy * (p.y2 - p.y)) / L, c = (dy * (p.x2 - p.x) - dx * (p.y2 - p.y)) / L;
+    if (Math.abs(c) > .0075 || a > L + .0075) continue; const r = dockRamp(C, p) || [0, 0]; if (a < r[0]) continue; return a >= r[1] ? DOCK_Z : DOCK_Z * (a - r[0]) / (r[1] - r[0]);
+  } return null;
+}
+// ----- era 14: each dock is moved a little along the shore, turned or shortened, until it stands well. One that fits nowhere goes, as long as others are left -----
+function squareDocks(C, wet, river) {
+  const old = C.piers; if (!old.length) return; const Y = C.port, Q = C.yard, done = [], box = (o, x, y, back, out, w) => { if (!o) return false; const dx = x - o.x, dy = y - o.y, a = dx * o.u[0] + dy * o.u[1]; return a > -back && a < out && Math.abs(dy * o.u[0] - dx * o.u[1]) < w; };
+  const edge = (x, y, u) => { let was = false; for (let a = -.05; a < .05; a += .0008) { const w = wet(x + u[0] * a, y + u[1] * a); if (w && was) return a; was = !w; } return null; };
+  const stand = (p, shift, len) => {
+    const L = dist(p.x, p.y, p.x2, p.y2); let u = [(p.x2 - p.x) / L, (p.y2 - p.y) / L], x = p.x - u[1] * shift, y = p.y + u[0] * shift;
+    for (let k = 0; k < 3; k++) {              // to the water's edge, then turn to face straight out from it
+      const e = edge(x, y, u); if (e == null) return null; x += u[0] * e; y += u[1] * e; if (k === 2) break; const l = edge(x + u[1] * .02, y - u[0] * .02, u), r = edge(x - u[1] * .02, y + u[0] * .02, u); if (l == null || r == null) return null;
+      const tx = -u[1] * .04 + u[0] * (r - l), ty = u[0] * .04 + u[1] * (r - l), t = Hypot(tx, ty); u = [ty / t, -tx / t];
+    }
+    { const l = edge(x + u[1] * .02, y - u[0] * .02, u), r = edge(x - u[1] * .02, y + u[0] * .02, u); if (l == null || r == null || Math.abs(r - l) > .009) return null; }
+    const at = (a, c) => [x + u[0] * a - u[1] * c, y + u[1] * a + u[0] * c], q = { x: x - u[0] * .012, y: y - u[1] * .012, x2: x + u[0] * len, y2: y + u[1] * len, ship: p.ship };
+    for (let a = -.017; a <= len; a += .002) for (const c of [-.0075, 0, .0075]) { const v = at(a, c); if (dockHits(C, ...v, .003) || box(Y, ...v, .11, .2, Y && Y.w + .02) || box(Q, ...v, .07, .07, .045)) return null; if (a < -.004 && (wet(...v) || river(...v) < .03)) return null; }
+    for (let a = .012; a <= len + .03; a += .01) for (const c of [-.026, 0, .026]) if (a > .025 || !c) { const v = at(a, c); if (!wet(...v) || river(...v) < .03) return null; }
+    if (C.bridges.some(b => segDist(q.x2, q.y2, b[0], b[1], b[2], b[3]) < .05 || segDist(q.x, q.y, b[0], b[1], b[2], b[3]) < .03)) return null;
+    if (done.some(o => dist(o.x, o.y, q.x, q.y) < .062 || dist(o.x2, o.y2, q.x2, q.y2) < .062 || segDist(q.x2, q.y2, o.x, o.y, o.x2, o.y2) < .055 || segDist(o.x2, o.y2, q.x, q.y, q.x2, q.y2) < .055)) return null; return q;
+  };
+  const lost = []; for (const p of old) { const len = Math.max(.045, dist(p.x, p.y, p.x2, p.y2) - .012); let q = null; for (const l of [len, .055, .042]) { if (l > len) continue; for (let k = 0; k < 13 && !q; k++) q = stand(p, (k + 1 >> 1) * (k % 2 ? .008 : -.008), l); if (q) break; } if (q) done.push(q); else lost.push(p); }
+  if (!done.length) done.push(...lost.slice(0, 1)); C.piers = done;
 }
 
 // ---------- where the gates of a town go, from the thirteenth era of a world on (09-update.js) ----------
@@ -5040,6 +5089,123 @@ function drawDungeonTokens(g, D, img, tokens, opt) {
   g.restore();
 }
 
+// ---------- the boats in the harbor: where they lie, how they are built, and how high one stands on them ----------
+// Rowing boats, fishing boats, traders with a cabin, and the big ships of the trading ports. They have real decks with a rail around them
+// and a gangplank to the dock. The server's walking view reads the same numbers (09-yonboard.js), so feet meet what is drawn.
+// l: half the length, b: half the width, deck: how high one stands, top: the top of the rail
+const BOAT_MAKES = [{ l: .014, b: .0042, deck: .0012, top: .0035 }, { l: .022, b: .0062, deck: .0046, top: .0064 }, { l: .027, b: .0074, deck: .0068, top: .009 }, { l: .041, b: .0106, deck: .0102, top: .0124 }];
+const BOAT_RIM = .0006, PLANK_W = .0026, BENCH_Z = .0025, SHIP_AFT = .0158, SHIP_STAIR = { long: .0085, in: .0046, out: .0084 };
+const hullLean = (B, z) => .72 + .28 * z / B.top;    // the sides of the smaller boats lean out: how much narrower they are at height z
+const boatMasts = B => B.kind === 1 ? [[.22, .03]] : B.kind === 2 ? [[-.12, .035], [.5, .029]] : B.kind === 3 ? [[-.52, .052], [-.04, .066], [.46, .054]] : [];
+// how wide the hull is at u (miles before the middle of the boat), from the middle to one side
+function boatWide(B, u) {
+  const t = u / B.l; if (B.kind === 3) return t < -1.00001 || t > 1.00001 ? 0 : B.b * (t < -.3 ? .7 + (t + 1) * .43 : t < .3 ? 1 : Math.max(.02, 1 - ((t - .3) / .7) ** 1.9));
+  const P = [[-.92, .62], [-.3, 1], [.35, .88], [1, 0]]; if (t < P[0][0] - 1e-5 || t > 1) return 0; for (let i = 1; i < 4; i++) if (t <= P[i][0]) return B.b * lerp(P[i - 1][1], P[i][1], (t - P[i - 1][0]) / (P[i][0] - P[i - 1][0])); return 0;
+}
+const boatEdge = B => { const r = B.kind === 3 ? Array.from({ length: 9 }, (_, i) => lerp(-1, 1, i / 8)) : [-.92, -.3, .35]; return [...r.map(t => [t * B.l, -boatWide(B, t * B.l)]), ...(B.kind === 3 ? [] : [[B.l, 0]]), ...r.slice().reverse().map(t => [t * B.l, boatWide(B, t * B.l)])]; };
+const boatAt = (B, u, v) => [B.x + u * B.c - v * B.s, B.y + u * B.s + v * B.c], boatIn = (B, x, y) => { const dx = x - B.x, dy = y - B.y; return [dx * B.c + dy * B.s, dy * B.c - dx * B.s]; };
+// ----- where they lie -----
+// one boat beside a dock. D: { x, y, u, L, w, base } the dock, s: on which side, a: how far along, flip: stern first, load: what stands on the planks there
+function boatBerth(C, D, s, a, kind, flip, h, load, near) {
+  const M = BOAT_MAKES[kind], c = D.w * 1.12 + .0014 + M.b, posts = Math.max(2, Math.round(D.L / .021)), at = (k, e) => [D.x + D.u[0] * k - D.u[1] * e, D.y + D.u[1] * k + D.u[0] * e], ang = Math.atan2(D.u[1], D.u[0]) + (flip ? Math.PI : 0), way = flip ? -1 : 1;
+  const B = { kind, ...M, h, c: Math.cos(ang), s: Math.sin(ang), a: ang, side: flip ? s : -s }, rim = boatEdge(B);
+  const clear = k => k > .003 && k < D.L - .005 && !Array.from({ length: posts }, (_, i) => (i + 1) / posts * D.L - .0012).some(q => Math.abs(q - k) < PLANK_W + .0013) && !load.some(q => q[1] * s > 0 && Math.abs(q[0] - k) < PLANK_W + .0022) && !(D.lamp && k > D.L - .008);
+  const fits = du => kind === 0 ? Math.abs(du) < .0005 : kind === 3 ? du > -.26 * M.l && du < .28 * M.l && Math.abs(du + .04 * M.l) > PLANK_W : Math.abs(du) < .3 * M.l && !boatMasts(B).some(m => Math.abs(du - m[0] * M.l) < PLANK_W + .001);
+  for (let k = 0; k < 41; k++) {
+    const m = a + (k + 1 >> 1) * (k % 2 ? .001 : -.001); if (m - M.l * (flip ? 1 : .92) < (D.w0 || -9) || m > D.L + M.l * .5) continue; [B.x, B.y] = at(m, s * c); if (near.some(o => dist(o.x, o.y, B.x, B.y) < (o.l + B.l) * .5 + .012 && rim.some(q => { const [u, v] = boatIn(o, ...boatAt(B, ...q)); return Math.abs(v) < o.b + .001 && Math.abs(u) < o.l + .001; }))) continue;
+    if (rim.some(q => { const v = boatAt(B, ...q); return C.dry(...v) || C.piers.some(p => p !== D.p && segDist(...v, p.x, p.y, p.x2, p.y2) < .009) || C.bridges.some(b => segDist(...v, b[0], b[1], b[2], b[3]) < .016); })) continue;
+    for (let j = 0; j < 31; j++) {                // the gangplank, between two posts and clear of the cargo
+      const p = m + (j + 1 >> 1) * (j % 2 ? .0005 : -.0005) * way, du = (p - m) * way; if (kind === 0 ? j : !fits(du)) { if (kind === 0) break; continue; } if (!clear(p)) continue;
+      const [c0, z0, z1] = [[D.w - .0012, .0002, -.0005], [D.w - .0024, .0002, .0006], [D.w - .0046, .0002, .0028], [.0006, .0002, .0062]][kind], lean = kind === 3 ? 1.02 : hullLean(B, M.deck), c1 = kind ? c - boatWide(B, du) * lean : c - M.b + .0014;
+      B.gap = du; B.plank = { p: at(p, s * c0), q: at(p, s * c1), z0: .0042 + z0, z1: .0042 + z1, lip: kind ? .0018 : 0 }; return B;
+    }
+  } return null;
+}
+// every boat of a town, worked out once
+function boatsOf(C, poi) {
+  if (C.boats) return C.boats; const l = [], out = C.boats = { l, grid: new Map() }; if (poi.ruined) return out;
+  const lay = (D, s, a, kinds, flip, h, load) => { for (const k of kinds) { const B = boatBerth(C, D, s, a, k, flip, h, load, l); if (B) { l.push(B); return; } } };
+  C.piers.forEach((p, n) => {
+    if (!p.ship) return; const L = dist(p.x, p.y, p.x2, p.y2), h = k => hash01(poi.seed + 77, n, k), town = poi.kind === 'capital' || poi.kind === 'city' ? .45 : .8, D = { p, x: p.x, y: p.y, u: [(p.x2 - p.x) / L, (p.y2 - p.y) / L], L, w: DOCK_W, lamp: h(9) < .5 && poi.kind !== 'village' }, k = h(4) < .25 ? 0 : h(4) < town ? 1 : 2;
+    lay(D, p.ship, L * .62, [k, 1, 0].filter((v, i) => !i || v < k), h(3) < .5, h(4), dockLoad(poi.seed, n, L, DOCK_W));
+  });
+  const Y = C.port; if (Y) {
+    const P = (a, c) => [Y.x + Y.u[0] * a - Y.u[1] * c, Y.y + Y.u[1] * a + Y.u[0] * c], h = (k, n = 0) => hash01(poi.seed + 91, k, n), dock = (c, a1, w, i) => { const q = P(.026, c), L = a1 - .026; return { x: q[0], y: q[1], u: Y.u, L, w, w0: .0008, lamp: hash01(poi.seed + 82, i, 9) < .5, load: dockLoad(poi.seed + 5, i, L, w) }; };
+    // trade ships at the long docks: bow out, or bow in. Then the fishing fleet
+    Y.docks.forEach((c, i) => { const D = dock(c, .15, .009, i); for (const s of [-1, 1]) { const n = i * 2 + (s > 0 ? 1 : 0); if (n && h(n, 1) < .16) continue; lay(D, s, .06 + h(n) * .012, [3], h(n, 2) < .5, h(n, 3), D.load); } });
+    const D = dock(Y.fish, .125, .005, Y.docks.length); for (const s of [-1, 1]) for (const a of [.052, .1]) { const n = a * 1000 + s; if (h(n) < .12) continue; lay(D, s, a - .026 + h(n, 1) * .006, h(n, 3) < .3 ? [0] : [1, 0], h(n, 2) < .5, h(n, 3) < .3 ? .1 : .3, D.load); }
+  }
+  for (const B of l) { const r = B.l + .012; for (let i = Math.floor((B.x - r) / .06); i <= Math.floor((B.x + r) / .06); i++) for (let j = Math.floor((B.y - r) / .06); j <= Math.floor((B.y + r) / .06); j++) { const k = i + ',' + j; out.grid.has(k) ? out.grid.get(k).push(B) : out.grid.set(k, [B]); } }
+  return out;
+}
+// cargo waiting on a dock: [how far along, how far from the middle, which]
+const dockLoad = (seed, n, L, w) => [0, 1, 2].filter(i => hash01(seed + 77, n, 20 + i) < .55).map(i => [L * (.3 + i * .22), (hash01(seed + 77, n, 30 + i) < .5 ? -1 : 1) * w * .5, i]);
+// ----- how high one stands -----
+// on the boat itself, by its own directions: u ahead, v to the side. null: a mast, a rail, a cabin or the water
+function boatFloor(B, u, v) {
+  const t = u / B.l, bench = B.kind === 0 && [-.5, 0, .5].some(k => Math.abs(u - k * B.l) < .0011), k = B.kind === 3 ? 1 : hullLean(B, bench ? BENCH_Z : B.deck), w = boatWide(B, u / k) * k - BOAT_RIM; if (Math.abs(v) >= w || t < (B.kind === 3 ? -.75 : -.92 * k + BOAT_RIM / B.l)) return null; if (boatMasts(B).some(m => Math.hypot(u - m[0] * B.l, v) < .0011)) return null;
+  if (B.kind === 0) return bench ? BENCH_Z : B.deck; if (B.kind === 1) return B.deck; if (B.kind === 2) return t < -.5 ? null : B.deck;
+  const aft = -.5 * B.l, S = SHIP_STAIR, y = -v * B.side, on = y > S.in && y < S.out; if (u > aft - .0004 && u < aft + S.long && on) return lerp(SHIP_AFT, B.deck, clamp((u - aft) / S.long, 0, 1));
+  if (u <= aft) return u > aft - .0007 && !on ? null : SHIP_AFT; if (t > .55 || u < aft + S.long && y > S.in - .0006 && y <= S.in || [-.12, .22].some(k => Math.abs(u - k * B.l) < .0031 && Math.abs(v) < .0026)) return null; return B.deck;
+}
+// on any boat or gangplank of the town: [how high, which boat], or null
+function boatHigh(C, x, y) {
+  const l = C.boats && C.boats.grid.get(Math.floor(x / .06) + ',' + Math.floor(y / .06)); if (!l) return null;
+  for (const B of l) { const { p, q, z0, z1, lip } = B.plank, L = dist(p[0], p[1], q[0], q[1]), dx = x - p[0], dy = y - p[1], a = (dx * (q[0] - p[0]) + dy * (q[1] - p[1])) / L, c = (dy * (q[0] - p[0]) - dx * (q[1] - p[1])) / L; if (a >= 0 && a <= L + lip && Math.abs(c) < PLANK_W) return [lerp(z0, z1, Math.min(1, a / L)), B]; const z = boatFloor(B, ...boatIn(B, x, y)); if (z != null) return [z, B]; }
+  return null;
+}
+// ----- how they look -----
+function boatDraw(add, B, theme) {
+  const { kind, l, b, deck, top, h } = B, at = (u, v) => boatAt(B, u, v), S = add(B.x, B.y, kind === 3 ? .09 : .05), rim = boatEdge(B), shape = k => rim.map(q => at(q[0] * k, q[1] * k)), turn = (n, z = 0) => [n[0] * B.c - n[1] * B.s, n[0] * B.s + n[1] * B.c, z]; S.g = [B.x, B.y];
+  const block = (u0, u1, v0, v1, z0, z1, c, lid, Q = S) => solidBlock(Q, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(q => at(...q)), z0, z1, c, lid), span = (t0, t1, k = 1) => { const n = 5, r = Array.from({ length: n + 1 }, (_, i) => lerp(t0, t1, i / n) * l); return [...r.map(u => at(u * k, -boatWide(B, u) * k)), ...r.slice().reverse().map(u => at(u * k, boatWide(B, u) * k))]; };
+  // a rail along the hull from t0 to t1, open where the gangplank comes aboard
+  const rail = (t0, t1, z0, z1, k0, k1, c, open) => rim.forEach((A, i) => {
+    const Z = rim[(i + 1) % rim.length], L = dist(...A, ...Z); if (L < 1e-6) return; let n = [(Z[1] - A[1]) / L, -(Z[0] - A[0]) / L]; if (n[0] * (A[0] + Z[0]) + n[1] * (A[1] + Z[1]) < 0) n = n.map(q => -q); const du = Z[0] - A[0];
+    let runs = [[0, 1]]; const cut = (a, b2) => { runs = runs.flatMap(([p, q]) => [[p, Math.min(q, a)], [Math.max(p, b2), q]].filter(r => r[1] - r[0] > .01)); }, part = (a, e) => { const p = (a - A[0]) / du, q = (e - A[0]) / du; return [Math.min(p, q), Math.max(p, q)]; };
+    if (Math.abs(du) > 1e-6) { cut(-9, part(t0 * l, t1 * l)[0]); cut(part(t0 * l, t1 * l)[1], 9); if (open && (A[1] + Z[1]) * B.side > 0) cut(...part(B.gap - PLANK_W - .0002, B.gap + PLANK_W + .0002)); } else if (A[0] < t0 * l || A[0] > t1 * l) return;
+    for (const [p, q] of runs) {
+      const e = (t, k, d) => at((A[0] + du * t) * k - n[0] * d, (A[1] + (Z[1] - A[1]) * t) * k - n[1] * d), o = [e(p, k0, 0), e(q, k0, 0), e(q, k1, 0), e(p, k1, 0)], j = [e(p, k0, BOAT_RIM), e(q, k0, BOAT_RIM), e(q, k1, BOAT_RIM), e(p, k1, BOAT_RIM)];
+      solidFace(S, [[...o[0], z0], [...o[1], z0], [...o[2], z1], [...o[3], z1]], c, turn(n)); solidFace(S, [[...j[1], z0], [...j[0], z0], [...j[3], z1], [...j[2], z1]], 'wood', turn(n.map(v => -v))); solidFace(S, [[...o[3], z1], [...o[2], z1], [...j[2], z1], [...j[3], z1]], 'wood', [0, 0, 1]);
+      for (const [f, m] of [[0, p], [1, q]]) if (m > .001 && m < .999) solidFace(S, [[...o[f], z0], [...j[f], z0], [...j[f ? 2 : 3], z1], [...o[f ? 2 : 3], z1]], 'wood', turn([(Z[0] - A[0]) / L, (Z[1] - A[1]) / L].map(v => f ? v : -v)));
+    }
+  });
+  const mast = (u, z, H, w) => { const m = at(u, 0); solidBlock(S, slab(m[0], m[1], w, w, B.a), z, H, 'wood'); }, flag = (u, H, long) => tiny(() => { const f = [[0, H + long * .5], [0, H], [-long, H + long * .2]].map(q => [...at(u + q[0], 0), q[1]]); solidFace(S, f, 'red', turn([0, -1], .1)); solidFace(S, f, 'red', turn([0, 1], .1)); });
+  // the gaps between the planks of a deck, from t0 to t1
+  const seams = (t0, t1, z, k = 1) => tiny(() => { const gap = .0022, n = 12; for (let i = -Math.floor(b / gap); i <= b / gap; i++) { const v = i * gap; let a = null, e = null; for (let j = 0; j <= n; j++) { const t = lerp(t0, t1, j / n); if (boatWide(B, t * l) * k > Math.abs(v) + .0007) { if (a == null) a = t; e = t; } } if (a != null && e > a) solidFace(S, [at(a * l, v - .00011), at(e * l, v - .00011), at(e * l, v + .00011), at(a * l, v + .00011)].map(q => [...q, z + .00005]), 'dark', [0, 0, 1]); } });
+  const fabric = f => { const n = S.faces.length; f(); for (const q of S.faces.slice(n)) if (q.c !== 'wood') q.stuff = 'cloth'; };       // so that sails are not drawn as walls in the streets
+  if (kind < 3) {
+    const k = hullLean(B, deck); solidRise(S, shape(.72), 0, shape(k), deck, 'wood', kind ? 'cloth' : 'wood'); rail(-1, 1, deck, top, k, 1, 'wood', kind > 0);
+    if (!kind) { for (const t of [-.5, 0, .5]) { const e = hullLean(B, BENCH_Z), w = boatWide(B, t * l / e) * e; block(t * l - .0011, t * l + .0011, -w, w, BENCH_Z - .0005, BENCH_Z, 'wood'); } tiny(() => { for (const v of [-1, 1]) block(-l * .42, l * .42, v * b * .42 - .0002, v * b * .42 + .0002, BENCH_Z, BENCH_Z + .0004, 'wood'); }); }
+    else seams(-.85, .8, deck, k);
+    if (kind === 2) solidBlock(S, [[-l * .9, -b * .55], [-l * .5, -b * .8], [-l * .5, b * .8], [-l * .9, b * .55]].map(v => at(v[0], v[1])), deck, top + .0045, 'wood', 'red');
+    for (const [t, H] of boatMasts(B)) { const u = t * l; mast(u, deck, top + H, .0013); const sail = [[u - .0006, top + H * .94], [u - .0006, top + H * .24], [u - l * .62, top + H * .28], [u - l * .3, top + H * .66]].map(q => [...at(q[0], 0), q[1]]); fabric(() => { solidFace(S, sail, 'white', turn([0, -1], .12)); solidFace(S, sail, 'white', turn([0, 1], .12)); flag(u, top + H, .006); }); }
+  } else {
+    const paint = h < .5 ? 'red' : 'dark', aft = -.5 * l, T = SHIP_STAIR, y = v => -v * B.side; solidRise(S, shape(.82), 0, shape(1), .0075, 'wood', null); solidRise(S, shape(1), .0075, shape(1.02), deck, paint, 'cloth'); rail(-.5, .56, deck, top, 1.02, 1.02, paint, true);
+    solidBlock(S, span(-1, -.5, 1.01), deck, SHIP_AFT, 'wood', 'cloth'); solidBlock(S, span(-.99, -.76), SHIP_AFT, .0206, paint === 'red' ? 'red' : 'wood', 'cloth'); solidBlock(S, span(.56, .93), deck, .0138, 'wood', 'cloth'); rail(-.76, -.5, SHIP_AFT, SHIP_AFT + .002, 1.01, 1.01, 'wood');
+    // the rail across the front of the stern deck, and the stairs up to it
+    seams(-.5, .56, deck); seams(-.76, -.5, SHIP_AFT); seams(.56, .92, .0138); const w = boatWide(B, aft), strip = (v0, v1) => block(aft - .0006, aft, Math.min(y(v0), y(v1)), Math.max(y(v0), y(v1)), SHIP_AFT, SHIP_AFT + .002, 'wood'); strip(-w, T.in); if (w > T.out + .0003) strip(T.out, w);
+    for (let i = 0; i < 5; i++) block(aft + T.long * i / 5, aft + T.long * (i + 1) / 5, Math.min(y(T.in), y(T.out)), Math.max(y(T.in), y(T.out)), deck, lerp(SHIP_AFT, deck, (i + .6) / 5), 'wood'); { const r = [[aft, SHIP_AFT + .002], [aft + T.long, deck + .0022], [aft + T.long, deck + .0017], [aft, SHIP_AFT + .0015]].map(q => [...at(q[0], y(T.in - .0003)), q[1]]); solidFace(S, r, 'wood', turn([0, 1], .1)); solidFace(S, r, 'wood', turn([0, -1], .1)); block(aft + T.long - .0004, aft + T.long + .0001, Math.min(y(T.in - .0005), y(T.in)), Math.max(y(T.in - .0005), y(T.in)), deck, deck + .0022, 'wood'); }
+    tiny(() => { for (const t of [-.12, .22]) block(t * l - .003, t * l + .003, -.0025, .0025, deck, deck + .0014, 'dark'); for (const v of [-.45, 0, .45]) solidFace(S, [[v - .13, .0166], [v + .13, .0166], [v + .13, .0192], [v - .13, .0192]].map(q => [...at(-l * .997, q[0] * b), q[1]]), 'glow', turn([-1, 0])); });
+    { const p = [[l * .9, .0128], [l * .9, .0146], [l * 1.36, .0208], [l * 1.36, .0202]].map(q => [...at(q[0], 0), q[1]]); solidFace(S, p, 'wood', turn([0, -1], .1)); solidFace(S, p, 'wood', turn([0, 1], .1)); }
+    const cloth = theme === 'norse' ? 'red' : theme === 'pirate' && h > .8 ? 'dark' : 'white', furled = boatFurled(B), br = .55 * (h > .5 ? 1 : -1), bc = Math.cos(B.a + br), bs = Math.sin(B.a + br);
+    boatMasts(B).forEach(([t, H], i) => {
+      const m = at(t * l, 0), foot = i ? deck : SHIP_AFT; if (theme === 'steam' && i === 1) { solidBlock(S, ngon(m[0], m[1], .0036, 9), foot, .034, 'dark', null); solidBlock(S, ngon(m[0], m[1], .0038, 9), .028, .031, 'red', null); solidFace(S, ngon(m[0], m[1], .003, 9).map(q => [...q, .0342]), 'dark', [0, 0, 1]); return; } mast(t * l, foot, H, .0017);
+      fabric(() => { for (const [z0, z1, w] of boatSails(i)) {
+        const lo = H * z0 + .002, hi = H * z1, e = (v, d, z) => [m[0] + bc * d - bs * v, m[1] + bs * d + bc * v, z]; { const q = e(0, .0011, 0); solidBlock(S, slab(q[0], q[1], .001, w * 2.1, B.a + br), hi, hi + .0011, 'wood'); }
+        if (furled) { const q = e(0, .0011, 0); solidBlock(S, slab(q[0], q[1], .0022, w * 1.8, B.a + br), hi - .0019, hi, cloth); continue; }
+        for (const v of [-1, 1]) { const p = [e(0, .0042, lo), e(v * w, .0014, lo), e(v * w * .92, .0012, hi), e(0, .0018, hi)]; solidFace(S, p, cloth, [bc - bs * v * .2, bs + bc * v * .2, .12]); solidFace(S, p, cloth, [-bc + bs * v * .2, -bs - bc * v * .2, .12]); }
+      } flag(t * l, H, .009); });
+    });
+  }
+  for (const f of S.faces) if (f.c === 'cloth' && !f.stuff) f.stuff = 'wood';      // decks: pale on the map, so that a boat stands out from its dock, and planks underfoot
+  // the gangplank, with slats to hold the foot
+  { const { p, q, z0, z1, lip } = B.plank, Q = add((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, .02), L = dist(...p, ...q), d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], e = (t, c, z) => [lerp(p[0], q[0], t) - d[1] * c, lerp(p[1], q[1], t) + d[0] * c, lerp(z0, z1, t) + z], W = PLANK_W, up = [-d[0] * (z1 - z0), -d[1] * (z1 - z0), L]; Q.g = [B.x, B.y];
+    solidFace(Q, [e(0, -W, 0), e(1, -W, 0), e(1, W, 0), e(0, W, 0)], 'wood', up); for (const c of [-W, W]) solidFace(Q, [e(0, c, -.0003), e(1, c, -.0003), e(1, c, 0), e(0, c, 0)], 'wood', [-d[1] * c, d[0] * c, 0]); for (const t of [0, 1]) solidFace(Q, [e(t, -W, -.0003), e(t, W, -.0003), e(t, W, 0), e(t, -W, 0)], 'wood', [d[0] * (t ? 1 : -1), d[1] * (t ? 1 : -1), 0]);
+    if (lip) solidFace(Q, [e(1, -W, 0), e(1 + lip / L, -W, 0), e(1 + lip / L, W, 0), e(1, W, 0)].map(v => [v[0], v[1], z1]), 'wood', [0, 0, 1]);
+    if (kind) tiny(() => { const n = Math.round(L / .0016); for (let i = 1; i < n; i++) solidFace(Q, [e(i / n - .0002 / L, -W, .00006), e(i / n + .0002 / L, -W, .00006), e(i / n + .0002 / L, W, .00006), e(i / n - .0002 / L, W, .00006)], 'dark', up); }); }
+}
+const boatFurled = B => B.h * 7 % 1 < .3, boatSails = i => i ? [[.36, .64, .0145], [.69, .92, .0105]] : [[.6, .92, .0115]];   // the sail over the stern deck hangs higher, clear of whoever stands there
+
 // ---------- on the flat map: bars that make up a cell, its gate, chains, trophies and heaps of ore ----------
 // Loaded after 08-art.js and before 08-props.js, whose helpers are only used while drawing. Where they stand: 07-clutter.js
 Object.assign(PROP_STUFF, { ore: 'stone', trophy: 'pale' });
@@ -5054,38 +5220,30 @@ Object.assign(PROPS, {
   ore(g, P, i) { PROPS.rubble(g, P * 1.25, i); g.fillStyle = stuff('gold'); for (let k = 0; k < 5; k++) { g.beginPath(); g.arc((hash01(5, i.x + k, i.y) - .5) * P * .6, (hash01(6, i.x + k, i.y) - .5) * P * .6, P * .055, 0, 7); g.fill(); g.lineWidth = 1; g.stroke(); } }
 });
 
-// ---------- the harbor: plank docks on posts, and the boats tied up at them ----------
+// ---------- the harbor: plank docks on posts, shipyards and trading ports. The boats are in 08-boats.js ----------
 function dockSolids(C, poi, add) {
   const ruined = poi.ruined, z = .0042;
   C.piers.forEach((p, n) => {
-    const L = dist(p.x, p.y, p.x2, p.y2); if (L < .01) return; const w = p.w || .0062, u = [(p.x2 - p.x) / L, (p.y2 - p.y) / L], v = [-u[1], u[0]], P = (a, c) => [p.x + u[0] * a + v[0] * c, p.y + u[1] * a + v[1] * c], quad = (a0, a1, c0, c1) => [P(a0, c0), P(a1, c0), P(a1, c1), P(a0, c1)];
-    const S = (a, c, r) => { const q = P(a, c), Q = add(q[0], q[1], r); Q.g = [p.x2, p.y2]; return Q; }, h = k => hash01(poi.seed + 77, n, k), planks = Math.max(4, Math.round(L / .0065)), gone = a => ruined && hash01(poi.seed + 78, n, Math.floor(a / .013)) < .4;
+    const L = dist(p.x, p.y, p.x2, p.y2); if (L < .01) return; const w = p.w || DOCK_W, land = C.dry && dockRamp(C, p), from = land ? land[1] : 0, u = [(p.x2 - p.x) / L, (p.y2 - p.y) / L], v = [-u[1], u[0]], P = (a, c) => [p.x + u[0] * a + v[0] * c, p.y + u[1] * a + v[1] * c], quad = (a0, a1, c0, c1) => [P(a0, c0), P(a1, c0), P(a1, c1), P(a0, c1)];
+    const S = (a, c, r) => { const q = P(a, c), Q = add(q[0], q[1], r); Q.g = [p.x2, p.y2]; return Q; }, h = k => hash01(poi.seed + 77, n, k), planks = Math.max(4, Math.round((L - from) / .0065)), along = i => from + i / planks * (L - from), gone = a => ruined && hash01(poi.seed + 78, n, Math.floor(a / .013)) < .4;
     // the deck, in lengths so that nearer things can stand in front of it
     for (let i = 0, len = 4; i < planks; i += len) {
-      const a0 = i / planks * L, a1 = Math.min(1, (i + len) / planks) * L; if (gone(a0)) continue; const Q = S((a0 + a1) / 2, 0, .02); solidBlock(Q, quad(a0, a1, -w, w), z - .0012, z, 'wood');
-      tiny(() => { for (let k = 1; k < len && i + k < planks; k++) { const a = (i + k) / planks * L; solidFace(Q, quad(a - .0002, a + .0002, -w, w).map(q => [q[0], q[1], z + .00005]), 'dark', [0, 0, 1]); } });
+      const a0 = along(i), a1 = along(Math.min(planks, i + len)); if (gone(a0)) continue; const Q = S((a0 + a1) / 2, 0, .02); solidBlock(Q, quad(a0, a1, -w, w), z - .0012, z, 'wood');
+      tiny(() => { for (let k = 1; k < len && i + k < planks; k++) { const a = along(i + k); solidFace(Q, quad(a - .0002, a + .0002, -w, w).map(q => [q[0], q[1], z + .00005]), 'dark', [0, 0, 1]); } });
     }
-    const posts = Math.max(2, Math.round(L / .021)); for (let i = 1; i <= posts; i++) for (const c of [-1, 1]) { const a = i / posts * L - .0012; solidBlock(S(a, c * w * 1.12, .01), quad(a - .0011, a + .0011, c * w * 1.12 - .0011, c * w * 1.12 + .0011), 0, ruined ? z * (.4 + h(i) * .9) : z + (i === posts ? .0042 : .0018), 'wood'); }
+    const posts = Math.max(2, Math.round(L / .021)); for (let i = 1; i <= posts; i++) for (const c of [-1, 1]) { const a = i / posts * L - .0012; if (a < from + .004) continue; solidBlock(S(a, c * w * 1.12, .01), quad(a - .0011, a + .0011, c * w * 1.12 - .0011, c * w * 1.12 + .0011), 0, ruined ? z * (.4 + h(i) * .9) : z + (i === posts ? .0042 : .0018), 'wood'); }
+    // the ramp down to the beach, between two short posts
+    if (land) {
+      const [a0, a1] = land, Q = S((a0 + a1) / 2, 0, .02), n = [-u[0] * z, -u[1] * z, a1 - a0], top = (a, c, e = 0) => [...P(a, c), z * (a - a0) / (a1 - a0) + e]; solidFace(Q, [top(a0, -w), top(a1, -w), top(a1, w), top(a0, w)], 'wood', n);
+      for (const c of [-w, w]) solidFace(Q, [[...P(a0, c), 0], [...P(a1, c), 0], top(a1, c)], 'wood', [v[0] * c, v[1] * c, 0]);
+      tiny(() => { const m = Math.max(3, Math.round((a1 - a0) / .0022)); for (let k = 1; k < m; k++) { const a = lerp(a0, a1, k / m); solidFace(Q, [top(a - .00022, -w, .00006), top(a + .00022, -w, .00006), top(a + .00022, w, .00006), top(a - .00022, w, .00006)], 'dark', n); } });
+      for (const c of [-1, 1]) solidBlock(S(a1, c * w * 1.12, .01), quad(a1 - .0011, a1 + .0011, c * w * 1.12 - .0011, c * w * 1.12 + .0011), 0, z + .0018, 'wood');
+    }
     if (ruined) return;
     // cargo waiting on the planks, and a lamp at the end of the busier ones
     tiny(() => { for (let i = 0; i < 3; i++) if (h(20 + i) < .55) { const a = L * (.3 + i * .22), c = (h(30 + i) < .5 ? -1 : 1) * w * .5, q = P(a, c), Q = S(a, c, .01); if (h(40 + i) < .5) solidBlock(Q, ngon(q[0], q[1], .0016, 7), z, z + .0036, 'red', 'wood'); else solidBlock(Q, slab(q[0], q[1], .0034, .0034, h(50 + i)), z, z + .003, 'cloth'); }
       if (h(9) < .5 && poi.kind !== 'village') { const q = P(L - .003, 0), Q = S(L - .003, 0, .01); solidBlock(Q, slab(q[0], q[1], .0009, .0009), z, z + .0095, 'dark'); solidBlock(Q, slab(q[0], q[1], .0026, .0026), z + .0095, z + .0125, 'glow', 'dark'); } });
-    if (p.ship) { const q = P(L * .62, p.ship * .0165); boatSolid(add, q[0], q[1], Math.atan2(u[1], u[0]) + (h(3) < .5 ? Math.PI : 0), h(4), poi.kind); }
   });
-}
-// a rowing boat, a fishing boat with one sail, or a trader with two masts
-function boatSolid(add, x, y, a, h, town) {
-  const big = town === 'capital' || town === 'city' ? .45 : .8, kind = h < .25 ? 0 : h < big ? 1 : 2, l = [.014, .022, .027][kind], b = [.0042, .0062, .0074][kind], top = [.0035, .0062, .0088][kind], c = Math.cos(a), s = Math.sin(a), at = (u, v) => [x + u * c - v * s, y + u * s + v * c];
-  const S = add(x, y, .05), shape = (k, d = 0) => [[-l * .92 * k + d, -b * .62 * k], [-l * .3 + d, -b * k], [l * .35 + d, -b * .88 * k], [l * (k > .9 ? 1 : k), 0], [l * .35 + d, b * .88 * k], [-l * .3 + d, b * k], [-l * .92 * k + d, b * .62 * k]].map(q => at(q[0], q[1])); S.g = [x, y];
-  solidRise(S, shape(.72), 0, shape(1), top, 'wood', 'wood'); solidFace(S, shape(.78).map(q => [...q, top + .0003]), kind ? 'cloth' : 'dark', [0, 0, 1]);
-  if (!kind) { tiny(() => { for (const u of [-.35, .2]) solidFace(S, [at(l * u - .001, -b * .8), at(l * u + .001, -b * .8), at(l * u + .001, b * .8), at(l * u - .001, b * .8)].map(q => [...q, top + .0006]), 'wood', [0, 0, 1]); }); return; }
-  if (kind === 2) { const q = [[-l * .9, -b * .55], [-l * .5, -b * .8], [-l * .5, b * .8], [-l * .9, b * .55]].map(v => at(v[0], v[1])); solidBlock(S, q, top, top + .0045, 'wood', 'red'); }
-  const mast = (u, H) => {
-    const m = at(u, 0); solidBlock(S, slab(m[0], m[1], .0013, .0013, a), top, top + H, 'wood');
-    const sail = [[u - .0006, top + H * .94], [u - .0006, top + H * .24], [u - l * .62, top + H * .28], [u - l * .3, top + H * .66]].map(q => [...at(q[0], 0), q[1]]); solidFace(S, sail, 'white', [s, -c, .12]); solidFace(S, sail, 'white', [-s, c, .12]);
-    tiny(() => { const f = [[u, top + H + .003], [u, top + H], [u - .006, top + H + .0012]].map(q => [...at(q[0], 0), q[1]]); solidFace(S, f, 'red', [s, -c, .1]); solidFace(S, f, 'red', [-s, c, .1]); });
-  };
-  if (kind === 1) mast(l * .22, .03); else { mast(-l * .12, .035); mast(l * .5, .029); }
 }
 // a shipyard: a hull half built on its slipway, with staging, a crane, timber and a shed
 function yardSolids(C, poi, add) {
@@ -5109,15 +5267,14 @@ function yardSolids(C, poi, add) {
   { const a = -.046, c = -.026, Q = S(a, c, .04); for (const i of [-1, 1]) for (const j of [-1, 1]) box(Q, a + i * .0125, c + j * .0062, .0014, .0014, 0, .0098, 'wood'); box(Q, a - .003, c, .01, .0036, 0, .0034, 'wood'); const q = P(a, c); solidRoof(Q, slab(q[0], q[1], .03, .0165, ang), .0098, .0165, 'R5', 'wood'); }
 }
 // the trading port: a stone quay, long docks with big ships, a jetty for the fishing boats, and a market behind
+const QUAY_FOOT = -.0395;                        // where the slope up to the quay begins
 function portSolids(C, poi, theme, add) {
   const Y = C.port; if (!Y) return; const u = Y.u, ang = Math.atan2(u[1], u[0]), P = (a, c) => [Y.x + u[0] * a - u[1] * c, Y.y + u[1] * a + u[0] * c], z = .0042, h = (k, n = 0) => hash01(poi.seed + 91, k, n);
   const S = (a, c, r, sea) => { const q = P(a, c), Q = add(q[0], q[1], r || .03); if (sea) Q.g = P(.05, 0); return Q; }, box = (Q, a, c, w, d, z0, z1, col, lid) => { const q = P(a, c); solidBlock(Q, slab(q[0], q[1], w, d, ang), z0, z1, col, lid); }, face = (Q, l, col, n) => solidFace(Q, l.map(q => [...P(q[0], q[1]), q[2]]), col, n && [u[0] * n[0] - u[1] * n[1], u[1] * n[0] + u[0] * n[1], n[2]]);
   const parts = Math.round(Y.w * 2 / .024), step = Y.w * 2 / parts; for (let i = 0; i < parts; i++) for (const a of [-.016, .012]) { const c = -Y.w + (i + .5) * step, Q = S(a, c, .05, 1); box(Q, a, c, .028, step, 0, z, 'stone'); Q.y -= .012; if (a > 0) tiny(() => box(Q, a + .0115, c, .0018, .0018, z, z + .0022, 'dark')); }
   const pier = (c, a1, w) => { const p = P(.026, c), q = P(a1, c); return { x: p[0], y: p[1], x2: q[0], y2: q[1], w, ship: 0 }; }; dockSolids({ piers: [...Y.docks.map(c => pier(c, .15, .009)), pier(Y.fish, .125, .005)] }, { seed: poi.seed + 5, kind: poi.kind }, add);
-  // trade ships at the long docks: bow out, or bow in
-  Y.docks.forEach((c, i) => { for (const s of [-1, 1]) { const n = i * 2 + (s > 0 ? 1 : 0), q = P(.086 + h(n) * .012, c + s * .0215); if (n && h(n, 1) < .16) continue; tradeShip(add, q[0], q[1], ang + (h(n, 2) < .5 ? Math.PI : 0), h(n, 3), theme); } });
-  // the fishing fleet
-  for (const s of [-1, 1]) for (const a of [.052, .1]) { const n = a * 1000 + s; if (h(n) < .12) continue; const q = P(a + h(n, 1) * .006, Y.fish + s * .0125); boatSolid(add, q[0], q[1], ang + (h(n, 2) < .5 ? Math.PI : 0), h(n, 3) < .3 ? .1 : .3, 'fleet'); }
+  // up onto the quay, all along its back
+  { const parts2 = Math.round(Y.w * 2 / .024); for (let i = 0; i < parts2; i++) { const c0 = -Y.w + i / parts2 * Y.w * 2, c1 = c0 + Y.w * 2 / parts2, Q = S(-.035, (c0 + c1) / 2, .03, 1); face(Q, [[QUAY_FOOT, c0, 0], [-.03, c0, z], [-.03, c1, z], [QUAY_FOOT, c1, 0]], 'stone', [-z, 0, -.03 - QUAY_FOOT]); for (const [c, d] of [[c0, -1], [c1, 1]]) if (i === (d < 0 ? 0 : parts2 - 1)) face(Q, [[QUAY_FOOT, c, 0], [-.03, c, 0], [-.03, c, z]], 'stone', [0, d, 0]); } }
   // cranes, and cargo set down on the quay
   const crane = (a, c, da, dc) => { const Q = S(a, c, .05), t = [[a, c, .031], [a, c, .0335], [a + da, c + dc, .041], [a + da, c + dc, .0392]], l = Math.hypot(da, dc), n = [-dc / l, da / l]; box(Q, a, c, .0075, .0075, z, z + .0035, 'stone'); box(Q, a, c, .0024, .0024, z + .0035, .0335, 'wood'); face(Q, t, 'wood', [n[0], n[1], .1]); face(Q, t, 'wood', [-n[0], -n[1], .1]); const r = [[a + da, c + dc - .0003, .0395], [a + da, c + dc + .0003, .0395], [a + da, c + dc + .0003, .022], [a + da, c + dc - .0003, .022]]; face(Q, r, 'dark', [1, 0, .1]); face(Q, r, 'dark', [-1, 0, .1]); box(Q, a + da, c + dc, .0055, .0055, .0165, .022, 'cloth'); };
   Y.docks.forEach((c, i) => crane(.014, c + (i ? 1 : -1) * .013, .024, (i ? 1 : -1) * .007));
@@ -5125,27 +5282,6 @@ function portSolids(C, poi, theme, add) {
   // two warehouses, with the market stalls between them
   for (const s of [-1, 1]) { const c = s * (Y.w - .018), Q = S(-.071, c, .06), q = P(-.071, c), p = slab(q[0], q[1], .054, .027, ang); solidBlock(Q, p, 0, .0135, 'wall', null, true); solidRoof(Q, p, .0135, .0245, s < 0 ? 'R11' : 'R29', 'wall'); }
   const wide = Y.w - .043, cols = Math.max(2, Math.round(wide * 2 / .019) + 1); for (let i = 0; i < cols; i++) for (const [j, a] of [-.052, -.072, -.093].entries()) { if (h(i, 20 + j) < .1) continue; const q = P(a, lerp(-wide, wide, i / (cols - 1))); stallSolid(add, q[0], q[1], ang + (j % 2 ? 0 : Math.PI), i + j, C.own); }
-}
-// a seagoing trader: high stern, three masts of square sails. Steamships carry a funnel in place of the middle mast
-function tradeShip(add, x, y, a, h, theme) {
-  const l = .041, b = .0106, c = Math.cos(a), s = Math.sin(a), at = (u, v) => [x + u * c - v * s, y + u * s + v * c], S = add(x, y, .09); S.g = [x, y];
-  const prof = t => t < -.3 ? .7 + (t + 1) * .43 : t < .3 ? 1 : Math.max(.02, 1 - ((t - .3) / .7) ** 1.9), shape = (t0, t1, k = 1, d = 0) => { const ts = []; for (let i = 0; i <= 8; i++) ts.push(lerp(t0, t1, i / 8)); return [...ts.map(t => at(t * l * k + d, -prof(t) * b * k)), ...ts.slice().reverse().map(t => at(t * l * k + d, prof(t) * b * k))]; };
-  solidRise(S, shape(-.96, .97, .82), 0, shape(-1, 1), .0075, 'wood', null); solidRise(S, shape(-1, 1), .0075, shape(-1, 1, 1.02), .0102, h < .5 ? 'red' : 'dark', 'cloth');
-  solidBlock(S, shape(-1, -.5, 1.01), .0102, .0158, 'wood', 'cloth'); solidBlock(S, shape(-.99, -.76, 1), .0158, .0206, h < .5 ? 'red' : 'wood', 'cloth'); solidBlock(S, shape(.56, .93, 1), .0102, .0138, 'wood', 'cloth');
-  tiny(() => { for (const t of [-.12, .22]) { const q = at(t * l, 0); solidBlock(S, slab(q[0], q[1], .006, .005, a), .0102, .0116, 'dark'); } for (const v of [-.45, 0, .45]) { const p = [[v - .13, .0166], [v + .13, .0166], [v + .13, .0192], [v - .13, .0192]].map(q => [...at(-l * .997, q[0] * b), q[1]]); solidFace(S, p, 'glow', [-c, -s, 0]); } });
-  { const p = [[l * .9, .0128], [l * .9, .0146], [l * 1.36, .0208], [l * 1.36, .0202]].map(q => [...at(q[0], 0), q[1]]); solidFace(S, p, 'wood', [s, -c, .1]); solidFace(S, p, 'wood', [-s, c, .1]); }
-  const cloth = theme === 'norse' ? 'red' : theme === 'pirate' && h > .8 ? 'dark' : 'white', furled = h * 7 % 1 < .3, br = .55 * (h > .5 ? 1 : -1), bc = Math.cos(a + br), bs = Math.sin(a + br);
-  for (const [i, [t, H]] of [[-.52, .052], [-.04, .066], [.46, .054]].entries()) {
-    const m = at(t * l, 0), foot = i === 0 ? .0158 : .0102;
-    if (theme === 'steam' && i === 1) { solidBlock(S, ngon(m[0], m[1], .0036, 9), foot, .034, 'dark', null); solidBlock(S, ngon(m[0], m[1], .0038, 9), .028, .031, 'red', null); solidFace(S, ngon(m[0], m[1], .003, 9).map(q => [...q, .0342]), 'dark', [0, 0, 1]); continue; }
-    solidBlock(S, slab(m[0], m[1], .0017, .0017, a), foot, H, 'wood');
-    for (const [z0, z1, w] of [[.36, .64, .0145], [.69, .92, .0105]]) {
-      const lo = H * z0 + .002, hi = H * z1, e = (v, d, z) => [m[0] + bc * d - bs * v, m[1] + bs * d + bc * v, z]; { const q = e(0, .0011, 0); solidBlock(S, slab(q[0], q[1], .001, w * 2.1, a + br), hi, hi + .0011, 'wood'); }
-      if (furled) { const q = e(0, .0011, 0); solidBlock(S, slab(q[0], q[1], .0022, w * 1.8, a + br), hi - .0019, hi, cloth); continue; }
-      for (const v of [-1, 1]) { const p = [e(0, .0042, lo), e(v * w, .0014, lo), e(v * w * .92, .0012, hi), e(0, .0018, hi)]; solidFace(S, p, cloth, [bc - bs * v * .2, bs + bc * v * .2, .12]); solidFace(S, p, cloth, [-bc + bs * v * .2, -bs - bc * v * .2, .12]); }
-    }
-    tiny(() => { const f = [[0, H + .0045], [0, H], [-.009, H + .002]].map(q => [...at(t * l + q[0], 0), q[1]]); solidFace(S, f, 'red', [s, -c, .1]); solidFace(S, f, 'red', [-s, c, .1]); });
-  }
 }
 
 // ---------- townsfolk markers: a small portrait that changes with the person's race ----------
@@ -6052,7 +6188,7 @@ function citySolids(C, poi, theme, T) {
   }
   for (const S of out) if (S.house) { const b = S.house; S.dress = () => trimSolid(C, b, poi, theme, 2, true); }
   if (C.ramp) rampSolids(C, poi, add); C.timber = timberSpan(poi); for (const b of C.bridges) bridgeSolids(add, b, poi);
-  townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add); portSolids(C, poi, theme, add); ownSolids(C, poi, out);
+  townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); for (const B of boatsOf(C, poi).l) boatDraw(add, B, theme); yardSolids(C, poi, add); portSolids(C, poi, theme, add); ownSolids(C, poi, out);
   return out;
 }
 // a bridge: in towns a humped stone one on arches, with pointed piers to part the water, low walls and lamps. Villages make do with timber
@@ -6338,8 +6474,8 @@ function townFloor(C) {
   if (C.floor) return C.floor; const Z = .06, cells = new Map(), put = (l, t, r, b, what) => { for (let i = Math.floor(l / Z); i <= Math.floor(r / Z); i++) for (let j = Math.floor(t / Z); j <= Math.floor(b / Z); j++) { const k = i + ',' + j; cells.has(k) ? cells.get(k).push(what) : cells.set(k, [what]); } };
   const poly = p => { if (!p || p.length < 3) return; const xs = p.map(v => v[0]), ys = p.map(v => v[1]); put(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), { p }); }, line = (q, w, k) => put(Math.min(q[0], q[2]) - w, Math.min(q[1], q[3]) - w, Math.max(q[0], q[2]) + w, Math.max(q[1], q[3]) + w, { q, w, k });
   for (const b of C.buildings) poly(b.p); for (const k of C.marks) poly(k.p); if (C.temple) poly(C.temple.p); if (C.castle) poly(C.castle.wall); for (const w of C.wall) line(w, .005, 'wall');
-  for (const b of C.bridges) line(b, (b[4] || .024) / 2, 'deck'); for (const p of C.piers) line([p.x, p.y, p.x2, p.y2], .007, 'deck');
-  if (C.port) { const Y = C.port, P = (a, c) => [Y.x + Y.u[0] * a - Y.u[1] * c, Y.y + Y.u[1] * a + Y.u[0] * c]; line([...P(-.002, -Y.w + .02), ...P(-.002, Y.w - .02)], .026, 'deck'); for (const c of Y.docks) line([...P(.02, c), ...P(.148, c)], .008, 'deck'); }
+  for (const b of C.bridges) line(b, (b[4] || .024) / 2, 'deck'); for (const p of C.piers) line([...dockLand(C, p)[0], p.x2, p.y2], .007, 'deck');
+  if (C.port) { const Y = C.port, P = (a, c) => [Y.x + Y.u[0] * a - Y.u[1] * c, Y.y + Y.u[1] * a + Y.u[0] * c]; line([...P(-.002, -Y.w + .02), ...P(-.002, Y.w - .02)], .026, 'deck'); for (const c of Y.docks) line([...P(.02, c), ...P(.148, c)], .008, 'deck'); line([...P(.02, Y.fish), ...P(.1235, Y.fish)], .0048, 'deck'); }
   if (C.fountain && C.R > .4) line([...C.fountain, ...C.fountain], .0155 * (C.R > 1 ? 1.3 : 1.1), 'wall'); for (const [x, y, u, v, w] of ownBlocks(C)) line([x, y, u, v], w, 'wall'); for (const q of C.stairs2 || []) if (!q.gate) line(q.s, q.w / 2 + .0006, 'wall'); return C.floor = { Z, cells };
 }
 function freeAt(C, x, y) {
@@ -11897,9 +12033,9 @@ function mistFrom(d, s) { const a = seenOf(d), b = readClaims(s), on = [], off =
 
 // ---------- older worlds: see what has changed since they were made, take it on, and go back if it does not suit ----------
 // `era` says by which rules a world is drawn. A world without one stays exactly as it was, until its storyteller takes the update.
-// 12: things in dungeons stand where they make sense, and bars only close off cells (07-clutter.js). 11: roomier encounter maps (07-roomy.js). 10: room between neighboring houses (spaceOut in 06-narrow.js). 9: gates keep out of the corners of the wall (nook in 06-city.js). 8: a stable by the front gate of every town (gateStable in 06-city.js). 7: beds, tombs and carts in dungeons, towers and mines take two squares as well. 6: beds, coffins, tombs, carts and stalls indoors take two squares (stretchOut in 07-inside.js). 5: shops are built for what they sell (08-trades.js), and chimneys smoke (09-plume.js). 4: stairs lead up city and castle walls, which can be walked on (08-walls.js). 3: every town has a landmark, a trade and colors of its own (06-own.js)
+// 14: docks stand square to the shore and clear of houses (squareDocks in 06-docks.js). 13: gates in straight pieces of wall and all of them open, more gun shops (06-gates.js, 06-guns.js). 12: things in dungeons stand where they make sense, and bars only close off cells (07-clutter.js). 11: roomier encounter maps (07-roomy.js). 10: room between neighboring houses (spaceOut in 06-narrow.js). 9: gates keep out of the corners of the wall (nook in 06-city.js). 8: a stable by the front gate of every town (gateStable in 06-city.js). 7: beds, tombs and carts in dungeons, towers and mines take two squares as well. 6: beds, coffins, tombs, carts and stalls indoors take two squares (stretchOut in 07-inside.js). 5: shops are built for what they sell (08-trades.js), and chimneys smoke (09-plume.js). 4: stairs lead up city and castle walls, which can be walked on (08-walls.js). 3: every town has a landmark, a trade and colors of its own (06-own.js)
 // 2: towns stand on hills that follow the land, the ground rises behind the coast, and roads mind the hills of open country
-const ERA = 13, eraOf = T => T && T.base && T.base.era || 1, eraSet = (T, doc) => { const e = doc.era || 1; if (T.base && (T.base.era || 1) !== e) { T.base.era = e; T.elevGrid = T.rollGrid = null; T.roadLines = T.landCost = null; } };
+const ERA = 14, eraOf = T => T && T.base && T.base.era || 1, eraSet = (T, doc) => { const e = doc.era || 1; if (T.base && (T.base.era || 1) !== e) { T.base.era = e; T.elevGrid = T.rollGrid = null; T.roadLines = T.landCost = null; } };
 let upd = null;                                  // while a preview is on: the world as it is, the updated one, and which of them the map shows
 const UPD_LATER = 'realmwright.update.later', updId = () => hashStr([root.params.seed, root.params.theme, root.title, ERA].join('|')) + '';
 const updCan = () => !PLAYER && (root.era || 1) < ERA;
@@ -11913,7 +12049,7 @@ const updStray = w => { const on = (q, W) => landRoads(W).some(r => { for (let i
 function updDialog() {
   if (upd) return; const old = root.older;
   if (!updCan()) return void dialog(`<h2>World updates</h2><p>This world is up to date.</p>${old ? `<p>It was updated${old.day ? ` on ${esc(old.day)}` : ''}. If something looks wrong since then, you can go back. Places, people and notes you added afterwards stay. The land, the roads and the look of the towns return to how they were.</p>` : ''}<div class="end"><button type="button" class="btn" data-cancel>Close</button>${old ? '<button class="btn solid" value="ok">Go back to before</button>' : ''}</div>`, () => { updRevert(); });
-  const flat = (root.era || 1) < 2, plain = (root.era || 1) < 3; dialog(`<h2>This world can be updated</h2><p>It was made with an earlier version of Realmwright. You can look at the changes on your own map first. Nothing is changed until you accept, and players see nothing of the preview.</p><ul><li><b>Gates in the right place.</b> Every town gate stands in a straight piece of wall, roads come straight in and no longer cut through a wall or the castle. Where a gate moves, some streets and houses near it change, and a castle may stand elsewhere.</li>${root.params.theme === 'pirate' ? '<li><b>More gun shops.</b> One in a town, two in a city and three in a capital, besides the powder stores. Each takes a house nobody uses.</li>' : ''}${flat ? '<li><b>Towns on hills.</b> Castles on the high ground, streets that climb, and harbors down by the water.</li><li><b>Coasts that rise.</b> The ground climbs behind the shore.</li><li><b>Roads laid again.</b> They go around the hills. Every town stays where it is.</li>' : ''}${(root.era || 1) < 4 ? `<li><b>Walls to walk on.</b> Stairs lead up the walls of cities and castles, with battlements, and a way round the towers and over the gates. Players can walk in through the gate of a castle.</li>` : ''}${(root.era || 1) > 11 ? '' : `<li><b>Things where they belong.</b> In dungeons, caves and towers, furniture stands along the walls, stores stand in heaps, and every room has what its name promises. Bars close off cells and nothing else. Rooms, monsters, traps and treasure stay, but monsters may stand elsewhere, and fights that are saved there start again.</li>`}${(root.era || 1) > 10 ? '' : `<li><b>Roomier encounter maps.</b> Dungeons, caves, towers and places in the open get larger rooms and wider halls. Their floor plans change, and fights that are saved there start again.</li>`}${(root.era || 1) > 9 ? '' : `<li><b>Room between houses.</b> Houses no longer stand wall to wall. Neighbors get a gap, and huts that were squeezed in between become yards. Shops, homes with a name and rooms you changed stay.</li>`}${(root.era || 1) > 8 ? '' : `<li><b>Gates out of the corners.</b> Where a town gate was squeezed into a corner of the wall, it moves to a straight piece with a street behind it. In those towns some streets and houses change too.</li>`}${(root.era || 1) > 7 ? '' : `<li><b>A stable by the front gate.</b> Every town gets one. Where there was one already, it moves there and changes places with whoever lived in that house.</li>`}${(root.era || 1) > 6 ? '' : `<li><b>Beds you can lie down in.</b> ${(root.era || 1) > 5 ? 'In dungeons, towers and mines' : 'Indoors and in dungeons'}, beds are as long as a person, and so are ${(root.era || 1) > 5 ? 'tombs and carts' : 'coffins, tombs, carts and stalls for horses'}. Everything else in a room stays where it is, but ${(root.era || 1) > 5 ? 'monsters' : 'the people and monsters'} in it may stand elsewhere.</li>`}${(root.era || 1) > 4 ? '' : `<li><b>Shops built for what they sell.</b> A forge open to the street, a bank with columns, a barn for horses, a distillery with copper pots, and a sign by every door. Each shop stays where it is.</li><li><b>Smoke from the chimneys.</b> In the streets and on the tilted map, most of it morning and evening.</li>`}${plain ? `<li><b>Towns of their own.</b> Each has a landmark, a way of building, colors, a trade and a stall that sells it. One merchant in each market makes room for that stall.</li><li><b>Hillsides put to use.</b> Stairs where streets are steep, walls that hold the ground, lookouts, and a lift in some towns.</li><li><b>Customs.</b> A yearly festival, a favorite dish and a song.</li>` : ''}</ul>
+  const flat = (root.era || 1) < 2, plain = (root.era || 1) < 3; dialog(`<h2>This world can be updated</h2><p>It was made with an earlier version of Realmwright. You can look at the changes on your own map first. Nothing is changed until you accept, and players see nothing of the preview.</p><ul><li><b>Docks that fit the shore.</b> Each dock stands square to the water and clear of houses and walls. Some move along the shore a little, are shorter, or are gone where there was no room.</li>${(root.era || 1) < 13 ? `<li><b>Gates in the right place.</b> Every town gate stands in a straight piece of wall, roads come straight in and no longer cut through a wall or the castle. Where a gate moves, some streets and houses near it change, and a castle may stand elsewhere.</li>` : ''}${(root.era || 1) < 13 && root.params.theme === 'pirate' ? '<li><b>More gun shops.</b> One in a town, two in a city and three in a capital, besides the powder stores. Each takes a house nobody uses.</li>' : ''}${flat ? '<li><b>Towns on hills.</b> Castles on the high ground, streets that climb, and harbors down by the water.</li><li><b>Coasts that rise.</b> The ground climbs behind the shore.</li><li><b>Roads laid again.</b> They go around the hills. Every town stays where it is.</li>' : ''}${(root.era || 1) < 4 ? `<li><b>Walls to walk on.</b> Stairs lead up the walls of cities and castles, with battlements, and a way round the towers and over the gates. Players can walk in through the gate of a castle.</li>` : ''}${(root.era || 1) > 11 ? '' : `<li><b>Things where they belong.</b> In dungeons, caves and towers, furniture stands along the walls, stores stand in heaps, and every room has what its name promises. Bars close off cells and nothing else. Rooms, monsters, traps and treasure stay, but monsters may stand elsewhere, and fights that are saved there start again.</li>`}${(root.era || 1) > 10 ? '' : `<li><b>Roomier encounter maps.</b> Dungeons, caves, towers and places in the open get larger rooms and wider halls. Their floor plans change, and fights that are saved there start again.</li>`}${(root.era || 1) > 9 ? '' : `<li><b>Room between houses.</b> Houses no longer stand wall to wall. Neighbors get a gap, and huts that were squeezed in between become yards. Shops, homes with a name and rooms you changed stay.</li>`}${(root.era || 1) > 8 ? '' : `<li><b>Gates out of the corners.</b> Where a town gate was squeezed into a corner of the wall, it moves to a straight piece with a street behind it. In those towns some streets and houses change too.</li>`}${(root.era || 1) > 7 ? '' : `<li><b>A stable by the front gate.</b> Every town gets one. Where there was one already, it moves there and changes places with whoever lived in that house.</li>`}${(root.era || 1) > 6 ? '' : `<li><b>Beds you can lie down in.</b> ${(root.era || 1) > 5 ? 'In dungeons, towers and mines' : 'Indoors and in dungeons'}, beds are as long as a person, and so are ${(root.era || 1) > 5 ? 'tombs and carts' : 'coffins, tombs, carts and stalls for horses'}. Everything else in a room stays where it is, but ${(root.era || 1) > 5 ? 'monsters' : 'the people and monsters'} in it may stand elsewhere.</li>`}${(root.era || 1) > 4 ? '' : `<li><b>Shops built for what they sell.</b> A forge open to the street, a bank with columns, a barn for horses, a distillery with copper pots, and a sign by every door. Each shop stays where it is.</li><li><b>Smoke from the chimneys.</b> In the streets and on the tilted map, most of it morning and evening.</li>`}${plain ? `<li><b>Towns of their own.</b> Each has a landmark, a way of building, colors, a trade and a stall that sells it. One merchant in each market makes room for that stall.</li><li><b>Hillsides put to use.</b> Stairs where streets are steep, walls that hold the ground, lookouts, and a lift in some towns.</li><li><b>Customs.</b> A yearly festival, a favorite dish and a song.</li>` : ''}</ul>
   ${flat ? '<label class="check"><input type="checkbox" name="roads" checked> Lay the roads again too</label>' : ''}<div class="acts"><button type="button" class="btn small" id="upd-copy">${svg('save', 16)}Save a copy as it is now</button></div>${dlgEnd('Show me the changes')}`, v => { updStart(!!v.roads); });
   $('#upd-copy').onclick = save;
 }
@@ -11943,7 +12079,7 @@ function updLoad() { const at = hereId(); busy(() => { world = openDoc(root); co
 // a card, once for each older world. It can be found under More at any time
 function updAsk() {
   const e = $('#updask'); if (e) e.remove(); if (!world || !updCan() || upd || MODE === 'player' || EMBED && EMBED.online && EMBED.online.role !== 'host') return; try { if ((localStorage.getItem(UPD_LATER) || '').split(' ').includes(updId())) return; } catch { /* storage blocked: ask */ }
-  const c = document.createElement('section'); c.id = 'updask'; c.setAttribute('role', 'region'); c.setAttribute('aria-label', 'World update'); c.innerHTML = `<p><b>This world can be updated.</b> ${(root.era || 1) > 11 ? `Town gates stand in straight pieces of wall, with the road coming straight in${root.params.theme === 'pirate' ? ', and there are more gun shops' : ''}.` : (root.era || 1) > 10 ? 'Things in dungeons, caves and towers stand where they belong.' : (root.era || 1) > 9 ? 'Encounter maps have larger rooms and wider halls.' : (root.era || 1) > 7 ? 'Town gates no longer stand squeezed into a corner of the wall.' : (root.era || 1) > 6 ? 'Every town gets a stable by its front gate, and no gate is squeezed into a corner.' : (root.era || 1) > 5 ? 'Beds, tombs and carts in dungeons, towers and mines are as large as they should be, and every town gets a stable by its front gate.' : (root.era || 1) > 4 ? 'Beds, coffins, carts and stalls indoors are as large as they should be.' : (root.era || 1) > 3 ? 'Shops built for what they sell: an open forge, a bank with columns, a barn for horses, a sign by every door, smoke from the chimneys, and full-size beds.' : (root.era || 1) > 2 ? 'Stairs up city and castle walls, so that players can walk along the top, shops built for what they sell, smoke from the chimneys, and full-size beds.' : `${(root.era || 1) < 2 ? 'Towns on hills, rising coasts, better roads, and a' : 'A'} landmark, a trade, colors and customs for every town, a livelier main square, more around the big buildings, walls to walk on, shops built for what they sell, smoke from the chimneys, and full-size beds.`} Look first, and go back whenever you like.</p><div class="end"><button class="btn" data-u="later">Not now</button><button class="btn solid" data-u="look">See the changes</button></div>`; document.body.append(c);
+  const c = document.createElement('section'); c.id = 'updask'; c.setAttribute('role', 'region'); c.setAttribute('aria-label', 'World update'); c.innerHTML = `<p><b>This world can be updated.</b> ${(root.era || 1) > 12 ? 'Docks stand square to the shore and clear of houses.' : (root.era || 1) > 11 ? `Town gates stand in straight pieces of wall, with the road coming straight in${root.params.theme === 'pirate' ? ', and there are more gun shops' : ''}.` : (root.era || 1) > 10 ? 'Things in dungeons, caves and towers stand where they belong.' : (root.era || 1) > 9 ? 'Encounter maps have larger rooms and wider halls.' : (root.era || 1) > 7 ? 'Town gates no longer stand squeezed into a corner of the wall.' : (root.era || 1) > 6 ? 'Every town gets a stable by its front gate, and no gate is squeezed into a corner.' : (root.era || 1) > 5 ? 'Beds, tombs and carts in dungeons, towers and mines are as large as they should be, and every town gets a stable by its front gate.' : (root.era || 1) > 4 ? 'Beds, coffins, carts and stalls indoors are as large as they should be.' : (root.era || 1) > 3 ? 'Shops built for what they sell: an open forge, a bank with columns, a barn for horses, a sign by every door, smoke from the chimneys, and full-size beds.' : (root.era || 1) > 2 ? 'Stairs up city and castle walls, so that players can walk along the top, shops built for what they sell, smoke from the chimneys, and full-size beds.' : `${(root.era || 1) < 2 ? 'Towns on hills, rising coasts, better roads, and a' : 'A'} landmark, a trade, colors and customs for every town, a livelier main square, more around the big buildings, walls to walk on, shops built for what they sell, smoke from the chimneys, and full-size beds.`} Look first, and go back whenever you like.</p><div class="end"><button class="btn" data-u="later">Not now</button><button class="btn solid" data-u="look">See the changes</button></div>`; document.body.append(c);
   c.onclick = v => { const b = v.target.closest('[data-u]'); if (!b) return; try { localStorage.setItem(UPD_LATER, [...(localStorage.getItem(UPD_LATER) || '').split(' ').filter(Boolean).slice(-40), updId()].join(' ')); } catch { /* storage blocked: it asks again next time */ } c.remove(); if (b.dataset.u === 'look') updDialog(); };
 }
 

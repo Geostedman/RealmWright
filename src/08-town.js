@@ -7,8 +7,8 @@ function townFloor(C) {
   if (C.floor) return C.floor; const Z = .06, cells = new Map(), put = (l, t, r, b, what) => { for (let i = Math.floor(l / Z); i <= Math.floor(r / Z); i++) for (let j = Math.floor(t / Z); j <= Math.floor(b / Z); j++) { const k = i + ',' + j; cells.has(k) ? cells.get(k).push(what) : cells.set(k, [what]); } };
   const poly = p => { if (!p || p.length < 3) return; const xs = p.map(v => v[0]), ys = p.map(v => v[1]); put(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), { p }); }, line = (q, w, k) => put(Math.min(q[0], q[2]) - w, Math.min(q[1], q[3]) - w, Math.max(q[0], q[2]) + w, Math.max(q[1], q[3]) + w, { q, w, k });
   for (const b of C.buildings) poly(b.p); for (const k of C.marks) poly(k.p); if (C.temple) poly(C.temple.p); if (C.castle) poly(C.castle.wall); for (const w of C.wall) line(w, .005, 'wall');
-  for (const b of C.bridges) line(b, (b[4] || .024) / 2, 'deck'); for (const p of C.piers) line([p.x, p.y, p.x2, p.y2], .007, 'deck');
-  if (C.port) { const Y = C.port, P = (a, c) => [Y.x + Y.u[0] * a - Y.u[1] * c, Y.y + Y.u[1] * a + Y.u[0] * c]; line([...P(-.002, -Y.w + .02), ...P(-.002, Y.w - .02)], .026, 'deck'); for (const c of Y.docks) line([...P(.02, c), ...P(.148, c)], .008, 'deck'); }
+  for (const b of C.bridges) line(b, (b[4] || .024) / 2, 'deck'); for (const p of C.piers) line([...dockLand(C, p)[0], p.x2, p.y2], .007, 'deck');
+  if (C.port) { const Y = C.port, P = (a, c) => [Y.x + Y.u[0] * a - Y.u[1] * c, Y.y + Y.u[1] * a + Y.u[0] * c]; line([...P(-.002, -Y.w + .02), ...P(-.002, Y.w - .02)], .026, 'deck'); for (const c of Y.docks) line([...P(.02, c), ...P(.148, c)], .008, 'deck'); line([...P(.02, Y.fish), ...P(.1235, Y.fish)], .0048, 'deck'); }
   if (C.fountain && C.R > .4) line([...C.fountain, ...C.fountain], .0155 * (C.R > 1 ? 1.3 : 1.1), 'wall'); for (const [x, y, u, v, w] of ownBlocks(C)) line([x, y, u, v], w, 'wall'); for (const q of C.stairs2 || []) if (!q.gate) line(q.s, q.w / 2 + .0006, 'wall'); return C.floor = { Z, cells };
 }
 function freeAt(C, x, y) {

@@ -128,7 +128,9 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `08-trades.js` | shops built for what they sell: the shape of the roof and front, what stands in the window, and the sign (from era 5) |
 | `09-plume.js` | Smoke from the chimneys on the tilted map, from era 5 |
 | `08-hill.js` | The hills that towns stand on, shaped from the land around them. Only drawn: streets and houses are laid out as if it were level |
-| `08-docks.js` | docks, trading ports, shipyards and the ships tied up at them |
+| `06-docks.js` | where the docks lie: the ramp from the shore, and docks square to the shore and clear of houses (from era 14) |
+| `08-docks.js` | docks, trading ports and shipyards |
+| `08-boats.js` | the boats at the docks: where they lie and how they are built |
 | `08-faces.js` | portraits of townsfolk, by race |
 | `08-lights.js` | lighthouses, keepers and their quests |
 | `08-season.js`, `09-day.js` | the seasons and the time of day |

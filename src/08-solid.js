@@ -158,7 +158,7 @@ function citySolids(C, poi, theme, T) {
   }
   for (const S of out) if (S.house) { const b = S.house; S.dress = () => trimSolid(C, b, poi, theme, 2, true); }
   if (C.ramp) rampSolids(C, poi, add); C.timber = timberSpan(poi); for (const b of C.bridges) bridgeSolids(add, b, poi);
-  townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); yardSolids(C, poi, add); portSolids(C, poi, theme, add); ownSolids(C, poi, out);
+  townGreens(C, poi, theme, T, add); dockSolids(C, poi, add); for (const B of boatsOf(C, poi).l) boatDraw(add, B, theme); yardSolids(C, poi, add); portSolids(C, poi, theme, add); ownSolids(C, poi, out);
   return out;
 }
 // a bridge: in towns a humped stone one on arches, with pointed piers to part the water, low walls and lamps. Villages make do with timber
