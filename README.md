@@ -129,6 +129,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 | `09-plume.js` | Smoke from the chimneys on the tilted map, from era 5 |
 | `08-hill.js` | The hills that towns stand on, shaped from the land around them. Only drawn: streets and houses are laid out as if it were level |
 | `06-docks.js` | where the docks lie: the ramp from the shore, and docks square to the shore and clear of houses (from era 14) |
+| `07-flight.js` | real stairs in town buildings: where they lie, the same spot on both floors, and how the map draws them (from era 15) |
 | `08-docks.js` | docks, trading ports and shipyards |
 | `08-boats.js` | the boats at the docks: where they lie and how they are built |
 | `08-faces.js` | portraits of townsfolk, by race |

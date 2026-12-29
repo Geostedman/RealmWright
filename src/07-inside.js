@@ -141,12 +141,12 @@ const houseRef = b => `b:${b.m[0].toFixed(3)},${b.m[1].toFixed(3)}`;
 
 // ----- the plan: rooms on every floor, then furniture on the one being looked at -----
 function splitEven(total, n, r) { const w = Array.from({ length: n }, () => r.range(.8, 1.25)), sum = w.reduce((a, b) => a + b, 0), out = []; let acc = 0, used = 0; w.forEach((v, i) => { acc += v; const to = i === n - 1 ? total : Math.round(total * acc / sum); out.push(to - used); used = to; }); return out; }
-function floorPlan(list, W, H, r, low) {
+function floorPlan(list, W, H, r, low, lane = 2) {
   const rooms = list.map(t => { const [name, floor, set] = t.split('/'); return { name: name.replace('#', ''), hall: name[0] === '#', floor, set: set ? set.split(',') : [] }; }), n = rooms.length - 1, hub = rooms[0], rest = rooms.slice(1), put = (o, x, y, w, h) => Object.assign(o, { x, y, w, h });
   if (hub.hall) {
-    const up = low !== 0 && W >= H, long = up ? W : H, cross = up ? H : W, half = Math.ceil(n / 2), c0 = Math.floor((cross - 2) / 2);
+    const up = low !== 0 && W >= H, long = up ? W : H, cross = up ? H : W, half = Math.ceil(n / 2), c0 = Math.floor((cross - lane) / 2);
     const lay = (l, from, size) => { let p = 0; splitEven(long, l.length, r).forEach((v, i) => { up ? put(l[i], p, from, v, size) : put(l[i], from, p, size, v); p += v; }); };
-    up ? put(hub, 0, c0, W, 2) : put(hub, c0, 0, 2, H); lay(rest.slice(0, half), 0, c0); if (n > half) lay(rest.slice(half), c0 + 2, cross - c0 - 2);
+    up ? put(hub, 0, c0, W, lane) : put(hub, c0, 0, lane, H); lay(rest.slice(0, half), 0, c0); if (n > half) lay(rest.slice(half), c0 + lane, cross - c0 - lane);
   } else {
     const back = clamp(Math.round(H * r.range(.3, .4)), 3, 6), side = clamp(Math.round(W * r.range(.28, .36)), 3, 7), beside = n > 3 ? Math.floor(n / 2) : n && n < 3 && r.chance(.4) ? n : 0, behind = n - beside, top = behind ? back : 0, wide = beside ? side : 0;
     put(hub, 0, top, W - wide, H - top); let p = 0; if (behind) splitEven(W, behind, r).forEach((v, i) => { put(rest[i], p, 0, v, back); p += v; });
@@ -156,20 +156,28 @@ function floorPlan(list, W, H, r, low) {
 }
 function genInside(doc, site, level) {
   const A = INSIDE[site.about.plan] || INSIDE.general, base = hashStr(site.seed + ':' + (site.reroll || 0)), meta = makeRng(base + 5), plan = site.plan || {}, poi = site.of, theme = doc.params.theme, party = doc.party || { level: 3, size: 4 }, hint = site.about.hint || hintOf(site.about.secret), asked = plan.trouble != null && troublesFor(site)[plan.trouble], need = plan.need || asked && asked[2], deep = need === 'low';
-  const great = grandOf(site), k = { small: .82, large: 1.22 }[plan.size] || { village: .9, town: 1, city: 1.05, capital: 1.1 }[poi.kind] || 1, [W, H] = A.size.map(v => Math.max(8, Math.round(v * k * meta.range(.94, 1.1)))), upper = meta() < .65, lower = meta() < .5;
-  const floors = [['Ground floor', A.g, 0, 0, W, H]]; if (A.u && (upper || need === 'high' || hint === 'high' || plan.floors === 3)) floors.push(['Upstairs', A.u, 0, 0, W, H]);
-  if (A.d && (lower || deep || hint === 'low' || plan.floors === 3 || floors.length < 2 && plan.floors === 2)) { const w = Math.max(8, Math.round(W * .74)), h = Math.max(7, Math.round(H * .74)); floors.push(['Cellar', A.d, Math.floor((W - w) / 2), Math.floor((H - h) / 2), w, h]); }
+  const great = grandOf(site), flights = flightsHere(), k = { small: .82, large: 1.22 }[plan.size] || { village: .9, town: 1, city: 1.05, capital: 1.1 }[poi.kind] || 1, size = A.size.map(v => Math.max(8, Math.round(v * k * meta.range(.94, 1.1)))), upper = meta() < .65, lower = meta() < .5;
+  let [W, H] = size; const floors = [['Ground floor', A.g, 0, 0, W, H]]; if (A.u && (upper || need === 'high' || hint === 'high' || plan.floors === 3)) floors.push(['Upstairs', A.u, 0, 0, W, H]);
+  if (A.d && (lower || deep || hint === 'low' || plan.floors === 3 || floors.length < 2 && plan.floors === 2)) { const w = flights ? W : Math.max(8, Math.round(W * .74)), h = flights ? H : Math.max(7, Math.round(H * .74)); floors.push(['Cellar', A.d, Math.floor((W - w) / 2), Math.floor((H - h) / 2), w, h]); }
   if (plan.floors === 1) floors.length = 1; if (plan.floors === 2 && floors.length > 2) floors.splice(deep ? 1 : 2, 1);
   // the great buildings have a layout of their own, four times as large, with rooms of any shape and holes to look down through
   const GP = great && grandPlan(great, { small: .72, large: 1.12 }[plan.size] || { village: .74, town: .88, city: 1, capital: 1.06 }[poi.kind] || .9, meta, plan.floors, deep || hint === 'low'); if (GP) floors.splice(0, floors.length, ...GP.floors.map(q => [q.name, '', 0, 0, GP.W, GP.H]));
   level = clamp(level || 0, 0, floors.length - 1);
-  const O = 2, all = GP ? GP.floors.map(q => q.rooms.map(o => boxOf({ ...o, hall: false, cells: o.cells.map(c => [c[0] + O, c[1] + O]) }))) : floors.map((f, i) => floorPlan(f[1].split('|'), f[4], f[5], makeRng(base + i * 131 + 9), i).map(o => ({ ...o, x: o.x + f[2] + O, y: o.y + f[3] + O }))), f = floors[level], rooms = all[level], r = makeRng(base + level * 7919 + 1);
+  const O = 2, lay = (f, i, n = 0) => floorPlan(f[1].split('|'), f[4], f[5], makeRng(base + i * 131 + 9 + n * 7001), i, flights ? 3 : 2).map(o => ({ ...o, x: o.x + f[2] + O, y: o.y + f[3] + O })); let all = GP ? GP.floors.map(q => q.rooms.map(o => boxOf({ ...o, hall: false, cells: o.cells.map(c => [c[0] + O, c[1] + O]) }))) : floors.map((f, i) => lay(f, i)), stairway = null;
+  // real stairs: the same few squares on both floors. Where they do not fit, the rooms are laid out another way, and then the building grows a little
+  if (flights && floors.length > 1) {
+    const joins = floors.map((q, i) => i && (q[0] === 'Cellar' ? [i, 0] : [GP ? i - 1 : 0, i])).filter(Boolean), door = GP ? [] : r => { const o = r[0][0], x = o.x + Math.floor(o.w / 2) - (o.hall ? 1 : 0); return [x - 1, x, x + 1].map(q => [q, o.y + o.h - 1]); };
+    if (GP) { const o = all[0].find(q => q.marks.includes('w')) || all[0][0]; stairway = flightPlan(all, joins, base, { grand: true, entry: [[o.x + (o.w >> 1), o.y + o.h - 1]], holes: GP.floors.map(q => q.holes.flatMap(h => h.cells.map(c => [c[0] + O, c[1] + O]))) }); }
+    else for (let n = 0; n < 40 && !stairway; n++) { const grow = n >> 3; W = size[0] + grow; H = size[1] + grow; floors.forEach(f => { f[4] = W; f[5] = H; }); const l = floors.map((f, i) => lay(f, i, i ? n % 8 : (n % 8) >> 2)); stairway = flightPlan(l, joins, base + n, { entry: door(l) }); if (stairway) all = l; }
+    if (!stairway) { [W, H] = size; floors.forEach(f => { f[4] = W; f[5] = H; }); }
+  }
+  const f = floors[level], rooms = all[level], r = makeRng(base + level * 7919 + 1);
   const D = { kind: 'inside', house: true, layout: 'house', names: floors.map(q => q[0]), depth: floors.length, level, cellar: f[0] === 'Cellar', ruined: !!poi.ruined, big: !!GP || W * H > 300, grand: !!GP, w: (GP ? GP.W : W) + O * 2, h: (GP ? GP.H : H) + O * 2, rooms, doors: [], items: [], shapes: [], stairs: [], size: plan.size || 'medium' };
   D.cell = new Uint8Array(D.w * D.h); D.own = new Int16Array(D.w * D.h).fill(-1); D.windows = [];
   if (GP) {
     D.wells = grandWells(GP, level, O); D.hole = new Uint8Array(D.w * D.h); for (const h of GP.floors[level].holes) for (const [x, y] of h.cells) D.hole[(y + O) * D.w + x + O] = 1; D.crowd = Math.max(0, rooms.findIndex(o => o.marks.includes('c')));
     rooms.forEach((o, i) => { o.foes = []; o.folks = []; o.n = i + 1; for (const [x, y] of o.cells) { S(D, x, y, 1); D.own[y * D.w + x] = i; } for (let a = 0, n = o.cells.length; a < n;) { let b = a + 1; while (b < n && o.cells[b][1] === o.cells[a][1] && o.cells[b][0] === o.cells[b - 1][0] + 1) b++; D.shapes.push({ r: [o.cells[a][0], o.cells[a][1], b - a, 1] }); a = b; } }); D.low = grandLow(D);
-  } else rooms.forEach((o, i) => { o.cells = []; o.foes = []; o.folks = []; o.n = i + 1; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) { S(D, x, y, 1); D.own[y * D.w + x] = i; o.cells.push([x, y]); } D.shapes.push({ r: [o.x, o.y, o.w, o.h] }); });
+  } else rooms.forEach((o, i) => { o.cells = []; o.foes = []; o.folks = []; o.n = i + 1; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) { S(D, x, y, 1); D.own[y * D.w + x] = i; o.cells.push([x, y]); } D.shapes.push({ r: [o.x, o.y, o.w, o.h] }); }); if (stairway) flightCut(D, stairway, level);
   // doors: from the main room outwards, until every room can be reached
   const own = (x, y) => x < 0 || y < 0 || x >= D.w || y >= D.h ? -1 : D.own[y * D.w + x], joined = new Set([0]), keep = new Set(), hold = (x, y) => keep.add(y * D.w + x);
   const door = (x, y, v, t, i) => { D.doors.push({ x, y, v, side: 1, t, room: i }); hold(x, y); hold(x + (v ? 1 : 0), y + (v ? 0 : 1)); };
@@ -183,11 +191,12 @@ function genInside(doc, site, level) {
   // stairs sit in the same square on both floors they join, when the rooms allow it
   const stair = i => { const g = makeRng(base + i * 17), edge = fl => all[fl][0].cells || cellsOf(all[fl][0]), B = new Set(edge(i).map(c => c.join())), rim = (fl, c) => { const o = all[fl][0]; return c[0] === o.x || c[0] === o.x + o.w - 1 || c[1] === o.y; }, mid = fl => { const o = all[fl][0]; return Math.abs(c2(o.x, o.w)); }, ok = edge(0).filter(c => rim(0, c) && c[1] < all[0][0].y + all[0][0].h - 1); const both = ok.filter(c => B.has(c.join())); return both.length ? [g.pick(both)] : [g.pick(ok), g.pick(edge(i))]; };
   const c2 = (x, w) => x + w / 2, addStair = (c, dir, to) => { let q = c; if (keep.has(q[1] * D.w + q[0]) || D.stairs.some(s => s.x === q[0] && s.y === q[1])) q = rooms[0].cells.filter(p => !keep.has(p[1] * D.w + p[0]) && !D.stairs.some(s => Math.abs(s.x - p[0]) + Math.abs(s.y - p[1]) < 2)).sort((a, b) => dist(a[0], a[1], c[0], c[1]) - dist(b[0], b[1], c[0], c[1]))[0] || c; D.stairs.push({ x: q[0], y: q[1], dir, to }); D.items.push({ t: 'stairs', x: q[0], y: q[1], dir, rot: 0, v: 0 }); hold(q[0], q[1]); };
-  if (GP) floors.forEach((q, i) => { if (!i) return; const a = q[0] === 'Cellar' ? 0 : i - 1; if (level !== i && level !== a) return; const c = grandStair(GP, a, i, makeRng(base + i * 17), O); addStair(c, (level === a) === (q[0] === 'Cellar') ? 'down' : 'up', level === a ? i : a); });
+  if (stairway) for (const f of D.flights) { const e = flightEnd(f); D.stairs.push({ x: e[0], y: e[1], dir: f.dir, to: f.to, flight: 1 }); hold(...e); }
+  else if (GP) floors.forEach((q, i) => { if (!i) return; const a = q[0] === 'Cellar' ? 0 : i - 1; if (level !== i && level !== a) return; const c = grandStair(GP, a, i, makeRng(base + i * 17), O); addStair(c, (level === a) === (q[0] === 'Cellar') ? 'down' : 'up', level === a ? i : a); });
   else if (!level) floors.forEach((q, i) => { if (i) addStair(stair(i)[0], q[0] === 'Cellar' ? 'down' : 'up', i); }); else addStair(stair(level).at(-1), D.cellar ? 'up' : 'down', 0);
-  fitOut(D, r, keep, theme, poi); stockInside(D, doc, site, party, makeRng(base + level * 271 + 3), makeRng(base + 77));
+  fitOut(D, r, keep, theme, poi); if (D.flat) D.items = flightBare(D); stockInside(D, doc, site, party, makeRng(base + level * 271 + 3), makeRng(base + 77));
   if (!D.trouble && !D.ruined) fillRooms(D, site, makeRng(base + level * 977 + 13));
-  D.folkPool = RACES[poi.folk] || poi.folk ? [...Array(7).fill(raceOf(poi.folk).one), THEMES[theme].folk[poi.seed % THEMES[theme].folk.length]] : THEMES[theme].folk; D.seed = base + level; addExtras(D, doc, site); addQuests(D, doc, site); if (eraOf(world && world.T) > 5) stretchOut(D); return D;
+  D.folkPool = RACES[poi.folk] || poi.folk ? [...Array(7).fill(raceOf(poi.folk).one), THEMES[theme].folk[poi.seed % THEMES[theme].folk.length]] : THEMES[theme].folk; D.seed = base + level; addExtras(D, doc, site); addQuests(D, doc, site); if (D.flat) { D.items = flightBare(D); flightTidy(D); } if (eraOf(world && world.T) > 5) stretchOut(D); return D;
 }
 const cellsOf = o => { const l = []; for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) l.push([x, y]); return l; };
 
@@ -216,7 +225,7 @@ function stretchOut(D) {
 const STANDS = { aisle: 'c', crystal: 'c', bar: 'f', counter: 'f', altar: 'f', throne: 'f', stage: 'f', lectern: 'f', rtable: 'c', table: 'c', longtable: 'c', pit: 'm', hull: 'm', circle: 'm', pew: 'rows', mstall: 'c', rug: 'u', anvil: 'c', golem: 'c', cauldron: 'c', millstone: 'm', dummy: 'c', coffin: 'c', tomb: 'c', statue: 'w', cart: 'c', rubble: 'c', bones: 'c', telescope: 'm', bell: 'm', still: 'w', booth: 'b' };
 const WIDE = { aisle: [3, 1], longtable: [3, 1], mstall: [2, 1], hull: [3, 6], pit: [9, 7], millstone: [3, 3], circle: [3, 3], stage: [5, 2], cannon: [1, 1] };
 function fitOut(D, r, keep, theme, poi) {
-  const W = D.w, used = new Set(), at = (x, y) => y * W + x, mood = L(MOOD_DECOR[theme] || 'plant'), own = FOLK_DECOR[poi.folk] ? L(FOLK_DECOR[poi.folk]) : null;
+  const W = D.w, used = new Set(D.flat || []), at = (x, y) => y * W + x, mood = L(MOOD_DECOR[theme] || 'plant'), own = FOLK_DECOR[poi.folk] ? L(FOLK_DECOR[poi.folk]) : null;
   D.rooms.forEach((o, i) => {
     const first = D.items.length, inside = D.grand ? (x, y) => x >= 0 && y >= 0 && x < D.w && y < D.h && D.own[at(x, y)] === i : (x, y) => x >= o.x && y >= o.y && x < o.x + o.w && y < o.y + o.h, bare = D.grand && o.marks.includes('b'), open = (x, y) => inside(x, y) && !used.has(at(x, y)), gates = o.cells.filter(c => keep.has(at(c[0], c[1])));
     const mid = [Math.floor(o.x + o.w / 2), Math.floor(o.y + o.h / 2)]; if (D.grand && !inside(...mid)) { const c = o.cells.slice().sort((a, b) => dist(a[0], a[1], ...mid) - dist(b[0], b[1], ...mid))[0]; mid[0] = c[0]; mid[1] = c[1]; } let lab = mid;
