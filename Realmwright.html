@@ -8288,14 +8288,15 @@ const packIn = () => { const p = root.pack = root.pack || { gold: 0, items: [] }
 // The pool is pack.gold, and each adventurer's own money is in pack.purses. Loot, pay and sales go to whoever is picked, or the pool
 const pursers = () => feat('heroes') ? root.heroes || [] : [], purseOf = id => id ? (packOf().purses || {})[id] || 0 : packOf().gold;
 const allGold = () => packOf().gold + pursers().reduce((s, h) => s + purseOf(h.id), 0);
+let poolName = () => 'The party pool';
 const payer = () => { const w = packOf().payer || '', hs = pursers(); return w === 'all' && hs.length || hs.some(h => h.id === w) ? w : ''; };
 const evenly = n => { const hs = pursers(), b = Math.floor(n / hs.length), x = n - b * hs.length; return hs.map((h, i) => [h.id, b + (i < x ? 1 : 0)]); };
 const setPurse = (id, n) => { const p = packIn(); n = clamp(Math.round(n) || 0, 0, 99999999); if (id) p.purses = { ...(p.purses || {}), [id]: n }; else p.gold = n; };
 const shortBy = c => payer() === 'all' ? evenly(c).reduce((s, [id, n]) => s + Math.max(0, n - purseOf(id)), 0) : Math.max(0, c - purseOf(payer()));
 const moveGold = n => { for (const [id, v] of payer() === 'all' ? evenly(Math.abs(n)) : [[payer(), Math.abs(n)]]) setPurse(id, purseOf(id) + (n < 0 ? -v : v)); };   // inside a change; minus takes it away
-const payerName = () => payer() === 'all' ? 'Everyone' : payer() ? pursers().find(h => h.id === payer()).name : pursers().length ? 'The party pool' : 'The party';
+const payerName = () => payer() === 'all' ? 'Everyone' : payer() ? pursers().find(h => h.id === payer()).name : pursers().length ? poolName() : 'The party';
 const shortText = c => { const who = payer(), n = money(shortBy(c)); return who === 'all' ? `Some of them cannot pay their share. ${n} is missing.` : `${payerName()} ${pursers().length ? 'is' : 'are'} ${n} short.`.replace('The party are', 'They are'); };
-const purseOptions = (sel, all) => [['', `Party pool, ${money(purseOf(''))}`], ...pursers().map(h => [h.id, `${h.name}, ${money(purseOf(h.id))}`]), ...(all ? [['all', 'Everyone, an even share']] : [])].map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
+const purseOptions = (sel, all) => [['', `${cap1(poolName().slice(4))}, ${money(purseOf(''))}`], ...pursers().map(h => [h.id, `${h.name}, ${money(purseOf(h.id))}`]), ...(all ? [['all', 'Everyone, an even share']] : [])].map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
 const payerPick = () => pursers().length ? `<label>Whose money?<select name="who">${purseOptions(payer(), true)}</select></label>` : '';
 function setPayer(v) { if (v === payer()) return; packIn().payer = v; stash(); }
 const andList = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
