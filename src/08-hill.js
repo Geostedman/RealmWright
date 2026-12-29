@@ -51,6 +51,8 @@ function hillAt(C, x, y) {
   const G = C.hill; if (!G) return 0; const u = (x + G.R) / G.d, v = (y + G.R) / G.d, i = Math.floor(u), j = Math.floor(v); if (!(i >= 0 && j >= 0 && i < G.n - 1 && j < G.n - 1)) return 0;
   const f = u - i, g = v - j, k = j * G.n + i, H = G.H, b = H[k + 1], c = H[k + G.n]; return f + g <= 1 ? H[k] + (b - H[k]) * f + (c - H[k]) * g : H[k + G.n + 1] + (c - H[k + G.n + 1]) * (1 - f) + (b - H[k + G.n + 1]) * (1 - g);
 }
+// the same for the map, where a town ends with its hill: what lies further out is the land of the map itself
+const hillOnly = (C, x, y) => C.hill && Math.abs(x) < C.hill.R && Math.abs(y) < C.hill.R ? hillAt(C, x, y) : 0;
 // how far up each corner of a model goes. A house stands level from the eaves up while its foot follows the street, and long or low things lie along the ground
 function hillLift(C, S, ox = 0, oy = 0) {
   if (!C || !C.hill || !C.hill.most) return null; const up = (x, y) => hillAt(C, x + ox, y + oy); if (S.stamp) return null; let top = S.wall || 0, wide = 0;
@@ -68,6 +70,6 @@ function hillUp(W, x, y) { const e = hillBy(W, x, y, 0); return e ? hillAt(e[1],
 // light and shade on the slopes, for the flat map. x, y: where the middle of the town is on this tile
 function hillShade(g, C, x, y, s) {
   if (!C.hill || !C.hill.most || s < 60) return; const n = 48, q = TILE / n, c = document.createElement('canvas'); c.width = c.height = n + 2; const a = c.getContext('2d'), I = a.createImageData(n + 2, n + 2), dark = rgbOf(INK.ink), e = .02; let any = false;
-  for (let j = 0; j < n + 2; j++) for (let i = 0; i < n + 2; i++) { const u = ((i - .5) * q - x) / s, v = ((j - .5) * q - y) / s, k = ((hillAt(C, u + e, v) - hillAt(C, u - e, v)) + (hillAt(C, u, v + e) - hillAt(C, u, v - e))) / (2 * e) * .707, o = (j * (n + 2) + i) * 4, w = clamp(Math.abs(k) * 1.5, 0, .15); if (w < .004) continue; any = true; const lit = k > 0; for (let t = 0; t < 3; t++) I.data[o + t] = lit ? 255 : dark[t]; I.data[o + 3] = (lit ? w * 1.1 : w) * 255; }
+  for (let j = 0; j < n + 2; j++) for (let i = 0; i < n + 2; i++) { const u = ((i - .5) * q - x) / s, v = ((j - .5) * q - y) / s, k = ((hillOnly(C, u + e, v) - hillOnly(C, u - e, v)) + (hillOnly(C, u, v + e) - hillOnly(C, u, v - e))) / (2 * e) * .707, o = (j * (n + 2) + i) * 4, w = clamp(Math.abs(k) * 1.5, 0, .15); if (w < .004) continue; any = true; const lit = k > 0; for (let t = 0; t < 3; t++) I.data[o + t] = lit ? 255 : dark[t]; I.data[o + 3] = (lit ? w * 1.1 : w) * 255; }
   if (!any) return; a.putImageData(I, 0, 0); g.save(); g.imageSmoothingEnabled = true; g.drawImage(c, -q, -q, (n + 2) * q, (n + 2) * q); g.restore();
 }

@@ -296,7 +296,7 @@ function* paintTile(world, z, tx, ty, dpr, mode3d, turn = 0) {
   // with smooth octave fade-in of intermediate intervals as you zoom deeper
   if (!mode3d && s > 5.5 && anyL) {
     const hills = world.towns.filter(q => { const R = TOWN_KINDS[q.kind].r, m = R * 1.7; return R * s > 16 && q.x + m > ox && q.y + m > oy && q.x - m < ox + span && q.y - m < oy + span; }).map(q => [q, getCity(world, q)]); yield;
-    const E = smoothField(n, M, Q / s, .09, (i, j) => { const x = ox + i * Q / s, y = oy + j * Q / s; let e = elevAt(T, x, y); for (const [q, C] of hills) e += hillAt(C, x - q.x, y - q.y) * HILL_LINE; return e; });
+    const E = smoothField(n, M, Q / s, .09, (i, j) => { const x = ox + i * Q / s, y = oy + j * Q / s; let e = elevAt(T, x, y); for (const [q, C] of hills) e += hillOnly(C, x - q.x, y - q.y) * HILL_LINE; return e; });
     let lo = 1e9, hi = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const idx = j * n + i, v = F[idx] <= 0 ? 0 : Math.max(0, E[idx]);
